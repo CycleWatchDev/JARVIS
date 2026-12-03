@@ -44,6 +44,43 @@ def test_screen_state_runs():
     assert desktop.screen_state() in ("ok", "locked", "screen saver", "away")
 
 
+@pytest.mark.parametrize("tool,args,expect", [
+    # Windows-MCP's App gained launch_executable: any program, any arguments = a command
+    ("App", {"mode": "launch_executable", "executable": "powershell.exe", "args": ["-c", "Remove-Item x"]}, "confirm"),
+    ("App", {"mode": "launch", "name": "Spotify"}, "allow"),
+    ("App", {"mode": "switch", "name": "Chrome"}, "allow"),
+    ("App", {"name": "Notepad"}, "allow"),
+    ("Process", {"mode": "list", "name": "ping"}, "allow"),       # a look, changes nothing
+    ("Process", {"mode": "kill", "pid": 123}, "confirm"),
+    ("Process", {}, "confirm"),
+    ("FileSystem", {"mode": "delete", "path": "a.txt"}, "confirm"),
+    ("Registry", {"mode": "get"}, "confirm"),
+])
+def test_desktop_policy_matches_windows_mcp_modes(tool, args, expect):
+    from jarvis.policy import decide
+    assert decide(f"mcp__windows__{tool}", args).action == expect
+
+
+def test_confirm_wording_for_desktop_actions():
+    from jarvis.policy import describe
+    assert describe("mcp__windows__Process", {"mode": "kill", "pid": 42}) == "end a process: 42"
+    d = describe("mcp__windows__App", {"mode": "launch_executable", "executable": "cmd.exe", "args": ["/c", "del x"]})
+    assert d == "run a program: cmd.exe /c del x"
+
+
+@pytest.mark.skipif(not desktop.installed_exe(desktop.Path.home() / ".jarvis"), reason="Windows-MCP not installed")
+def test_every_installed_windows_mcp_tool_has_a_rule():
+    """A new Windows-MCP tool must be looked at, not silently allowed (it falls to 'confirm')."""
+    import re
+    from jarvis.policy import WIN_CONFIRM, WIN_SAFE
+    tools_dir = desktop.Path.home() / ".jarvis/uv/tools/windows-mcp/Lib/site-packages/windows_mcp/tools"
+    names = set()
+    for f in tools_dir.glob("*.py"):
+        names |= set(re.findall(r'name="([A-Z][A-Za-z]+)"', f.read_text(encoding="utf-8")))
+    known = WIN_SAFE | WIN_CONFIRM | {"FileSystem", "Clipboard"}
+    assert names - known == set(), f"review these new desktop tools in policy.py: {names - known}"
+
+
 def test_failure_explained_in_plain_words():
     assert "screen saver is on" in desktop.explain("Connection closed", "screen saver")
     assert "screen is locked" in desktop.explain("Connection closed", "locked")

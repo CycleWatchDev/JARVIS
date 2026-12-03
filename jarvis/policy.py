@@ -75,6 +75,12 @@ def decide(tool: str, args: dict) -> Decision:
         return Decision(ALLOW) if name in SAFE_OWN else Decision(CONFIRM, "unlisted JARVIS tool")
 
     if server == "windows":
+        mode = str(args.get("mode") or "").lower()
+        # App's launch_executable runs any program with any arguments (powershell.exe -c ...): a command.
+        if name == "App" and mode not in ("", "launch", "switch", "resize"):
+            return Decision(CONFIRM, f"run a program ({mode})")
+        if name == "Process" and mode == "list":
+            return Decision(ALLOW)
         if name in WIN_SAFE:
             return Decision(ALLOW)
         if name == "FileSystem":
@@ -116,7 +122,12 @@ def describe(tool: str, args: dict) -> str:
         cmd = str(args.get("command") or args.get("script") or "")
         return f"run a PowerShell command: {cmd[:160]}"
     if server == "windows" and name == "Process":
-        return f"{args.get('mode') or 'manage'} a process: {args.get('name') or args.get('pid') or ''}"
+        what = "end" if str(args.get("mode")) == "kill" else (args.get("mode") or "manage")
+        return f"{what} a process: {args.get('name') or args.get('pid') or ''}"
+    if server == "windows" and name == "App":
+        a = args.get("args")
+        a = " ".join(a) if isinstance(a, list) else (a or "")
+        return f"run a program: {args.get('executable') or args.get('name') or '?'} {a}"[:200].strip()
     if server == "windows" and name == "FileSystem":
         return f"{args.get('mode') or 'change'} {args.get('path') or args.get('source') or 'a file'}"
     words = re.sub(r"[_\-]+", " ", re.sub(r"^(slack|gmail|notion)[_\-]", "", name, flags=re.I)).strip()
