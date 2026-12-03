@@ -47,11 +47,12 @@ def heading(n: int, total: int, title: str) -> None:
 
 # ---- .env --------------------------------------------------------------------
 def write_env(path: Path, updates: dict[str, str]) -> None:
+    # Always UTF-8: Windows' default (cp1252) garbles or crashes on non-English text.
     if path.exists():
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     else:
         ex = PROJECT_ROOT / ".env.example"
-        lines = ex.read_text().splitlines() if ex.exists() else []
+        lines = ex.read_text(encoding="utf-8").splitlines() if ex.exists() else []
     for k, v in updates.items():
         pat = re.compile(rf"^\s*#?\s*{re.escape(k)}\s*=")
         for i, line in enumerate(lines):
@@ -60,7 +61,7 @@ def write_env(path: Path, updates: dict[str, str]) -> None:
                 break
         else:
             lines.append(f"{k}={v}")
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # ---- Claude sign-in -----------------------------------------------------------
@@ -179,7 +180,7 @@ def add_to_claude_desktop(cfg_path: Path, python: str, env_file: Path) -> None:
     if cfg_path.exists():
         shutil.copy(cfg_path, cfg_path.with_suffix(".json.bak"))
         try:
-            data = json.loads(cfg_path.read_text() or "{}")
+            data = json.loads(cfg_path.read_text(encoding="utf-8-sig") or "{}")
         except json.JSONDecodeError:
             data = {}
     data.setdefault("mcpServers", {})["jarvis-school"] = {
@@ -187,7 +188,7 @@ def add_to_claude_desktop(cfg_path: Path, python: str, env_file: Path) -> None:
         "args": ["-m", "jarvis", "mcp"],
         "env": {"JARVIS_ENV_FILE": str(env_file), "PYTHONPATH": str(PROJECT_ROOT)},
     }
-    cfg_path.write_text(json.dumps(data, indent=2))
+    cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def make_shortcuts(startup: bool, desktop: bool) -> None:

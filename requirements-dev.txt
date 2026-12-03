@@ -1,0 +1,4 @@
+-r requirements-voice.txt
+pytest>=8
+reportlab>=4.0      # builds the sample PDF the offline tests download
+playwright>=1.40    # drives Edge for the Schoology connect test (uses the installed Edge, no download)

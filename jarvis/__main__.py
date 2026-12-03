@@ -21,6 +21,16 @@ from .config import Config
 from .store import Store
 
 
+def utf8_console(streams=None) -> None:
+    """Windows consoles and pipes default to cp1252, so printing an assignment title with an emoji
+    or a non-English letter raises UnicodeEncodeError. Switch our output to UTF-8 and never crash."""
+    for s in streams if streams is not None else (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def _setup(args):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -158,6 +168,7 @@ def run_voice(cfg, store, args) -> int:
 
 
 def main(argv=None) -> int:
+    utf8_console()
     p = argparse.ArgumentParser(prog="jarvis")
     p.add_argument("--env", default=None, help="path to .env")
     p.add_argument("-v", "--verbose", action="store_true")

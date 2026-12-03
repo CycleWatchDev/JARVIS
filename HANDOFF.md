@@ -115,3 +115,26 @@ integration (`python -m jarvis mcp`, registered by setup), and a one-file instal
 - `miniaudio` decoding edge-tts MP3s; edge-tts needs internet.
 - The boot animation redraws the whole canvas every frame; may need optimizing.
 - `setup_wizard.py` runs with `JARVIS_AUTO=1` from `Setup JARVIS.bat` (no typing; takes defaults).
+
+## Upgrades borrowed from other JARVIS projects (added 2026-12-03)
+
+Ideas (not code: both are non-commercial licences) from github.com/ethanplusai/jarvis (Claude Code voice
+butler, macOS) and github.com/isair/jarvis (local desktop assistant with a Windows build). Each is built
+in the stage listed, with tests, as part of that stage's "done when".
+
+| Stage | Upgrade | From |
+|---|---|---|
+| 1 | Pin `claude-agent-sdk` to a release that ships a Windows wheel (0.2.157 and 0.2.160-163 did not); add `tzdata`; test-only deps in `requirements-dev.txt`; hardware/network tests behind pytest markers so `pytest` never touches mic, speakers, screen or Claude | upstream, ethan |
+| 2 | Clear "why" messages when a feed fails (no network vs bad link vs empty calendar), never showing the link itself | isair |
+| 3 | **Scrub `ANTHROPIC_*` / `CLAUDE_CODE_*` from the Claude child process** unless the user deliberately chose an API key, so the subscription login is never silently swapped for key billing; preflight warns if one is found | ethan |
+| 3 | `doctor` + a `connections` tool ("what are you connected to?") answering from what actually started: each server's status, tool count and approximate context cost (~250 tokens per tool per turn) | ethan |
+| 3 | Connectors are opt-in: `JARVIS_CONNECTORS=Gmail,Google Drive,...` allowlist; anything else that loads is ignored | ethan |
+| 4 | Pre-install Windows-MCP (`uv tool install windows-mcp`) so first launch doesn't hit the MCP start-up timeout; show Windows-MCP's take-back hotkey (Ctrl+Alt+Shift+Backspace) on the HUD | upstream |
+| 5 | **Echo rejection**: drop anything heard that matches what JARVIS just said, while still letting short replies ("yes", "stop", "no") through | ethan, isair |
+| 5 | Model downloads (Whisper, wake word) in a separate process with a time limit and one clean retry; clear message for no-mic / Bluetooth-mic problems | isair |
+| 6 | **Pause listening** switch (HUD button + tray menu + hotkey) that really closes the mic; tray icon with Pause / Logs / Quit; typed questions get on-screen replies, spoken only if `JARVIS_SPEAK_TYPED=1` | isair |
+| 7 | Logs with **secret redaction** (links with tokens, emails' bodies, card-like numbers, the iCal URL); every conversation turn and reminder ends in a recorded final state (ok / error / cancelled); non-urgent notices batched into one sentence at the next pause, urgent ones spoken at once; low-power mode on battery (slower HUD frame rate, smaller Whisper) | ethan, isair |
+| 8 | **Taint rule**: once a turn has read untrusted content (web page, email, screen, file, connector result, course material), every action for the rest of that turn needs a spoken yes even if normally automatic, and send/delete/command tools are refused outright; the user re-asks in their own words. Plus tests for each rule. | ethan |
+| 9 (offer) | Hold-to-dictate hotkey (speak, release, text pasted into the current app); notes as plain editable Markdown files with an index; opt-in "Jarvis, what do you think?" using the last minute of room conversation (off by default: privacy in class) | isair, ethan |
+
+Not taken: local-only LLMs, a browser dashboard, Fish Audio (paid), watching Claude Code sessions.

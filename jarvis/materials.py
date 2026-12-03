@@ -35,7 +35,7 @@ def extract_text(path: Path) -> str:
                 out.append(f"--- slide {i} ---\n" + "\n".join(texts))
             return "\n".join(out)
         if suf in (".txt", ".md", ".csv", ".html", ".htm"):
-            raw = path.read_text(errors="replace")
+            raw = path.read_text(encoding="utf-8", errors="replace")
             return strip_html(raw) if suf in (".html", ".htm") else raw
     except Exception as exc:  # unreadable file shouldn't crash the agent
         return f"(could not extract text from {path.name}: {exc})"
