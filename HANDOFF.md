@@ -138,3 +138,18 @@ in the stage listed, with tests, as part of that stage's "done when".
 | 9 (offer) | Hold-to-dictate hotkey (speak, release, text pasted into the current app); notes as plain editable Markdown files with an index; opt-in "Jarvis, what do you think?" using the last minute of room conversation (off by default: privacy in class) | isair, ethan |
 
 Not taken: local-only LLMs, a browser dashboard, Fish Audio (paid), watching Claude Code sessions.
+
+## Findings from the Windows port (keep these in mind)
+
+- **Stage 2:** Schoology's iCal feed has no course field; course comes from repeated
+  "Course - Teacher -" title prefixes (`ical.course_labels`). The feed can't show submissions or grades.
+  The calendar link is a secret: `privacy.redact` / `explain_fetch_error` keep it out of all output.
+- **Stage 3:** `ENABLE_CLAUDEAI_MCP_SERVERS` works: the user's claude.ai connectors load in the SDK.
+  Unfiltered they cost ~389k tokens of context per turn, so they are opt-in (`JARVIS_CONNECTORS`).
+  `toggle_mcp_server` is *persisted* by the CLI per working folder in `~/.claude.json`, which is why
+  JARVIS's Claude runs with `cwd=~/.jarvis` (never toggle from the project folder). Connectors appear
+  ~0.2 s after JARVIS's own server; `wait_until_listed` waits for them, `enforce_connectors` re-checks each
+  turn, and `policy.py` refuses tools from connectors not switched on.
+  `setting_sources=[]` stops the user's `~/.claude/settings.json` allow rules and hooks from bypassing
+  `can_use_tool`. `claude_env.scrub_environ` removes `ANTHROPIC_*` / `CLAUDE*` host variables (launching
+  from inside the Claude app passes ~30, including `CLAUDE_AGENT_SDK_MCP_NO_PREFIX`).

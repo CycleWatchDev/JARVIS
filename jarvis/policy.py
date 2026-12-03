@@ -18,7 +18,7 @@ SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
     "remember", "recall", "forget_note", "system_status", "set_volume", "media", "open_url",
-    "open_app", "now",
+    "open_app", "now", "connections",
 }
 
 # Windows-MCP tools
@@ -38,6 +38,18 @@ WRITE_WORDS = re.compile(
 MONEY = re.compile(r"(purchase|checkout|pay(ment)?|transfer|trade|buy|sell|order|wire|invoice)", re.I)
 
 FS_READ_MODES = {"read", "list", "search", "info", "stat", "exists", "tree"}
+
+
+def connectors_allowed(name: str, allow: str | None = None) -> bool:
+    """JARVIS_CONNECTORS: comma list of claude.ai connector names the user chose ('Gmail, Google
+    Drive'), 'all' for every connector, empty/unset for none. Matches both the CLI's display name
+    ('claude.ai Google Drive') and the tool-id form ('claude_ai_Google_Drive'), ignoring case."""
+    import os
+    allow = os.environ.get("JARVIS_CONNECTORS", "") if allow is None else allow
+    norm = lambda s: "".join(ch for ch in s.lower().replace("claude.ai", "").replace("claude_ai", "")
+                             if ch.isalnum())
+    wanted = {norm(a) for a in allow.split(",") if a.strip()}
+    return "all" in wanted or norm(name) in wanted
 
 
 @dataclass
@@ -78,6 +90,11 @@ def decide(tool: str, args: dict) -> Decision:
 
     if name in ("WebSearch", "WebFetch"):
         return Decision(ALLOW)
+
+    # claude.ai connectors: only the ones the user switched on (backstop if one slips past the toggle)
+    if server.startswith("claude_ai_") and not connectors_allowed(server):
+        return Decision(DENY, f"{server.replace('claude_ai_', '').replace('_', ' ')} isn't switched on "
+                              "for JARVIS (add it to JARVIS_CONNECTORS in settings.cfg).")
 
     # claude.ai connectors and any other MCP server
     if MONEY.search(name) and not READ_WORDS.search(name):

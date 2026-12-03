@@ -176,7 +176,7 @@ def main(argv=None) -> int:
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
     for c in ("check", "sync", "today", "tomorrow", "week", "overdue", "brief", "courses", "chat", "run",
-              "setup", "login", "mcp", "connect"):
+              "setup", "login", "mcp", "connect", "doctor"):
         sub.add_parser(c)
     sp = sub.add_parser("course"); sp.add_argument("name")
     sp = sub.add_parser("ask"); sp.add_argument("question", nargs="+")
@@ -194,6 +194,9 @@ def main(argv=None) -> int:
 
     if args.cmd == "check":
         return cmd_check(cfg, store)
+    if args.cmd == "doctor":
+        from .doctor import run as doctor_run
+        return doctor_run(cfg, store)
     if args.cmd == "setup":
         from .setup_wizard import run
         return run()

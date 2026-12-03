@@ -283,10 +283,27 @@ def make_permission_handler(confirmer: Confirmer, log=print):
     return can_use_tool
 
 
+def connections_tool(status: dict):
+    """'What are you connected to?' answered from what actually started, not from a guess."""
+    @tool("connections", "What JARVIS is connected to right now: each tool server, whether it "
+          "started, how many tools it has, and which of the user's accounts are switched on.", {})
+    async def connections(args):
+        from .doctor import format_report
+        rows = status.get("rows")
+        if not rows:
+            return _text("Still starting up; ask again in a moment.")
+        off = status.get("switched_off") or []
+        extra = (f"\nAccounts available but switched off (user can add them to JARVIS_CONNECTORS in "
+                 f"settings.cfg): {', '.join(off)}") if off else ""
+        return _text(format_report(rows, None) + extra)
+    return connections
+
+
 def build_options(cfg: Config, store: Store, client: SchoologyClient | None = None,
-                  confirmer: Confirmer | None = None) -> ClaudeAgentOptions:
+                  confirmer: Confirmer | None = None, status: dict | None = None) -> ClaudeAgentOptions:
     from .systools import build_system_tools
-    tools = build_tools(cfg, store, client) + build_system_tools(store)
+    tools = build_tools(cfg, store, client) + build_system_tools(store) + [connections_tool(
+        status if status is not None else {})]
     servers: dict = {SERVER: create_sdk_mcp_server(name=SERVER, version="2.0.0", tools=tools)}
     win = _windows_mcp_server(cfg)
     if win:
@@ -298,6 +315,12 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         permission_mode="default",
         can_use_tool=make_permission_handler(confirmer or Confirmer()),
         include_partial_messages=True,
+        # Isolation: never load the user's own Claude Code settings, CLAUDE.md, hooks or skills.
+        # An "allow" rule in ~/.claude/settings.json would otherwise skip can_use_tool entirely,
+        # i.e. skip JARVIS's "Shall I proceed?".
+        setting_sources=[],
+        skills=[],
+        cwd=str(cfg.data_dir),
         model=cfg.model,
         env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true"},   # your claude.ai connectors (Gmail, Drive, Slack...)
     )
@@ -306,17 +329,51 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
 class Jarvis:
     """Multi-turn conversation that keeps context between questions."""
 
-    def __init__(self, cfg: Config, store: Store, confirmer: Confirmer | None = None, on_activity=None):
+    def __init__(self, cfg: Config, store: Store, confirmer: Confirmer | None = None, on_activity=None,
+                 apply_allowlist: bool = True):
         self.cfg, self.store = cfg, store
         self.on_activity = on_activity or (lambda text: None)
         self.confirmer = confirmer or Confirmer()
         self.client: ClaudeSDKClient | None = None
         self.servers: list[dict] = []
+        self.status: dict = {}          # live connection summary for the `connections` tool
+        self.apply_allowlist = apply_allowlist
 
     async def __aenter__(self):
-        self.client = ClaudeSDKClient(build_options(self.cfg, self.store, confirmer=self.confirmer))
+        from .claude_env import api_key_warning, scrub_environ
+        warn = api_key_warning()
+        if warn:
+            print(warn)
+        scrub_environ()   # before the SDK copies os.environ into the Claude process
+        self.client = ClaudeSDKClient(build_options(self.cfg, self.store, confirmer=self.confirmer,
+                                                    status=self.status))
         await self.client.connect()
+        await self.refresh_status(apply_allowlist=self.apply_allowlist)
         return self
+
+    async def enforce_connectors(self) -> None:
+        from .doctor import apply_connector_allowlist, is_connector
+        from .policy import connectors_allowed
+        try:
+            servers = (await self.client.get_mcp_status()).get("mcpServers", [])
+            wrong = [s for s in servers if is_connector(s)
+                     and (s.get("status") == "disabled") == connectors_allowed(s["name"])]
+            if wrong:
+                await apply_connector_allowlist(self.client, wrong, log=lambda *a: None)
+        except Exception:
+            pass   # policy.py still refuses tools from connectors that aren't switched on
+
+    async def refresh_status(self, apply_allowlist: bool = False) -> None:
+        from .doctor import apply_connector_allowlist, summarize, wait_until_listed
+        try:
+            servers = await wait_until_listed(self.client)
+            if apply_allowlist:
+                self.status["switched_off"] = await apply_connector_allowlist(self.client, servers)
+                servers = (await self.client.get_mcp_status()).get("mcpServers", [])
+            self.status["rows"] = summarize(servers, None)
+        except Exception as exc:   # status is informational; never block the conversation on it
+            self.status["rows"] = [{"name": "status", "status": "unknown", "kind": "", "tools": 0,
+                                    "tokens": 0, "error": str(exc)[:120]}]
 
     async def __aexit__(self, *exc):
         if self.client:
@@ -331,6 +388,8 @@ class Jarvis:
 
     async def stream(self, text: str) -> AsyncIterator[str]:
         """Yields text as Claude writes it (for speaking sentence by sentence)."""
+        if self.apply_allowlist:
+            await self.enforce_connectors()     # catches a connector that connected late
         now_local = utcnow().astimezone(self.store.tz)
         await self.client.query(f"[{now_local:%A %Y-%m-%d %I:%M %p}] {text}")
         streamed = False

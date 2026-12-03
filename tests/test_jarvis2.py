@@ -27,8 +27,18 @@ from jarvis.voice import SentenceSplitter, speakable, YES, NO
     ("WebSearch", {"query": "x"}, ALLOW),
     ("Bash", {"command": "rm -rf /"}, DENY),
 ])
-def test_policy(tool, args, expect):
+def test_policy(tool, args, expect, monkeypatch):
+    monkeypatch.setenv("JARVIS_CONNECTORS", "all")     # these test the send/read/money rules
     assert decide(tool, args).action == expect
+
+
+def test_unchosen_connector_tools_are_refused(monkeypatch):
+    monkeypatch.setenv("JARVIS_CONNECTORS", "Gmail")
+    assert decide("mcp__claude_ai_Gmail__search_threads", {}).action == ALLOW
+    d = decide("mcp__claude_ai_Google_Drive__search_files", {})
+    assert d.action == DENY and "Google Drive isn't switched on" in d.reason
+    monkeypatch.delenv("JARVIS_CONNECTORS")
+    assert decide("mcp__claude_ai_Gmail__search_threads", {}).action == DENY   # opt-in default
 
 
 def test_describe():
@@ -100,7 +110,8 @@ def test_activity_label():
     assert activity_label("mcp__jarvis__briefing", {}) == "briefing"
 
 
-def test_options_with_policy(tmp_path):
+def test_options_with_policy(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_CONNECTORS", "all")
     from jarvis.agent import build_options, make_permission_handler, Confirmer
     from jarvis.config import Config
     from jarvis.store import Store
