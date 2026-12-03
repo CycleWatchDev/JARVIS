@@ -153,3 +153,10 @@ Not taken: local-only LLMs, a browser dashboard, Fish Audio (paid), watching Cla
   `setting_sources=[]` stops the user's `~/.claude/settings.json` allow rules and hooks from bypassing
   `can_use_tool`. `claude_env.scrub_environ` removes `ANTHROPIC_*` / `CLAUDE*` host variables (launching
   from inside the Claude app passes ~30, including `CLAUDE_AGENT_SDK_MCP_NO_PREFIX`).
+- **Stage 4:** The Claude desktop app is a packaged (MSIX) app: files a child process writes under
+  `%APPDATA%`/`%LOCALAPPDATA%` are redirected into the app's private storage, and uv's version junction
+  then points nowhere. All uv state lives in `~/.jarvis/uv` (`desktop.uv_env`); Windows-MCP is
+  pre-installed there (`python -m jarvis desktop install`, ~10 s) and started directly, not via uvx.
+  Windows-MCP refuses to start unless the input desktop is "Default" (not locked / screen saver);
+  `desktop.screen_state` explains that, and `Jarvis.revive_desktop` reconnects before a turn once the
+  screen is back.

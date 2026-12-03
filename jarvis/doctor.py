@@ -85,6 +85,10 @@ def summarize(servers: list[dict], usage: dict | None) -> list[dict]:
             tokens[t.get("serverName", "")] = tokens.get(t.get("serverName", ""), 0) + int(t.get("tokens") or 0)
     out = []
     for s in servers:
+        err = s.get("error")
+        if s.get("name") == "windows" and s.get("status") == "failed":
+            from .desktop import explain
+            err = explain(err)
         out.append({
             "name": s.get("name", "?"),
             "status": s.get("status", "?"),
@@ -93,7 +97,7 @@ def summarize(servers: list[dict], usage: dict | None) -> list[dict]:
                     "desktop control" if s.get("name") == "windows" else (s.get("scope") or "other"),
             "tools": len(s.get("tools") or []),
             "tokens": tokens.get(s.get("name", ""), 0),
-            "error": redact(s.get("error"))[:160] if s.get("error") else "",
+            "error": redact(err)[:160] if err else "",
         })
     return out
 

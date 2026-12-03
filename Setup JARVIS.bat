@@ -41,7 +41,7 @@ if errorlevel 1 goto :fail
 echo  Installing voice features...
 "%VPY%" -m pip install -r requirements-voice.txt -q || echo  Voice didn't install; you can still type to JARVIS.
 echo  Preparing desktop control ^(downloads once^)...
-".venv\Scripts\uvx.exe" --python 3.14 windows-mcp --help >nul 2>nul || echo  Desktop control will finish setting up on first launch.
+"%VPY%" -m jarvis desktop install || echo  Desktop control didn't set up; run "python -m jarvis desktop install" later.
 
 "%VPY%" -m jarvis setup
 echo.

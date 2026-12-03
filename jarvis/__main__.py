@@ -181,6 +181,8 @@ def main(argv=None) -> int:
     sp = sub.add_parser("course"); sp.add_argument("name")
     sp = sub.add_parser("ask"); sp.add_argument("question", nargs="+")
     sp = sub.add_parser("done"); sp.add_argument("id")
+    sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
+    sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("voice")
     sp.add_argument("--whisper", default="base.en")
     sp.add_argument("--voice-name", default=None,
@@ -197,6 +199,19 @@ def main(argv=None) -> int:
     if args.cmd == "doctor":
         from .doctor import run as doctor_run
         return doctor_run(cfg, store)
+    if args.cmd == "desktop":
+        from . import desktop
+        exe = desktop.installed_exe(cfg.data_dir)
+        if args.action == "status":
+            print(f"Desktop control: {'installed' if exe else 'not installed (run: python -m jarvis desktop install)'}")
+            return 0 if exe else 1
+        if exe and args.action == "install":
+            print("Desktop control is already installed.")
+            return 0
+        print("Setting up desktop control (downloads Python 3.14 + Windows-MCP the first time; a few minutes)...")
+        ok = desktop.install(cfg.data_dir, upgrade=args.action == "upgrade")
+        print("Desktop control ready." if ok else "Desktop control isn't set up; JARVIS still works without it.")
+        return 0 if ok else 1
     if args.cmd == "setup":
         from .setup_wizard import run
         return run()

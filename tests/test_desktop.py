@@ -1,0 +1,98 @@
+"""Stage 4: desktop control (Windows-MCP) on Windows."""
+import asyncio
+import sys
+
+import pytest
+
+from jarvis import desktop
+
+
+def test_uv_files_live_in_jarvis_data_folder():
+    """The Claude app is a packaged app: writes under AppData from inside it are redirected, so uv's
+    Python must not live there (it broke Windows-MCP's start with a dangling shortcut)."""
+    from pathlib import Path
+    home = Path("C:/Users/someone/.jarvis")
+    env = desktop.uv_env(home)
+    for key in ("UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_CACHE_DIR"):
+        assert env[key].startswith(str(home)) and "AppData" not in env[key]
+    assert env["UV_PYTHON_PREFERENCE"] == "only-managed"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_server_prefers_preinstalled_exe(tmp_path, monkeypatch):
+    """First start via uvx downloads Python 3.14 and times out ('Connection closed')."""
+    monkeypatch.delenv("JARVIS_DESKTOP_CONTROL", raising=False)
+    fallback = desktop.server_config(tmp_path)
+    if fallback:                                  # uvx present in the venv
+        assert fallback["args"][-1] == "serve" and "--python" in fallback["args"]
+    exe = tmp_path / "uv" / "bin" / "windows-mcp.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    cfg = desktop.server_config(tmp_path)
+    assert cfg["command"] == str(exe) and cfg["args"] == ["serve"]
+    assert cfg["env"]["WINDOWS_MCP_EXCLUDE_TOOLS"] == "Registry"
+    assert cfg["env"]["UV_TOOL_DIR"].startswith(str(tmp_path))
+
+
+def test_desktop_control_can_be_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_DESKTOP_CONTROL", "0")
+    assert desktop.server_config(tmp_path) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_screen_state_runs():
+    assert desktop.screen_state() in ("ok", "locked", "screen saver", "away")
+
+
+def test_failure_explained_in_plain_words():
+    assert "screen saver is on" in desktop.explain("Connection closed", "screen saver")
+    assert "screen is locked" in desktop.explain("Connection closed", "locked")
+    assert desktop.explain("Connection closed", "ok") == "Connection closed"
+
+
+class FakeClient:
+    def __init__(self, status):
+        self.status, self.reconnects = status, 0
+
+    async def get_mcp_status(self):
+        return {"mcpServers": [{"name": "jarvis", "status": "connected"},
+                               {"name": "windows", "status": self.status}]}
+
+    async def reconnect_mcp_server(self, name):
+        assert name == "windows"
+        self.reconnects += 1
+        self.status = "connected"
+
+
+def _jarvis(client):
+    from jarvis.agent import Jarvis
+    j = Jarvis.__new__(Jarvis)
+    j.client, j.status, j._desktop_retry_at = client, {}, 0.0
+    return j
+
+
+def test_desktop_reconnects_once_screen_is_back():
+    c = FakeClient("failed")
+    j = _jarvis(c)
+    assert asyncio.run(j.revive_desktop(screen_state=lambda: "screen saver")) is False
+    assert c.reconnects == 0                     # pointless while the screen saver is on
+    assert asyncio.run(j.revive_desktop(screen_state=lambda: "ok")) is True
+    assert c.reconnects == 1 and j.status["rows"]
+
+
+def test_desktop_retry_is_rate_limited_and_harmless():
+    class Broken(FakeClient):
+        async def reconnect_mcp_server(self, name):
+            self.reconnects += 1
+            raise RuntimeError("Connection closed")
+    c = Broken("failed")
+    j = _jarvis(c)
+    assert asyncio.run(j.revive_desktop(screen_state=lambda: "ok")) is False
+    assert asyncio.run(j.revive_desktop(screen_state=lambda: "ok")) is False
+    assert c.reconnects == 1                     # not retried on every single turn
+
+
+def test_connected_desktop_left_alone():
+    c = FakeClient("connected")
+    assert asyncio.run(_jarvis(c).revive_desktop(screen_state=lambda: "ok")) is True
+    assert c.reconnects == 0

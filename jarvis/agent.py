@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
 import sys
 import webbrowser
 from datetime import datetime, timedelta
@@ -215,19 +214,8 @@ def build_tools(cfg: Config, store: Store, client: SchoologyClient | None = None
 
 def _windows_mcp_server(cfg: Config) -> dict | None:
     """Windows-MCP: app launching, clicking, typing, screen reading, files, PowerShell."""
-    if sys.platform != "win32" or os.environ.get("JARVIS_DESKTOP_CONTROL", "1") == "0":
-        return None
-    scripts = Path(sys.executable).parent
-    uvx = scripts / "uvx.exe"
-    cmd = str(uvx) if uvx.exists() else (shutil.which("uvx") or "")
-    if not cmd:
-        return None
-    return {
-        "type": "stdio",
-        "command": cmd,
-        "args": ["--python", "3.14", "windows-mcp", "serve"],
-        "env": {"ANONYMIZED_TELEMETRY": "false", "WINDOWS_MCP_EXCLUDE_TOOLS": "Registry"},
-    }
+    from .desktop import server_config
+    return server_config(cfg.data_dir)
 
 
 def persona_text(cfg: Config, store: Store) -> str:
@@ -338,6 +326,28 @@ class Jarvis:
         self.servers: list[dict] = []
         self.status: dict = {}          # live connection summary for the `connections` tool
         self.apply_allowlist = apply_allowlist
+        self._desktop_retry_at = 0.0
+
+    async def revive_desktop(self, screen_state=None, min_gap: float = 20.0) -> bool:
+        """Desktop control can't start while the screen is locked or the screen saver is on (or it
+        crashed). Before a turn, if it's down and the screen is back, reconnect it. Returns True if
+        it is connected afterwards."""
+        from .desktop import screen_state as _screen
+        import time as _time
+        try:
+            servers = (await self.client.get_mcp_status()).get("mcpServers", [])
+            win = next((s for s in servers if s.get("name") == "windows"), None)
+            if not win or win.get("status") in ("connected", "disabled", "pending"):
+                return bool(win) and win.get("status") == "connected"
+            now = _time.monotonic()
+            if now < self._desktop_retry_at or (screen_state or _screen)() != "ok":
+                return False
+            self._desktop_retry_at = now + min_gap
+            await asyncio.wait_for(self.client.reconnect_mcp_server("windows"), timeout=45)
+            await self.refresh_status()
+            return True
+        except Exception:
+            return False     # JARVIS works without desktop control; `connections` explains why
 
     async def __aenter__(self):
         from .claude_env import api_key_warning, scrub_environ
@@ -390,6 +400,7 @@ class Jarvis:
         """Yields text as Claude writes it (for speaking sentence by sentence)."""
         if self.apply_allowlist:
             await self.enforce_connectors()     # catches a connector that connected late
+        await self.revive_desktop()
         now_local = utcnow().astimezone(self.store.tz)
         await self.client.query(f"[{now_local:%A %Y-%m-%d %I:%M %p}] {text}")
         streamed = False
