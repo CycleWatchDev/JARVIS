@@ -54,13 +54,15 @@ def cmd_check(cfg: Config, store: Store) -> int:
         print(f"Schoology API: not configured (get keys at https://{cfg.schoology_domain}/api)")
     feeds = ([("Schoology", cfg.schoology_ical_url)] if cfg.schoology_ical_url else []) + list(cfg.extra_ical.items())
     from .sources.ical import fetch_ics, parse_ics
+    from .privacy import explain_fetch_error
     for name, url in feeds:
         try:
             n = len(parse_ics(fetch_ics(url), name, cfg.timezone, is_schoology=(name == "Schoology")))
-            print(f"Calendar '{name}': OK, {n} items in range")
+            print(f"Calendar '{name}': OK, {n} items in range"
+                  + (" (the calendar is empty: Schoology only shares a feed once it has entries)" if not n else ""))
         except Exception as exc:
             ok = False
-            print(f"Calendar '{name}': FAILED - {exc}")
+            print(f"Calendar '{name}': FAILED - {explain_fetch_error(exc)}")
     if not cfg.has_api and not feeds:
         ok = False
         print("Nothing configured yet. Fill in .env (see README).")

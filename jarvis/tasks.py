@@ -162,7 +162,9 @@ class Planner:
                     f"- [{i['kind']}] {i['course_title']} | {i['title']} (id: {i['uid']})" for i in new))
         ls = self.s.last_sync()
         if ls:
-            parts.append(f"(Last sync: {ls['finished']} via {ls['source']}, ok={bool(ls['ok'])})")
+            fin = parse_iso(ls["finished"])
+            when = self.when({"due_utc": ls["finished"], "all_day": 0}, now) if fin else "unknown"
+            parts.append(f"(Last sync: {when}, {'ok' if ls['ok'] else 'FAILED'})")
         return "\n\n".join(parts)
 
     def detail(self, it: dict) -> str:

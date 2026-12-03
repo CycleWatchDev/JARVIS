@@ -24,6 +24,8 @@ def fetch_ics(url: str, session: requests.Session | None = None) -> bytes:
     s = session or requests.Session()
     resp = s.get(url, timeout=60, headers={"User-Agent": "jarvis-school/1.0"})
     resp.raise_for_status()
+    if b"BEGIN:VCALENDAR" not in resp.content[:4096]:
+        raise ValueError("the page isn't an iCalendar feed (maybe a sign-in page)")
     return resp.content
 
 
@@ -39,6 +41,49 @@ def _local_str(value, tz: ZoneInfo) -> tuple[str | None, bool]:
     return None, False
 
 
+_PAREN = re.compile(r"^(?P<rest>.*?)\s*\((?P<course>[^()]+)\)\s*$")
+
+
+def _prefix_split(summary: str) -> tuple[frozenset, str, str] | None:
+    """'Pre-AP EN - Musso - Unit 4 Quiz' -> ({'Pre-AP EN','Musso'}, 'Pre-AP EN - Musso', 'Unit 4 Quiz').
+    Also 'Adv. Geometry-Watkins-Unit 5 Test'. Teachers write course and name in either order."""
+    for sep in (r"\s+-\s+", r"-"):
+        parts = re.split(sep, summary, maxsplit=2)
+        if len(parts) == 3 and all(p.strip() for p in parts) and len(parts[0]) <= 30 and len(parts[1]) <= 30:
+            a, b, rest = (p.strip() for p in parts)
+            return frozenset((a.lower(), b.lower())), f"{a} - {b}", rest
+    return None
+
+
+def course_labels(summaries: list[str]) -> dict[str, tuple[str, str]]:
+    """Schoology's feed doesn't say which class an item belongs to; teachers put it in the title.
+    A 'Course - Teacher -' prefix or a '(Course)' suffix counts only if it repeats on 2+ items,
+    so a one-off note like '(Retake if necessary)' isn't mistaken for a class.
+    Returns {summary: (course label, title without the label)}."""
+    prefix_groups: dict[frozenset, list[tuple[str, str, str]]] = {}
+    paren_count: dict[str, int] = {}
+    for s in summaries:
+        p = _prefix_split(s)
+        if p:
+            prefix_groups.setdefault(p[0], []).append((s, p[1], p[2]))
+        m = _PAREN.match(s)
+        if m:
+            paren_count[m["course"].strip()] = paren_count.get(m["course"].strip(), 0) + 1
+    out: dict[str, tuple[str, str]] = {}
+    for group in prefix_groups.values():
+        if len(group) < 2:
+            continue
+        labels = [lab for _, lab, _ in group]
+        label = max(set(labels), key=labels.count)          # the most common spelling/order
+        for s, _, rest in group:
+            out[s] = (label, rest)
+    for s in summaries:
+        m = _PAREN.match(s)
+        if s not in out and m and paren_count.get(m["course"].strip(), 0) >= 2:
+            out[s] = (m["course"].strip(), m["rest"].strip() or s)
+    return out
+
+
 def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool = False,
               now: datetime | None = None, past_days: int = 45, future_days: int = 180) -> list[dict]:
     if icalendar is None:
@@ -50,6 +95,9 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
     comps = list(recurring_ical_events.of(cal, components=["VEVENT", "VTODO"]).between(lo, hi))
 
     out: list[dict] = []
+    # learn course labels from the whole feed (not just the date window) so patterns repeat
+    labels = course_labels([str(c.get("SUMMARY") or "") for c in cal.walk()
+                            if c.name in ("VEVENT", "VTODO")]) if is_schoology else {}
     for comp in comps:
         summary = str(comp.get("SUMMARY") or "(untitled)")
         desc = str(comp.get("DESCRIPTION") or "")
@@ -63,14 +111,13 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
 
         kind = "event"
         course = None
+        title = summary
         if is_schoology:
             low = (uid_raw + " " + url).lower()
             if "assignment" in low:
                 kind = "assignment"
-            # Schoology commonly appends the course name: "Title (Course Name)" or in DESCRIPTION
-            m = re.search(r"\(([^()]+)\)\s*$", summary)
-            if m:
-                course = m.group(1).strip()
+            if summary in labels:
+                course, title = labels[summary]
         elif comp.name == "VTODO":
             kind = "assignment"
 
@@ -82,12 +129,12 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
             "kind": kind,
             "course_id": None,
             "course_title": course or calendar_name,
-            "title": summary,
+            "title": title,
             "description": desc,
             "due_local": due_local,
             "all_day": int(all_day),
             "url": url or None,
             "status": "open",
-            "meta": {"calendar": calendar_name, "ical_uid": uid_raw},
+            "meta": {"calendar": calendar_name, "ical_uid": uid_raw, "original_title": summary},
         })
     return out

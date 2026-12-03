@@ -161,6 +161,12 @@ SUMMARY:Read chapter 4 (Biology: Period 2)
 URL:https://x.schoology.com/assignment/555
 END:VEVENT
 BEGIN:VEVENT
+UID:sgy-assignment-556@schoology.com
+DTSTART;VALUE=DATE:%(d1)s
+SUMMARY:Lab worksheet (Biology: Period 2)
+URL:https://x.schoology.com/assignment/556
+END:VEVENT
+BEGIN:VEVENT
 UID:abc@google.com
 DTSTART:%(d2)sT140000Z
 DTEND:%(d2)sT150000Z
@@ -179,6 +185,7 @@ def test_ical_parse_and_recurrence():
     sgy = ical.parse_ics(raw, "Schoology", TZ, is_schoology=True)
     hw = [i for i in sgy if i["title"].startswith("Read chapter 4")][0]
     assert hw["kind"] == "assignment" and hw["all_day"] == 1 and hw["course_title"] == "Biology: Period 2"
+    assert hw["title"] == "Read chapter 4" and hw["meta"]["original_title"] == "Read chapter 4 (Biology: Period 2)"
     other = ical.parse_ics(raw, "Family", TZ)
     piano = [i for i in other if i["title"] == "Piano lesson"]
     assert len(piano) == 3 and piano[0]["due_local"].endswith(":00:00")

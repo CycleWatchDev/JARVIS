@@ -6,6 +6,7 @@ import re
 
 
 from .config import Config
+from .privacy import explain_fetch_error
 from .sources import ical
 from .sources.schoology_api import SchoologyClient, SchoologyCrawler, SchoologyError
 from .store import Store, utcnow
@@ -50,9 +51,10 @@ def sync_all(cfg: Config, store: Store, client: SchoologyClient | None = None,
                 store.kv_set("student_name", str(name))
             store.log_sync("schoology_api", True, f"{len(res.courses)} courses, {len(res.items)} items", started)
         except Exception as exc:  # keep going with the other sources
-            log.exception("Schoology API sync failed")
-            report["sources"]["schoology_api"] = {"ok": False, "error": str(exc)}
-            store.log_sync("schoology_api", False, str(exc), started)
+            why = explain_fetch_error(exc)
+            log.warning("Schoology API sync failed: %s", why)   # no traceback: it would contain links
+            report["sources"]["schoology_api"] = {"ok": False, "error": why}
+            store.log_sync("schoology_api", False, why, started)
 
     # 2) iCal feeds: Schoology's own feed + any extra calendars
     feeds: list[tuple[str, str, bool]] = []
@@ -71,9 +73,10 @@ def sync_all(cfg: Config, store: Store, client: SchoologyClient | None = None,
             report["sources"][f"ical:{name}"] = {"ok": True, "items": len(items), **stats}
             store.log_sync(f"ical:{name}", True, f"{len(items)} items", started)
         except Exception as exc:
-            log.exception("iCal sync failed for %s", name)
-            report["sources"][f"ical:{name}"] = {"ok": False, "error": str(exc)}
-            store.log_sync(f"ical:{name}", False, str(exc), started)
+            why = explain_fetch_error(exc)
+            log.warning("Calendar sync failed for %s: %s", name, why)   # no traceback: it has the link
+            report["sources"][f"ical:{name}"] = {"ok": False, "error": why}
+            store.log_sync(f"ical:{name}", False, why, started)
 
     if not report["sources"]:
         report["warnings"].append(
