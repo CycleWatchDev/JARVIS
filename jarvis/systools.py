@@ -1,0 +1,114 @@
+"""JARVIS's own quick system tools: memory, time, media/volume keys, opening things, PC status.
+(Full desktop control - clicking, typing, reading the screen - comes from Windows-MCP.)"""
+from __future__ import annotations
+
+import os
+import platform
+import subprocess
+import sys
+import webbrowser
+from datetime import datetime
+from typing import Annotated
+
+from claude_agent_sdk import tool
+
+from .store import Store, utcnow
+
+MEDIA_KEYS = {
+    "play_pause": "play/pause media", "next": "next track", "previous": "previous track",
+    "volume_up": "volume up", "volume_down": "volume down", "mute": "volume mute",
+}
+
+
+def _text(s: str) -> dict:
+    return {"content": [{"type": "text", "text": s}]}
+
+
+def _press(key_name: str, times: int = 1) -> bool:
+    try:
+        import keyboard
+        for _ in range(times):
+            keyboard.send(key_name)
+        return True
+    except Exception:
+        return False
+
+
+def build_system_tools(store: Store, opener=webbrowser.open, launcher=None):
+    store.db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     " note TEXT, created TEXT)")
+    store.db.commit()
+    launcher = launcher or (os.startfile if sys.platform == "win32" else (lambda p: subprocess.Popen(["xdg-open", p])))
+
+    @tool("now", "Current local date and time.", {})
+    async def now(args):
+        loc = utcnow().astimezone(store.tz)
+        return _text(loc.strftime("%A, %B %d %Y, %I:%M %p").replace(" 0", " "))
+
+    @tool("remember", "Save a fact or preference the user asked you to keep.", {"note": str})
+    async def remember(args):
+        store.db.execute("INSERT INTO notes(note, created) VALUES(?, ?)",
+                         (args["note"].strip(), utcnow().isoformat()))
+        store.db.commit()
+        return _text("Noted.")
+
+    @tool("recall", "Search saved notes (empty query lists the most recent).", {"query": str})
+    async def recall(args):
+        q = (args.get("query") or "").strip()
+        rows = store.db.execute(
+            "SELECT id, note FROM notes WHERE note LIKE ? ORDER BY id DESC LIMIT 25", (f"%{q}%",)).fetchall()
+        return _text("\n".join(f"[{r[0]}] {r[1]}" for r in rows) or "Nothing saved on that.")
+
+    @tool("forget_note", "Delete a saved note by its number.", {"id": int})
+    async def forget_note(args):
+        store.db.execute("DELETE FROM notes WHERE id=?", (int(args["id"]),))
+        store.db.commit()
+        return _text("Forgotten.")
+
+    @tool("media", "Media and volume keys.", {
+        "action": Annotated[str, "play_pause | next | previous | volume_up | volume_down | mute"],
+        "times": Annotated[int, "repeat count, e.g. 5 for a bigger volume change"],
+    })
+    async def media(args):
+        key = MEDIA_KEYS.get(args.get("action", ""))
+        if not key:
+            return _text("Unknown media action.")
+        ok = _press(key, max(1, min(int(args.get("times") or 1), 50)))
+        return _text("Done." if ok else "Media keys aren't available on this system.")
+
+    @tool("open_url", "Open a web address in the default browser.", {"url": str})
+    async def open_url(args):
+        url = args["url"].strip()
+        if not url.startswith(("http://", "https://")):
+            url = "https://" + url
+        opener(url)
+        return _text(f"Opened {url}")
+
+    @tool("open_app", "Open a file, folder, or app/protocol (e.g. 'spotify:', 'ms-settings:', "
+          "a full path). For apps by name, prefer the windows App tool.", {"target": str})
+    async def open_app(args):
+        try:
+            launcher(args["target"])
+            return _text(f"Opened {args['target']}")
+        except Exception as exc:
+            return {"content": [{"type": "text", "text": f"Couldn't open it: {exc}"}], "is_error": True}
+
+    @tool("system_status", "Battery, CPU, memory and disk status of the laptop.", {})
+    async def system_status(args):
+        try:
+            import psutil
+        except ImportError:
+            return _text(f"{platform.system()} {platform.release()} (install psutil for details)")
+        parts = [f"CPU {psutil.cpu_percent(interval=0.5):.0f}%",
+                 f"memory {psutil.virtual_memory().percent:.0f}% used"]
+        try:
+            disk = psutil.disk_usage(os.path.expanduser("~"))
+            parts.append(f"disk {disk.free / 1e9:.0f} GB free")
+        except Exception:
+            pass
+        bat = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+        if bat:
+            parts.append(f"battery {bat.percent:.0f}%{' charging' if bat.power_plugged else ''}")
+        return _text(", ".join(parts))
+
+    return [now, remember, recall, forget_note, media, open_url, open_app, system_status]

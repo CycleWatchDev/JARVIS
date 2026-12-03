@@ -1,0 +1,114 @@
+# J.A.R.V.I.S.
+
+A personal AI assistant for your laptop, powered by Claude. Say "Hey Jarvis," or press Ctrl+Alt+J, and talk.
+
+- **School:** every Schoology course and due date, reminders before deadlines, and a morning briefing
+- **Your laptop:** opens and switches apps, clicks, types, reads the screen, manages files, and controls music and volume (through Windows-MCP)
+- **Your accounts:** Gmail, Google Drive, Slack, Notion and the other apps you've connected to Claude
+- **The web:** searches and reads pages for current answers
+- **Memory:** "Remember that..." and "What did I tell you about..."
+- **Startup:** a full-screen animation with a generated soundtrack, then a small glowing ring in the corner of your screen. The ring reacts to JARVIS's voice and shows what it's doing, and you can type into it too.
+- **Safety:** JARVIS asks "Shall I proceed?" before sending, deleting, running commands or changing settings. It never moves money.
+
+## Windows: the easy way
+
+1. Unzip the folder: right-click the zip, choose **Extract All**, then click **Extract**.
+2. Double-click **Setup JARVIS**. If Windows shows "Windows protected your PC," click **More info**, then **Run anyway**.
+3. Follow the black window. It will:
+   - install Python and everything JARVIS needs (one time),
+   - open a page so you can **sign in to your Claude account** (no API key needed),
+   - open **Schoology** so you can log in like you normally do. JARVIS then picks up your access on its own and asks before it changes any setting,
+   - pull in all your courses,
+   - offer to add JARVIS to the **Claude desktop app**, start it with Windows, and put a shortcut on your desktop.
+4. After that, double-click **Start JARVIS** and say **"Hey Jarvis."** You can also open the Claude app and ask "what's due this week?"
+
+If the automatic Schoology step doesn't work, setup switches to a copy method: highlight each code on the page and press Ctrl+C, and JARVIS picks it up.
+
+The rest of this README covers the manual and Mac setup.
+
+## How it works
+
+```
+Schoology API ──┐
+Schoology iCal ─┼─► sync (every 30 min) ─► local SQLite ─► tools ─► Claude (Agent SDK) ─► text / voice
+Google/other ───┘                               │
+                                                └─► reminders + morning briefing ─► desktop / voice / phone
+```
+
+JARVIS can only **read** Schoology. It has no way to submit, post or message anyone. On your computer it can open links and files and save downloaded course files to `~/.jarvis/materials`. It can't use the shell, edit files or touch anything else.
+
+## Setup (about 10 minutes)
+
+**1. Install** (Python 3.10 or newer)
+
+```bash
+cd jarvis-school
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt                        # add -r requirements-voice.txt for voice
+cp .env.example .env
+```
+
+**2. Connect Claude.** Put `ANTHROPIC_API_KEY` in `.env`, or sign in once with Claude Code.
+
+**3. Connect Schoology.** Use Option A if your school allows it. Otherwise use Option B.
+
+- **Option A: API key (complete).** While signed in to Schoology, open `https://<your-school>.schoology.com/api`. If you see a Consumer Key and Secret, copy them into `.env` along with `SCHOOLOGY_DOMAIN`. This gives JARVIS every course, folder, file, grade and submission.
+- **Option B: calendar feed (due dates only).** Use this if the `/api` page says you don't have access, because some districts turn it off for students. Go to your name, then Settings, then *Share Your Schoology Calendar*, click Enable, and copy the iCal link into `SCHOOLOGY_ICAL_URL`. The feed only works if your Schoology calendar has at least one entry. You'll get assignment and event dates but not materials or files.
+- **Both** is best: the API is the main source, and the feed fills any gaps (duplicates are removed).
+
+**4. Other calendars (optional).** In Google Calendar, go to Settings, pick the calendar, and copy *Secret address in iCal format* into `EXTRA_ICAL=Google=<url>`.
+
+**5. Test it**
+
+```bash
+python -m jarvis check      # verifies every connection
+python -m jarvis sync       # pulls everything
+python -m jarvis brief      # overdue / today / tomorrow / week / big tests
+```
+
+## Using it
+
+| Command | What it does |
+|---|---|
+| `python -m jarvis chat` | Type to JARVIS |
+| `python -m jarvis ask "..."` | One question |
+| `python -m jarvis voice` | "Hey Jarvis" voice assistant, plus reminders running in the background |
+| `python -m jarvis run` | Reminders, morning briefing and sync only (no mic) |
+| `python -m jarvis today` / `week` / `overdue` | Quick lists, no AI |
+| `python -m jarvis course "Biology"` | Everything in one course, including materials by folder |
+| `python -m jarvis done "lab report"` | Mark something finished |
+
+**Voice:** It runs locally and free. openWakeWord listens for "Hey Jarvis", Whisper transcribes, and your computer's voices speak. Use `--voice-name Daniel` (Mac) or another installed voice for a British butler sound. If the wake word can't load, press Enter to talk instead.
+
+**Reminders:** By default they go out 1 day, 3 hours and 1 hour before each due date. If you get a grade or a submission shows up in Schoology, the item drops off your list on its own. Items you mark done stay done.
+
+**Phone alerts:** Install the free *ntfy* app, subscribe to a long, random topic name, and put the same name in `NTFY_TOPIC`.
+
+## Keep it running
+
+- **Mac:** Open *System Settings → General → Login Items* and add a small script that runs `cd ~/jarvis-school && .venv/bin/python -m jarvis voice`. Or ask me for a launchd file.
+- **Windows:** In Task Scheduler, create a task that runs at log on with `.venv\Scripts\python.exe -m jarvis voice`, starting in the project folder.
+
+## What it can't see (and says so)
+
+- Without API keys, JARVIS sees only due dates and titles, with no materials or files.
+- Google Docs or external tools that a teacher links to show up as links, not text.
+- "Done" status comes from Schoology grades and dropbox submissions. Work turned in on paper or through an outside tool stays open until it's graded or you mark it done.
+- It never makes up a due date. If something isn't in the data, it tells you to sync or check the course page.
+
+## Files
+
+```
+jarvis/sources/schoology_api.py  read-only Schoology client + full-course crawler
+jarvis/sources/ical.py           calendar feeds (with recurring events)
+jarvis/store.py                  local SQLite
+jarvis/tasks.py                  due/overdue/briefing logic
+jarvis/materials.py              downloads attachments, extracts PDF/DOCX/PPTX text
+jarvis/reminders.py              reminder rules, morning briefing, background loop
+jarvis/agent.py                  Claude Agent SDK tools + JARVIS conversation
+jarvis/voice.py                  wake word, speech-to-text, text-to-speech
+persona.md                       JARVIS's personality and rules (edit freely)
+tests/                           offline tests against a fake Schoology
+```
+
+Run `python -m pytest` to run the offline tests.

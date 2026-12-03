@@ -1,0 +1,274 @@
+"""Command line.
+
+  python -m jarvis check            test your Schoology / calendar setup
+  python -m jarvis sync             pull everything now
+  python -m jarvis today|week|overdue|brief
+  python -m jarvis course "Biology"
+  python -m jarvis ask "what do I need to study for this week?"
+  python -m jarvis chat             text conversation with JARVIS
+  python -m jarvis run              background: sync + reminders + morning briefing
+  python -m jarvis voice            run + "Hey Jarvis" voice assistant
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+
+from .config import Config
+from .store import Store
+
+
+def _setup(args):
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cfg = Config.load(args.env)
+    return cfg, Store(cfg.db_path, cfg.timezone)
+
+
+def cmd_check(cfg: Config, store: Store) -> int:
+    ok = True
+    print(f"Data folder: {cfg.data_dir}")
+    print(f"Time zone:   {cfg.timezone}")
+    if cfg.has_api:
+        from .sync import make_client
+        try:
+            me = make_client(cfg).get("users/me")
+            print(f"Schoology API: OK, signed in as {me.get('name_display') or me.get('id')}")
+        except Exception as exc:
+            ok = False
+            print(f"Schoology API: FAILED - {exc}")
+    else:
+        print(f"Schoology API: not configured (get keys at https://{cfg.schoology_domain}/api)")
+    feeds = ([("Schoology", cfg.schoology_ical_url)] if cfg.schoology_ical_url else []) + list(cfg.extra_ical.items())
+    from .sources.ical import fetch_ics, parse_ics
+    for name, url in feeds:
+        try:
+            n = len(parse_ics(fetch_ics(url), name, cfg.timezone, is_schoology=(name == "Schoology")))
+            print(f"Calendar '{name}': OK, {n} items in range")
+        except Exception as exc:
+            ok = False
+            print(f"Calendar '{name}': FAILED - {exc}")
+    if not cfg.has_api and not feeds:
+        ok = False
+        print("Nothing configured yet. Fill in .env (see README).")
+    return 0 if ok else 1
+
+
+def run_voice(cfg, store, args) -> int:
+    """JARVIS: startup sequence -> voice + HUD + reminders.
+    Tk runs on the main thread; startup checks and the conversation run on a worker thread."""
+    import os
+    import queue as _q
+    import threading
+    from .agent import Jarvis
+    from .reminders import Daemon, Notifier
+    from .tasks import Planner
+    from .voice import Ears, Speaker, VoiceConfirmer, converse, greeting
+
+    address = os.environ.get("JARVIS_ADDRESS", "sir")
+    typed: _q.Queue = _q.Queue()
+    hud = boot = None
+    booted = threading.Event()
+    if not args.no_hud:
+        try:
+            from .hud import HUD
+            hud = HUD(on_submit=typed.put)
+            if os.environ.get("JARVIS_BOOT", "1") != "0":
+                from .boot import BootSequence
+                hud.root.withdraw()
+
+                def after_boot():
+                    hud.root.deiconify()
+                    booted.set()
+                boot = BootSequence(hud.root, after_boot)
+            else:
+                booted.set()
+        except Exception as exc:
+            print(f"(HUD unavailable: {exc})")
+            hud = boot = None
+    if hud is None:
+        booted.set()
+
+    def report(label, value, ok=True):
+        print(f"  {label:<26}{value}")
+        if boot:
+            boot.report(label, value, ok)
+
+    state: dict = {}
+
+    def worker():
+        level = hud.set_level if hud else None
+        speaker = Speaker(voice_hint=args.voice_name, on_level=level)
+        report("VOICE SYNTHESIS", "ONLINE")
+        Daemon(cfg, store, Notifier(cfg, speaker.say)).start_background()
+        planner = Planner(store)
+        report("SCHOOLOGY", f"{len(planner.named_range('week'))} ITEMS THIS WEEK")
+        try:
+            ears = Ears(args.whisper, on_level=level)
+            report("SPEECH RECOGNITION", "ONLINE")
+            report("WAKE WORD", "ARMED" if ears.oww else "HOTKEY ONLY (CTRL+ALT+J)", bool(ears.oww))
+        except Exception as exc:
+            report("MICROPHONE", "UNAVAILABLE", False)
+            print(f"Microphone/voice recognition isn't available ({exc}). Type in the HUD instead.")
+            ears = None
+
+        async def go():
+            j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud) if ears else None,
+                       on_activity=hud.activity if hud else None)
+            async with j:
+                report("CLAUDE CORE", "ONLINE")
+                from .agent import _windows_mcp_server
+                report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
+                if boot:
+                    boot.all_ready()
+                await asyncio.to_thread(booted.wait, 60)
+                speaker.say(greeting(planner, address))
+                if ears:
+                    await converse(j, speaker, ears, hud=hud, typed=typed, address=address)
+                else:
+                    while True:
+                        text = await asyncio.to_thread(typed.get)
+                        if hud:
+                            hud.set("thinking", text)
+                        await speaker.speak_stream(j.stream(text), on_text=lambda t: hud and hud.set("speaking", t))
+                        await asyncio.to_thread(speaker.wait)
+                        if hud:
+                            hud.set("idle")
+        try:
+            asyncio.run(go())
+        except Exception as exc:
+            print(f"JARVIS stopped: {exc}")
+            report("CORE", f"ERROR: {exc}"[:60], False)
+            speaker.say("I've hit a problem and need restarting. The details are on screen.")
+            speaker.wait(15)
+        finally:
+            if hud:
+                hud.root.after(0, hud.close)
+
+    t = threading.Thread(target=worker, name="jarvis-brain", daemon=True)
+    t.start()
+    if hud:
+        hud.run()
+    else:
+        t.join()
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="jarvis")
+    p.add_argument("--env", default=None, help="path to .env")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for c in ("check", "sync", "today", "tomorrow", "week", "overdue", "brief", "courses", "chat", "run",
+              "setup", "login", "mcp", "connect"):
+        sub.add_parser(c)
+    sp = sub.add_parser("course"); sp.add_argument("name")
+    sp = sub.add_parser("ask"); sp.add_argument("question", nargs="+")
+    sp = sub.add_parser("done"); sp.add_argument("id")
+    sp = sub.add_parser("voice")
+    sp.add_argument("--whisper", default="base.en")
+    sp.add_argument("--voice-name", default=None,
+                    help="neural voice like en-GB-ThomasNeural, or part of a Windows voice name")
+    sp.add_argument("--no-hud", action="store_true", help="no on-screen display")
+    args = p.parse_args(argv)
+    cfg, store = _setup(args)
+
+    from .tasks import Planner
+    planner = Planner(store)
+
+    if args.cmd == "check":
+        return cmd_check(cfg, store)
+    if args.cmd == "setup":
+        from .setup_wizard import run
+        return run()
+    if args.cmd == "login":
+        from .setup_wizard import claude_login
+        return 0 if claude_login() else 1
+    if args.cmd == "connect":
+        from .config import default_env_path
+        from .setup_wizard import connect_schoology, write_env
+        upd = connect_schoology(cfg)
+        if upd:
+            write_env(default_env_path(), upd)
+        return 0 if upd else 1
+    if args.cmd == "mcp":
+        from .mcp_server import main as mcp_main
+        mcp_main()
+        return 0
+    if args.cmd == "sync":
+        from .sync import sync_all
+        print(json.dumps(sync_all(cfg, store), indent=2, default=str))
+        return 0
+    if args.cmd in ("today", "tomorrow", "week", "overdue"):
+        items = planner.named_range(args.cmd)
+        print(planner.format(items, "Nothing. Nice."))
+        return 0
+    if args.cmd == "brief":
+        print(planner.briefing())
+        return 0
+    if args.cmd == "courses":
+        for c in store.courses():
+            print(f"- {c['title']}")
+        return 0
+    if args.cmd == "course":
+        ov = planner.course_overview(args.name)
+        print("UPCOMING\n" + planner.format(ov["upcoming"], "None."))
+        print("\nOVERDUE\n" + planner.format(ov["overdue"], "None."))
+        print(f"\nMATERIALS ({len(ov['materials'])})")
+        for m in ov["materials"]:
+            fp = m["meta"].get("folder_path")
+            print(f"- {(fp + ' / ') if fp else ''}{m['title']}")
+        return 0
+    if args.cmd == "done":
+        it = store.find(args.id)
+        if not it:
+            print("Not found."); return 1
+        store.set_status(it["uid"], "done"); print(f"Done: {it['title']}")
+        return 0
+
+    if args.cmd in ("ask", "chat"):
+        from .agent import Jarvis
+
+        async def go():
+            async with Jarvis(cfg, store) as j:
+                if args.cmd == "ask":
+                    print(await j.ask(" ".join(args.question)))
+                    return
+                print("JARVIS ready. Ctrl-C to exit.")
+                while True:
+                    try:
+                        q = input("\nYou: ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        return
+                    if q:
+                        print("\nJARVIS: " + await j.ask(q))
+        asyncio.run(go())
+        return 0
+
+    if args.cmd == "run":
+        from .reminders import Daemon, Notifier
+        print("JARVIS running: syncing, reminders, morning briefing. Ctrl-C to stop.")
+        speaker = None
+        if cfg.speak_reminders:
+            try:
+                from .voice import Speaker
+                speaker = Speaker()
+            except Exception:
+                speaker = None
+        d = Daemon(cfg, store, Notifier(cfg, speaker.say if speaker else None))
+        try:
+            d.run_forever()
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    if args.cmd == "voice":
+        return run_voice(cfg, store, args)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

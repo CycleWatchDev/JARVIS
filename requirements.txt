@@ -1,0 +1,16 @@
+claude-agent-sdk>=0.2
+requests>=2.31
+python-dotenv>=1.0
+icalendar>=5.0
+recurring-ical-events>=2.0
+pypdf>=4.0
+python-docx>=1.0
+python-pptx>=0.6
+plyer>=2.1
+psutil>=5.9
+keyboard>=0.13
+edge-tts>=7.0
+miniaudio>=1.59
+numpy
+sounddevice
+uv
