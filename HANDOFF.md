@@ -20,6 +20,7 @@ Python package `jarvis/` in this folder (`C:\Users\you\Projects\JARVIS`):
 | `sources/schoology_api.py`, `sources/ical.py`, `sync.py`, `store.py`, `tasks.py`, `reminders.py`, `materials.py` | Schoology + calendar sync into SQLite (`~/.jarvis/jarvis.db`), planner, reminders, morning briefing |
 | `setup_wizard.py`, `connect.py` | guided setup (Claude login via bundled CLI, Schoology connect), shortcuts, Claude Desktop MCP registration |
 | `mcp_server.py` | exposes school tools to the Claude desktop app (`python -m jarvis mcp`) |
+| `laptop_mcp.py`, `bridge.py` | the `jarvis` server for the JARVIS page in the Claude app (`status`, `run_task`): hands tasks to the running JARVIS over a private pipe; its policy and laptop yes/no still apply. Setup: `CLAUDE_APP_SETUP.md` |
 | `persona.md` | JARVIS personality/system prompt (`{address}` = what it calls the user, default "sir") |
 | `settings.cfg` | the settings file (dotenv format; used instead of `.env`). **Contains a private Schoology calendar link - never print it, commit it, or send it anywhere.** |
 | `tests/` | 47 offline tests (fake Schoology API + fake site). Run `python -m pytest -q`. |

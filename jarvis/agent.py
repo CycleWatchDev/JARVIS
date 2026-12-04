@@ -375,6 +375,12 @@ class Jarvis:
         self.address = os.environ.get("JARVIS_ADDRESS", "sir")
         from .policy import Turn
         self.turn = Turn()              # the taint rule: what this request has read so far
+        # one request at a time: voice, the HUD and the Claude app (bridge.py) share one conversation
+        self._one_at_a_time = asyncio.Lock()
+
+    @property
+    def busy(self) -> bool:
+        return self._one_at_a_time.locked()
 
     async def revive_desktop(self, screen_state=None, min_gap: float = 20.0) -> bool:
         """Desktop control can't start while the screen is locked or the screen saver is on (or it
@@ -487,6 +493,12 @@ class Jarvis:
                 pass
 
     async def stream(self, text: str) -> AsyncIterator[str]:
+        """One request at a time (see _stream_unlocked)."""
+        async with self._one_at_a_time:
+            async for chunk in self._stream_unlocked(text):
+                yield chunk
+
+    async def _stream_unlocked(self, text: str) -> AsyncIterator[str]:
         """Yields text as Claude writes it (for speaking sentence by sentence). Never raises for a
         lost connection: offline it answers from the school list, and a failed request becomes one
         sentence plus a reconnect. A failed request is not re-sent by itself, so nothing the user
