@@ -168,3 +168,12 @@ Not taken: local-only LLMs, a browser dashboard, Fish Audio (paid), watching Cla
   Windows-MCP refuses to start unless the input desktop is "Default" (not locked / screen saver);
   `desktop.screen_state` explains that, and `Jarvis.revive_desktop` reconnects before a turn once the
   screen is back.
+- **Stage 5:** Done 2026-12-03 (user confirmed wake word, voice, YouTube, "what's due" and a spoken "no").
+  Voice is en-GB-RyanNeural, -6Hz, `JARVIS_VOICE_STYLE=crisp` (voicematch.STYLES: trim, tone, light
+  compression, faint room, even loudness); every voice path is British only, and offline speech uses
+  cached British phrases or the screen, never a US Windows voice. Speed: JARVIS's own and Windows-MCP
+  tools are always loaded (only connectors sit behind ToolSearch), saving 1.5-3 s on a first tool use;
+  utterances end after 0.7 s of quiet. The echo filter only drops a large piece of one recent sentence,
+  so repeating JARVIS's offer ("play the top one") gets through. After reading outside content, plain
+  navigation stays automatic; send/delete/run stay refused. Two copies of JARVIS can run at once and
+  both answer: Stage 7's single-instance lock is needed.
