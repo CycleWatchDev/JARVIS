@@ -32,6 +32,9 @@ from .store import Store, utcnow
 from .sync import make_client, sync_all
 from .tasks import Planner
 
+import logging
+log = logging.getLogger(__name__)
+
 SERVER = "jarvis"
 
 
@@ -368,6 +371,8 @@ class Jarvis:
         self.status: dict = {}          # live connection summary for the `connections` tool
         self.apply_allowlist = apply_allowlist
         self._desktop_retry_at = 0.0
+        self.session_id: str | None = None   # to pick the same conversation back up after a reconnect
+        self.address = os.environ.get("JARVIS_ADDRESS", "sir")
         from .policy import Turn
         self.turn = Turn()              # the taint rule: what this request has read so far
 
@@ -398,11 +403,53 @@ class Jarvis:
         if warn:
             print(warn)
         scrub_environ()   # before the SDK copies os.environ into the Claude process
-        self.client = ClaudeSDKClient(build_options(self.cfg, self.store, confirmer=self.confirmer,
-                                                    status=self.status, turn=self.turn))
-        await self.client.connect()
-        await self.refresh_status(apply_allowlist=self.apply_allowlist)
+        try:
+            await self._connect()
+        except Exception as exc:
+            # no internet at boot (Wi-Fi not up yet after a reboot), or Claude unreachable: JARVIS
+            # still starts, answers what it can offline, and connects on the next request
+            from .privacy import redact
+            log.warning("Claude not reachable at start: %s", redact(exc))
+            self.client = None
         return self
+
+    @property
+    def online(self) -> bool:
+        return self.client is not None
+
+    async def _connect(self) -> None:
+        def make(resume):
+            opts = build_options(self.cfg, self.store, confirmer=self.confirmer, status=self.status,
+                                 turn=self.turn)
+            if resume:
+                opts.resume = resume
+            return ClaudeSDKClient(opts)
+        client = make(self.session_id)
+        try:
+            await client.connect()
+        except Exception:
+            if not self.session_id:
+                raise
+            client = make(None)          # the old conversation couldn't be resumed: start a fresh one
+            await client.connect()
+        self.client = client
+        await self.refresh_status(apply_allowlist=self.apply_allowlist)
+
+    async def reconnect(self) -> bool:
+        """Throw away a broken Claude process and start another on the same conversation."""
+        old, self.client = self.client, None
+        if old is not None:
+            try:
+                await asyncio.wait_for(old.disconnect(), timeout=10)
+            except Exception:
+                pass
+        try:
+            await self._connect()
+            return True
+        except Exception as exc:
+            from .privacy import redact
+            log.warning("reconnect failed: %s", redact(exc))
+            return False
 
     async def enforce_connectors(self) -> None:
         from .doctor import apply_connector_allowlist, is_connector
@@ -440,7 +487,37 @@ class Jarvis:
                 pass
 
     async def stream(self, text: str) -> AsyncIterator[str]:
-        """Yields text as Claude writes it (for speaking sentence by sentence)."""
+        """Yields text as Claude writes it (for speaking sentence by sentence). Never raises for a
+        lost connection: offline it answers from the school list, and a failed request becomes one
+        sentence plus a reconnect. A failed request is not re-sent by itself, so nothing the user
+        approved can run twice."""
+        from .resilience import forget_online, offline_answer, online, trouble_sentence
+        if not await asyncio.to_thread(online):
+            yield offline_answer(Planner(self.store), text, self.address)
+            return
+        if self.client is None:
+            try:
+                await self._connect()
+            except Exception as exc:
+                from .privacy import redact
+                log.warning("Claude still unreachable: %s", redact(exc))
+                yield trouble_sentence(exc, self.address)
+                return
+        said = False
+        try:
+            async for chunk in self._stream_once(text):
+                said = said or bool(chunk.strip())
+                yield chunk
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            from .privacy import redact
+            log.warning("brain error, reconnecting: %s", redact(exc))
+            forget_online()
+            yield (" " if said else "") + trouble_sentence(exc, self.address)
+            await self.reconnect()
+
+    async def _stream_once(self, text: str) -> AsyncIterator[str]:
         if self.apply_allowlist:
             await self.enforce_connectors()     # catches a connector that connected late
         await self.revive_desktop()
@@ -475,6 +552,11 @@ class Jarvis:
                 self.servers = (msg.data or {}).get("mcp_servers") or []
             elif isinstance(msg, ResultMessage):
                 self.on_activity("")
+                self.session_id = getattr(msg, "session_id", None) or self.session_id
+                if getattr(msg, "is_error", False) and not streamed:
+                    from .resilience import trouble_sentence
+                    yield trouble_sentence(f"{msg.result or ''} {msg.errors or ''} "
+                                           f"{getattr(msg, 'api_error_status', '') or ''}", self.address)
                 break
 
     async def ask(self, text: str) -> str:

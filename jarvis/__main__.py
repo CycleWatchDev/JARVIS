@@ -32,9 +32,9 @@ def utf8_console(streams=None) -> None:
 
 
 def _setup(args):
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    cfg = Config.load(args.env)
+    cfg = Config.load(args.env)          # first: the log filter needs the secrets it must hide
+    from .logs import setup_logging
+    setup_logging(cfg.data_dir, verbose=args.verbose)
     return cfg, Store(cfg.db_path, cfg.timezone)
 
 
@@ -138,7 +138,7 @@ def run_voice(cfg, store, args) -> int:
             j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud) if ears else None,
                        on_activity=hud.activity if hud else None)
             async with j:
-                report("CLAUDE CORE", "ONLINE")
+                report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
                 if boot:
@@ -146,7 +146,23 @@ def run_voice(cfg, store, args) -> int:
                 await asyncio.to_thread(booted.wait, 60)
                 speaker.say(greeting(planner, address))
                 if ears:
-                    await converse(j, speaker, ears, hud=hud, typed=typed, address=address)
+                    # a glitch (audio device unplugged, a bad transcription) restarts the listening
+                    # loop instead of ending JARVIS; only a burst of failures gives up
+                    import logging as _logging
+                    import time as _time
+                    failures: list[float] = []
+                    while True:
+                        try:
+                            await converse(j, speaker, ears, hud=hud, typed=typed, address=address)
+                            break                       # "goodbye"
+                        except Exception:
+                            _logging.getLogger("jarvis").exception("conversation loop crashed")
+                            now = _time.monotonic()
+                            failures = [t for t in failures if now - t < 120] + [now]
+                            if len(failures) >= 5:
+                                raise
+                            speaker.say(f"Bear with me, {address}. I hit a snag and I'm back.")
+                            await asyncio.sleep(3)
                 else:
                     while True:
                         text = await asyncio.to_thread(typed.get)
