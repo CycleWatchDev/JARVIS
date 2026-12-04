@@ -21,9 +21,9 @@ def _host(url: str) -> str:
     return m.group(1) if m else "link"
 
 
-def redact(text: object, secrets: tuple[str, ...] = ()) -> str:
-    """Replace every web address with just its site name, and any known secret value with '***'."""
-    s = str(text)
+def secret_values(secrets: tuple[str, ...] = ()) -> list[str]:
+    """Every secret value JARVIS knows about (settings values plus a link's long path pieces),
+    longest first. Used to hide them in output and to refuse tool calls that would carry them."""
     values = list(secrets)
     for k in SECRET_ENV:
         v = os.environ.get(k) or ""
@@ -31,7 +31,13 @@ def redact(text: object, secrets: tuple[str, ...] = ()) -> str:
     # a link's long path pieces (ids, tokens) are secret on their own too, e.g. in an https:// copy
     values += [seg for v in values if v and "://" in v for seg in re.split(r"[/?=&#]", v.split("://", 1)[1])
                if len(seg) >= 10 and not seg.endswith((".com", ".org", ".net"))]
-    for v in sorted({v for v in values if v and len(v) >= 6}, key=len, reverse=True):
+    return sorted({v for v in values if v and len(v) >= 6}, key=len, reverse=True)
+
+
+def redact(text: object, secrets: tuple[str, ...] = ()) -> str:
+    """Replace every web address with just its site name, and any known secret value with '***'."""
+    s = str(text)
+    for v in secret_values(secrets):
         s = s.replace(v, "***")
     return URL.sub(lambda m: f"<{_host(m.group(0))} link hidden>", s)
 

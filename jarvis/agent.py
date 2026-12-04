@@ -18,7 +18,9 @@ from claude_agent_sdk import (
     StreamEvent,
     SystemMessage,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
     create_sdk_mcp_server,
     tool,
 )
@@ -144,14 +146,22 @@ def build_tools(cfg: Config, store: Store, client: SchoologyClient | None = None
         it = store.find(args["id"])
         if not it:
             return _err("Not found.")
+        from .policy import DOC_EXTS, url_risk
         if (args.get("target") or "page") == "file":
             res = await asyncio.to_thread(read_material, it, client, cfg.materials_dir)
             if res["files"]:
-                opener(Path(res["files"][0]).resolve().as_uri())
+                path = Path(res["files"][0]).resolve()
+                # opening a file URI runs it if it's a program: a course attachment could be one
+                if path.suffix.lower() not in DOC_EXTS:
+                    return _err(f"{path.name} isn't a document; it could be a program, so I won't open "
+                                f"it. It's saved in {path.parent} if the user wants to open it themselves.")
+                opener(path.as_uri())
                 return _text(f"Opened {res['files'][0]}")
             return _err("No downloadable file on this item; try target='page'.")
         if not it.get("url"):
             return _err("This item has no link.")
+        if not str(it["url"]).lower().startswith(("http://", "https://")) or url_risk(it["url"]):
+            return _err("That item's link isn't a normal web page, so I won't open it.")
         opener(it["url"])
         return _text(f"Opened {it['title']}: {it['url']}")
 
@@ -251,21 +261,32 @@ class Confirmer:
         return (await asyncio.to_thread(_q)).startswith("y")
 
 
-def make_permission_handler(confirmer: Confirmer, log=print):
+def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
+    """can_use_tool: every tool call goes through policy.py. `turn` carries the taint rule; it is
+    reset by Jarvis.stream at each new request (a handler without one never forgets a taint)."""
     from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
-    from .policy import ALLOW, CONFIRM, decide, describe
+    from .policy import ALLOW, CONFIRM, Turn, describe
+
+    turn = turn if turn is not None else Turn()
 
     async def can_use_tool(tool_name: str, tool_input: dict, context):
-        d = decide(tool_name, tool_input)
+        d = turn.decide(tool_name, tool_input)
         if d.action == ALLOW:
+            turn.saw(tool_name, tool_input)          # before it runs: no later call can race ahead
             return PermissionResultAllow()
+        desc = describe(tool_name, tool_input)
         if d.action == CONFIRM:
-            desc = describe(tool_name, tool_input)
+            if d.tainted:
+                desc += f" (I've read {d.tainted} while doing this, so I'm checking with you)"
             ok = await confirmer.ask(desc)
             log(f"[{'approved' if ok else 'declined'}] {desc}")
             if ok:
+                turn.saw(tool_name, tool_input)
                 return PermissionResultAllow()
-            return PermissionResultDeny(message="The user declined. Don't retry; ask what they'd like instead.")
+            return PermissionResultDeny(message="The user declined. Don't retry, and don't try it another "
+                                                "way; say it wasn't done.")
+        if d.tainted:
+            log(f"[refused after reading {d.tainted}] {desc}")
         return PermissionResultDeny(message=d.reason or "Not permitted.")
 
     return can_use_tool
@@ -287,8 +308,14 @@ def connections_tool(status: dict):
     return connections
 
 
+# Private settings the Claude process and its tool servers never need. They'd otherwise be inherited
+# (the SDK copies os.environ), so a PowerShell `$env:SCHOOLOGY_ICAL_URL` could read the calendar link.
+HIDDEN_FROM_CLAUDE = ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC")
+
+
 def build_options(cfg: Config, store: Store, client: SchoologyClient | None = None,
-                  confirmer: Confirmer | None = None, status: dict | None = None) -> ClaudeAgentOptions:
+                  confirmer: Confirmer | None = None, status: dict | None = None,
+                  turn=None) -> ClaudeAgentOptions:
     from .systools import build_system_tools
     tools = build_tools(cfg, store, client) + build_system_tools(store) + [connections_tool(
         status if status is not None else {})]
@@ -303,7 +330,7 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         # engine silently loads every connector's full tool list on every turn (~400k tokens).
         tools=["WebSearch", "WebFetch", "ToolSearch"],
         permission_mode="default",
-        can_use_tool=make_permission_handler(confirmer or Confirmer()),
+        can_use_tool=make_permission_handler(confirmer or Confirmer(), turn=turn),
         include_partial_messages=True,
         # Isolation: never load the user's own Claude Code settings, CLAUDE.md, hooks or skills.
         # An "allow" rule in ~/.claude/settings.json would otherwise skip can_use_tool entirely,
@@ -312,7 +339,8 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         skills=[],
         cwd=str(cfg.data_dir),
         model=cfg.model,
-        env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true"},   # your claude.ai connectors (Gmail, Drive, Slack...)
+        env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true",   # your claude.ai connectors (Gmail, Drive, Slack...)
+             **{k: "" for k in HIDDEN_FROM_CLAUDE}},
         # A Windows-MCP screenshot of a high-resolution screen is several MB; the SDK's 1 MB default
         # ended the whole conversation on "what's on my screen?".
         max_buffer_size=MAX_MESSAGE_BYTES,
@@ -335,6 +363,8 @@ class Jarvis:
         self.status: dict = {}          # live connection summary for the `connections` tool
         self.apply_allowlist = apply_allowlist
         self._desktop_retry_at = 0.0
+        from .policy import Turn
+        self.turn = Turn()              # the taint rule: what this request has read so far
 
     async def revive_desktop(self, screen_state=None, min_gap: float = 20.0) -> bool:
         """Desktop control can't start while the screen is locked or the screen saver is on (or it
@@ -364,7 +394,7 @@ class Jarvis:
             print(warn)
         scrub_environ()   # before the SDK copies os.environ into the Claude process
         self.client = ClaudeSDKClient(build_options(self.cfg, self.store, confirmer=self.confirmer,
-                                                    status=self.status))
+                                                    status=self.status, turn=self.turn))
         await self.client.connect()
         await self.refresh_status(apply_allowlist=self.apply_allowlist)
         return self
@@ -410,6 +440,8 @@ class Jarvis:
             await self.enforce_connectors()     # catches a connector that connected late
         await self.revive_desktop()
         now_local = utcnow().astimezone(self.store.tz)
+        self.turn.reset()               # a new request in the user's own words starts untainted
+        calls: dict[str, tuple[str, dict]] = {}
         await self.client.query(f"[{now_local:%A %Y-%m-%d %I:%M %p}] {text}")
         streamed = False
         async for msg in self.client.receive_response():
@@ -423,9 +455,17 @@ class Jarvis:
             elif isinstance(msg, AssistantMessage):
                 for block in msg.content:
                     if isinstance(block, ToolUseBlock):
+                        calls[block.id] = (block.name, block.input)
                         self.on_activity(activity_label(block.name, block.input))
                     elif isinstance(block, TextBlock) and not streamed:
                         yield block.text
+            elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
+                # a tool's result is in: if it was outside text, the rest of this request is tainted
+                # (the permission handler already recorded it; this also covers any tool the
+                # Claude process ran without asking)
+                for block in msg.content:
+                    if isinstance(block, ToolResultBlock) and block.tool_use_id in calls:
+                        self.turn.saw(*calls[block.tool_use_id])
             elif isinstance(msg, SystemMessage) and msg.subtype == "init":
                 self.servers = (msg.data or {}).get("mcp_servers") or []
             elif isinstance(msg, ResultMessage):
