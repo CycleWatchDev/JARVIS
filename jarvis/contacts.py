@@ -3,8 +3,9 @@
 Phone Link keeps the contacts it syncs from the phone in an encrypted database that only Phone Link
 can open, so JARVIS doesn't read it. Instead it reads a contacts export from the phone (a .vcf
 file: Contacts > Export on Android, or Share contact on iPhone) saved on the laptop at
-~/.jarvis/contacts.vcf. Only the names leave this module. Texting still goes through JARVIS and
-Phone Link, which find the number themselves.
+~/.jarvis/contacts.vcf. Only the names leave this module for the page and for Claude. The one
+exception is `find_contact`, used by `send_text` (phone.py) on the laptop to put the number into
+Phone Link; the number itself is never returned to Claude, only the name and its last digits.
 """
 from __future__ import annotations
 
@@ -54,6 +55,73 @@ def _tidy(name: str) -> str:
     name = re.sub(r"[\x00-\x1f\x7f]", " ", name)
     name = re.sub(r"\s+", " ", name).strip(" ,;")
     return name[:MAX_NAME]
+
+
+def cards_from_vcard(text: str) -> list[dict]:
+    """[{name, numbers: [(kind, number)]}] for every card that has a name; kind is 'cell', 'home'..."""
+    cards: list[dict] = []
+    fn = n = None
+    tels: list[tuple[str, str]] = []
+    for line in _unfold(text):
+        key = line.split(":", 1)[0].split(";", 1)[0].upper()
+        key = key.split(".", 1)[-1]
+        if key == "BEGIN":
+            fn = n = None
+            tels = []
+        elif key == "FN":
+            fn = _tidy(_value(line))
+        elif key == "N":
+            parts = [p.strip() for p in _value(line).split(";")]
+            order = [parts[i] for i in (3, 1, 2, 0, 4) if i < len(parts)]
+            n = _tidy(" ".join(p for p in order if p))
+        elif key == "TEL":
+            params = line.split(":", 1)[0].upper()
+            kind = "cell" if ("CELL" in params or "MOBILE" in params) else "other"
+            number = re.sub(r"[^\d+]", "", _value(line).removeprefix("tel:"))
+            if len(re.sub(r"\D", "", number)) >= 7:
+                tels.append((kind, number))
+        elif key == "END":
+            if fn or n:
+                cards.append({"name": fn or n, "numbers": tels})
+            fn = n = None
+            tels = []
+    return cards
+
+
+def find_contact(query: str, path: Path | None = None) -> dict:
+    """The one contact `query` names: {name, number} (a mobile number first), or {error} in plain
+    words. Exact name first (ignoring case), then a unique contact whose name words start with every
+    word of the query ('mom', 'jane' for 'Jane Smith'). Never guesses between two people."""
+    p = path or contacts_file()
+    q = _tidy(query).casefold()
+    if not q:
+        return {"error": "Who should I text?"}
+    if not p.exists():
+        return {"error": "I don't have your contacts on this laptop, so I need the phone number. (To text "
+                         f"by name, export your contacts from your phone as a .vcf file and save it as {p}.)"}
+    try:
+        cards = [c for c in cards_from_vcard(p.read_text(encoding="utf-8-sig", errors="replace"))
+                 if c["numbers"]]
+    except OSError:
+        return {"error": f"I couldn't open {p.name}. Close any app using it and try again."}
+    hits = [c for c in cards if c["name"].casefold() == q]
+    if not hits:
+        words = q.split()
+        hits = [c for c in cards
+                if all(any(w.startswith(qw) for w in c["name"].casefold().split()) for qw in words)]
+    numbers = {re.sub(r"\D", "", n)[-10:] for c in hits for _, n in c["numbers"]}
+    if not hits:
+        return {"error": f"I can't find {query.strip()} with a phone number in your contacts. Who did you "
+                         "mean, or what's the number?"}
+    names = sorted({c["name"] for c in hits}, key=str.casefold)
+    if len(names) > 1:
+        return {"error": f"Several contacts match {query.strip()}: {', '.join(names[:5])}. Which one?"}
+    if len(numbers) > 1 and not any(k == "cell" for c in hits for k, _ in c["numbers"]):
+        return {"error": f"{names[0]} has more than one number and none is marked mobile. What's the number?"}
+    cells = [n for c in hits for k, n in c["numbers"] if k == "cell"]
+    if len({re.sub(r"\D", "", n)[-10:] for n in cells}) > 1:
+        return {"error": f"{names[0]} has more than one mobile number. What's the number?"}
+    return {"name": names[0], "number": (cells or [n for c in hits for _, n in c["numbers"]])[0]}
 
 
 def names_from_vcard(text: str) -> list[str]:

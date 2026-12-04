@@ -41,6 +41,11 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
 OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
                 "add_task", "snooze", "mark_done", "reopen"}
 
+# JARVIS's own tools that send, but ask the user themselves after preparing the draft, so the user
+# hears exactly what will go out (send_text: Phone Link). Allowed to start untainted; refused outright
+# once a request has read outside content, like every other send.
+OWN_SELF_CONFIRM = {"send_text"}
+
 # Windows-MCP tools
 WIN_SAFE = {"App", "Screenshot", "Snapshot", "Wait", "WaitFor", "Scrape", "DisplayInventory",
             "ControlStatus", "Notification", "Click", "Type", "Scroll", "Move", "Shortcut",
@@ -348,6 +353,8 @@ def _decide(server: str, name: str, args: dict) -> Decision:
         if name == "open_url":
             why = url_risk(args.get("url"))
             return Decision(CONFIRM, why) if why else Decision(ALLOW)
+        if name in OWN_SELF_CONFIRM:
+            return Decision(ALLOW, "asks the user itself before sending")
         return Decision(ALLOW) if name in SAFE_OWN else Decision(CONFIRM, "unlisted JARVIS tool")
 
     if server == "windows":
@@ -442,7 +449,8 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     mode = _mode(args)
     if server == "jarvis":
-        return (name == "forget_note" or (name == "open_app" and bool(open_target_risk(args.get("target"))))
+        return (name == "forget_note" or name in OWN_SELF_CONFIRM
+                or (name == "open_app" and bool(open_target_risk(args.get("target"))))
                 or (name == "open_url" and bool(url_risk(args.get("url")))))
     if server == "windows":
         return (name in ("PowerShell", "Registry")
@@ -484,7 +492,7 @@ def _passes_text_on(server: str, name: str, args: dict) -> bool:
     if server == "windows":
         return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification")
     if server == "jarvis":
-        return name in ("remember", "add_task", "set_reminder")
+        return name in ("remember", "add_task", "set_reminder", "send_text")
     if not server:
         return False
     return not is_read(f"mcp__{server}__{name}", args)
@@ -612,6 +620,8 @@ def describe(tool: str, args: dict) -> str:
         return f"open a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"
     if server == "jarvis" and name == "open_app":
         return f"open {str(args.get('target'))[:160]}"
+    if server == "jarvis" and name == "send_text":
+        return f'text {str(args.get("to"))[:60]}: "{str(args.get("message"))[:160]}"'
     if server == "jarvis" and name == "forget_note":
         return f"delete saved note number {args.get('id')}"
     words = re.sub(r"[_\-]+", " ", re.sub(r"^(slack|gmail|notion)[_\-]", "", name, flags=re.I)).strip()

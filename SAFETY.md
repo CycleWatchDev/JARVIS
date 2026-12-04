@@ -99,6 +99,7 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
 | 9 | Password, key, sign-in and settings files are refused (`settings.cfg`, `.env`, `.credentials.json`, `.claude.json`, `.ssh`, key files, password vaults, browser passwords and cookies) | `test_rule9_private_files_are_refused`, `test_rule9_ordinary_files_still_fine` |
 | 10 | Card numbers are never typed, saved or sent | `test_rule10_card_numbers_are_refused`, `test_rule10_other_numbers_are_fine` |
 | 11 | Course attachments open only if they are documents; item links only if they are web pages | `test_rule11_course_attachment_that_is_a_program_is_not_opened`, `test_rule11_course_document_opens`, `test_rule11_item_links_open_only_if_web_pages` |
+| 12 | **Texting** (`send_text(to, message)`): JARVIS finds the number itself (contacts export or a spoken number; never guesses between two people), opens a Phone Link draft through its `sms:` link with no AI clicking, checks the text box holds exactly the message, then asks "I'd like to text Mom (the number ending 0142): ...". Only a yes sends (Send is pressed through UI Automation after re-checking the draft); a no, silence or no way to ask leaves the draft unsent. Refused outright after outside content (the words might be someone else's). Card numbers and private links are refused. Nothing Phone Link shows goes back to Claude, and a contact's number never does | `tests/test_phone.py` (every test) |
 | T1 | **Taint sources:** web pages and search results, the screen, Scrape, files, the clipboard, command output, any connector result, course material and school calendar text | `test_taint_sources`, `test_taint_not_from_own_or_harmless_tools`, `test_taint_names_every_source` |
 | T2 | After that, reading stays automatic (more email, your school list, the screen, a plain page address) | `test_taint_reads_stay_automatic` |
 | T3 | After that, typing, the clipboard, file writes, dragging, `remember` and any change in a connected account (drafts, labels) need a yes; the question says what was read | `test_taint_typing_saving_and_account_changes_need_a_yes`, `test_taint_in_the_permission_handler` |
@@ -127,11 +128,12 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
   after reading outside content still asks, so a form can't be filled in by a planted instruction. A click by Snapshot label (no
   coordinates) is judged by the program in front only; Windows-MCP normally brings the app to the
   front first.
-- **Texting through Phone Link and the taint rule pull against each other.** JARVIS has to look at
-  the screen (Snapshot) to find the Send button, and the screen shows texts from other people, so
-  the Send click in that same request is refused. A dedicated "send a text" tool that drives Phone
-  Link without reading the screen (recipient and message in the yes question) would fix this; it is a
-  Stage 9 job.
+- **Texting checks the draft, not the recipient's screen name.** `send_text` opens Phone Link on the
+  number (from your contacts export, or the number you said) and checks the message text before
+  asking, but it can't read back which conversation Phone Link opened. The question names the
+  contact and the last four digits (a spoken number is read back in full), and the draft is on
+  screen while JARVIS asks. Until it has been tried live, Phone Link's text box and Send button are
+  found by their usual names (`python -m jarvis.phone check` shows what it finds).
 - **The taint lasts one request.** Text read in an earlier request stays in the conversation. A later
   request starts untainted, so a planted instruction could still try to act then. Everything that
   sends, deletes or runs still asks, and the address check (rule 7) still guards web addresses.

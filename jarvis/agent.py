@@ -319,9 +319,11 @@ HIDDEN_FROM_CLAUDE = ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET",
 def build_options(cfg: Config, store: Store, client: SchoologyClient | None = None,
                   confirmer: Confirmer | None = None, status: dict | None = None,
                   turn=None) -> ClaudeAgentOptions:
+    from .phone import build_phone_tools
     from .systools import build_system_tools
-    tools = build_tools(cfg, store, client) + build_system_tools(store) + [connections_tool(
-        status if status is not None else {})]
+    confirmer = confirmer or Confirmer()       # one object: the permission handler and send_text ask alike
+    tools = build_tools(cfg, store, client) + build_system_tools(store) + build_phone_tools(confirmer) + [
+        connections_tool(status if status is not None else {})]
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.
@@ -337,7 +339,7 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         # engine silently loads every connector's full tool list on every turn (~400k tokens).
         tools=["WebSearch", "WebFetch", "ToolSearch"],
         permission_mode="default",
-        can_use_tool=make_permission_handler(confirmer or Confirmer(), turn=turn),
+        can_use_tool=make_permission_handler(confirmer, turn=turn),
         include_partial_messages=True,
         # Isolation: never load the user's own Claude Code settings, CLAUDE.md, hooks or skills.
         # An "allow" rule in ~/.claude/settings.json would otherwise skip can_use_tool entirely,
