@@ -7,4 +7,6 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 ".venv\Scripts\python.exe" -m jarvis voice
+rem 2 = JARVIS is already running: nothing to fix, so no pause
+if %errorlevel%==2 exit /b 0
 if errorlevel 1 pause

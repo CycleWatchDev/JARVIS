@@ -191,14 +191,40 @@ def add_to_claude_desktop(cfg_path: Path, python: str, env_file: Path) -> None:
     cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def startup_file() -> Path:
+    return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup" / "JARVIS.bat"
+
+
+def startup_script(project_root: Path = PROJECT_ROOT) -> str:
+    """Runs Start JARVIS minimized at sign-in. The old line, cmd /c "\"...\"", used backslash
+    quotes, which cmd doesn't understand, so it never started anything."""
+    target = Path(project_root) / "Start JARVIS.bat"
+    return f'@echo off\r\ncd /d "{project_root}"\r\nstart "JARVIS" /min "{target}"\r\n'
+
+
+def set_startup(on: bool) -> Path:
+    sf = startup_file()
+    if on:
+        sf.parent.mkdir(parents=True, exist_ok=True)
+        sf.write_bytes(startup_script().encode("utf-8"))
+    elif sf.exists():
+        sf.unlink()
+    return sf
+
+
+def startup_status() -> str:
+    sf = startup_file()
+    if not sf.exists():
+        return "off"
+    return "on" if sf.read_bytes().decode("utf-8", "replace") == startup_script() else "outdated"
+
+
 def make_shortcuts(startup: bool, desktop: bool) -> None:
     if sys.platform != "win32":
         return
     target = PROJECT_ROOT / "Start JARVIS.bat"
     if startup:
-        sf = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup" / "JARVIS.bat"
-        sf.write_text(f'@echo off\r\ncd /d "{PROJECT_ROOT}"\r\n'
-                      f'start "JARVIS" /min cmd /c "\"{target}\""\r\n')
+        set_startup(True)
         say("JARVIS will start when Windows starts.")
     if desktop:
         ps = ("$d=[Environment]::GetFolderPath('Desktop');"

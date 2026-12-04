@@ -215,6 +215,8 @@ def main(argv=None) -> int:
     sp.add_argument("--apply", action="store_true", help="save the result to settings.cfg")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
+    sp = sub.add_parser("startup", help="start JARVIS when you sign in to Windows")
+    sp.add_argument("action", choices=["on", "off", "status"])
     sp = sub.add_parser("voice")
     sp.add_argument("--whisper", default="base.en")
     sp.add_argument("--voice-name", default=None,
@@ -250,6 +252,15 @@ def main(argv=None) -> int:
         ok = desktop.install(cfg.data_dir, upgrade=args.action == "upgrade")
         print("Desktop control ready." if ok else "Desktop control isn't set up; JARVIS still works without it.")
         return 0 if ok else 1
+    if args.cmd == "startup":
+        from .setup_wizard import set_startup, startup_status
+        if args.action != "status":
+            set_startup(args.action == "on")
+        print({"on": "JARVIS starts by itself when you sign in to Windows.",
+               "off": "JARVIS does not start with Windows (turn on: python -m jarvis startup on).",
+               "outdated": "The startup launcher is an old, broken one: run python -m jarvis startup on "
+                           "to replace it."}[startup_status()])
+        return 0
     if args.cmd == "setup":
         from .setup_wizard import run
         return run()
