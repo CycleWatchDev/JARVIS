@@ -61,13 +61,9 @@ def all_day_fire_times(store: Store, it: dict) -> dict[int, datetime]:
 
 
 def in_quiet_hours(cfg: Config, local: datetime) -> bool:
-    """JARVIS_QUIET_HOURS like "22:00-07:00" (may cross midnight); empty or invalid = never quiet."""
-    try:
-        a, b = (dtime(*map(int, part.split(":"))) for part in cfg.quiet_hours.split("-"))
-    except (ValueError, TypeError, AttributeError):
-        return False
-    t = local.time()
-    return (a <= t < b) if a < b else (t >= a or t < b)
+    """Night or school (quiet.py): reminders are shown, not spoken."""
+    from .quiet import quiet_now
+    return bool(quiet_now(cfg, local))
 
 
 def lead_label(minutes: int) -> str:

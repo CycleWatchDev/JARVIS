@@ -87,7 +87,7 @@ def test_quiet_hours_show_but_do_not_speak(env):
                                             ("13:00-14:00", 13, True), ("", 23, False),
                                             ("nonsense", 23, False)])
 def test_quiet_hours_parsing(hours, hh, quiet):
-    cfg = Config(quiet_hours=hours)
+    cfg = Config(quiet_hours=hours, school_hours="")
     assert in_quiet_hours(cfg, datetime(2026, 12, 3, hh, 30, tzinfo=TZ)) is quiet
 
 
@@ -136,3 +136,48 @@ def test_waking_from_sleep_syncs_at_once(env):
     assert len(d.syncs) == 1               # next sync is 30 minutes away
     d.step(t + 30 + 600, state)            # a 10-minute nap: earlier than the planned sync
     assert len(d.syncs) == 2
+
+
+# ---- school hours (quiet.py) -------------------------------------------------------------------
+from jarvis.quiet import in_hours, quiet_now   # noqa: E402
+
+THU, SAT = datetime(2026, 12, 3, tzinfo=TZ), datetime(2026, 12, 5, tzinfo=TZ)
+
+
+@pytest.mark.parametrize("day,hh,mm,why", [
+    (THU, 10, 0, "school"), (THU, 7, 45, "school"), (THU, 15, 14, "school"), (THU, 15, 15, ""),
+    (THU, 7, 30, ""), (THU, 23, 0, "night"), (SAT, 10, 0, ""), (SAT, 23, 30, "night"),
+])
+def test_quiet_at_school_on_weekdays_and_every_night(day, hh, mm, why):
+    cfg = Config()                                    # defaults: 22:00-07:00, Mon-Fri 07:45-15:15
+    assert quiet_now(cfg, day.replace(hour=hh, minute=mm)) == why
+
+
+def test_school_hours_with_several_rules_and_bad_input():
+    spec = "Mon-Thu 07:45-15:15, Fri 07:45-12:30"
+    fri = datetime(2026, 12, 4, 13, 0, tzinfo=TZ)
+    assert not in_hours(spec, fri) and in_hours(spec, fri.replace(hour=12))
+    assert in_hours(spec, THU.replace(hour=14))
+    assert not in_hours("Funday 07:00-09:00", THU.replace(hour=8))     # nonsense never silences JARVIS
+    assert not in_hours("", THU.replace(hour=8))
+    assert in_hours("Sat-Mon 09:00-10:00", datetime(2026, 12, 7, 9, 30, tzinfo=TZ))   # wraps the week
+
+
+def test_reminder_in_class_is_shown_not_spoken(env):
+    cfg, store, day = env
+    rec = Recorder(cfg)
+    cfg.school_hours = "Mon-Sun 07:45-15:15"          # whatever weekday the test lands on
+    Daemon(cfg, store, rec).tick(at(day, 7, 50))      # the morning-of reminder, in first period
+    rj = [s for s in rec.sent if "Romeo" in s[1]]
+    assert rj and rj[0][2] is False
+
+
+def test_boot_music_stays_off_in_quiet_hours(monkeypatch):
+    import sys
+    import types
+    from jarvis import boot, quiet
+    played = []
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(play=lambda *a, **k: played.append(1)))
+    monkeypatch.setattr(quiet, "quiet_now", lambda *a, **k: "school")
+    boot.play_score()
+    assert played == []

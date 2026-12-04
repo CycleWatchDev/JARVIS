@@ -75,6 +75,9 @@ def compose_score(sr: int = 24000, seconds: float = 10.0, seed: int | None = Non
 
 
 def play_score() -> None:
+    from .quiet import quiet_now
+    if quiet_now():                       # no soundtrack at night or in class
+        return
     try:
         import sounddevice as sd
         path = os.environ.get("JARVIS_BOOT_MUSIC")

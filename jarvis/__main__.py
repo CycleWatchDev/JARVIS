@@ -144,7 +144,11 @@ def run_voice(cfg, store, args) -> int:
                 if boot:
                     boot.all_ready()
                 await asyncio.to_thread(booted.wait, 60)
-                speaker.say(greeting(planner, address))
+                from .quiet import quiet_now
+                if quiet_now(cfg):            # signing in at school or at night: greet on screen only
+                    print(f"JARVIS: {greeting(planner, address)}")
+                else:
+                    speaker.say(greeting(planner, address))
                 if ears:
                     # a glitch (audio device unplugged, a bad transcription) restarts the listening
                     # loop instead of ending JARVIS; only a burst of failures gives up
