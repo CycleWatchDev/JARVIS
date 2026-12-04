@@ -81,6 +81,17 @@ def test_every_installed_windows_mcp_tool_has_a_rule():
     assert names - known == set(), f"review these new desktop tools in policy.py: {names - known}"
 
 
+def test_big_screenshots_fit(tmp_path):
+    """'What's on my screen?' returned a >1 MB screenshot and killed the session (SDK default 1 MB)."""
+    from jarvis.agent import build_options
+    from jarvis.config import Config
+    from jarvis.store import Store
+    cfg = Config(timezone="America/Chicago", data_dir=tmp_path)
+    cfg.materials_dir.mkdir(parents=True, exist_ok=True)
+    opts = build_options(cfg, Store(cfg.db_path, cfg.timezone))
+    assert opts.max_buffer_size >= 32 * 1024 * 1024
+
+
 def test_failure_explained_in_plain_words():
     assert "screen saver is on" in desktop.explain("Connection closed", "screen saver")
     assert "screen is locked" in desktop.explain("Connection closed", "locked")

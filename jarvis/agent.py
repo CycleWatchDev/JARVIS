@@ -311,7 +311,13 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         cwd=str(cfg.data_dir),
         model=cfg.model,
         env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true"},   # your claude.ai connectors (Gmail, Drive, Slack...)
+        # A Windows-MCP screenshot of a high-resolution screen is several MB; the SDK's 1 MB default
+        # ended the whole conversation on "what's on my screen?".
+        max_buffer_size=MAX_MESSAGE_BYTES,
     )
+
+
+MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 
 
 class Jarvis:
