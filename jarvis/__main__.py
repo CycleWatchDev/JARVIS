@@ -301,26 +301,38 @@ def main(argv=None) -> int:
         asyncio.run(go())
         return 0
 
-    if args.cmd == "run":
-        from .reminders import Daemon, Notifier
-        print("JARVIS running: syncing, reminders, morning briefing. Ctrl-C to stop.")
-        speaker = None
-        if cfg.speak_reminders:
-            try:
-                from .voice import Speaker
-                speaker = Speaker()
-            except Exception:
-                speaker = None
-        d = Daemon(cfg, store, Notifier(cfg, speaker.say if speaker else None))
+    if args.cmd in ("run", "voice"):
+        # one JARVIS at a time: two copies both answer "Hey Jarvis" and both speak every reminder
+        from .instance import AlreadyRunning, SingleInstance
         try:
-            d.run_forever()
-        except KeyboardInterrupt:
-            pass
-        return 0
-
-    if args.cmd == "voice":
-        return run_voice(cfg, store, args)
+            lock = SingleInstance(cfg.data_dir).acquire()
+        except AlreadyRunning as exc:
+            print(f"{exc} Say \"Hey Jarvis\" to it, or close it before starting another.")
+            return 2
+        try:
+            return run_voice(cfg, store, args) if args.cmd == "voice" else run_daemon(cfg, store)
+        finally:
+            lock.release()
     return 1
+
+
+def run_daemon(cfg, store) -> int:
+    """Background only: sync, reminders, morning briefing (no microphone)."""
+    from .reminders import Daemon, Notifier
+    print("JARVIS running: syncing, reminders, morning briefing. Ctrl-C to stop.")
+    speaker = None
+    if cfg.speak_reminders:
+        try:
+            from .voice import Speaker
+            speaker = Speaker()
+        except Exception:
+            speaker = None
+    d = Daemon(cfg, store, Notifier(cfg, speaker.say if speaker else None))
+    try:
+        d.run_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 if __name__ == "__main__":

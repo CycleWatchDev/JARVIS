@@ -131,13 +131,14 @@ def test_morning_briefing_once_per_day(env):
     sent = []
 
     class N(Notifier):
-        def send(self, title, body, spoken=None):
+        def send(self, title, body, spoken=None, speak=True):
             sent.append(title)
 
-    cfg.briefing_time = "00:00"
+    cfg.briefing_time = "06:45"
     d = Daemon(cfg, store, N(cfg))
-    d.tick()
-    d.tick()
+    morning = datetime.now(ZoneInfo(TZ)).replace(hour=7, minute=5, second=0, microsecond=0)
+    d.tick(morning.astimezone(timezone.utc))
+    d.tick((morning + timedelta(minutes=1)).astimezone(timezone.utc))
     assert sent.count("Morning briefing") == 1
 
 

@@ -64,6 +64,7 @@ class Config:
     reminder_leads_min: list[int] = field(default_factory=lambda: [1440, 180, 60])
     event_reminder_leads_min: list[int] = field(default_factory=lambda: [60])
     briefing_time: str = "06:45"                      # local HH:MM, "" disables
+    quiet_hours: str = "22:00-07:00"                  # reminders shown, not spoken; "" = always speak
     submission_check_window_days: int = 14
 
     # --- Notifications ------------------------------------------------------
@@ -117,6 +118,7 @@ class Config:
             reminder_leads_min=_ints(e("REMINDER_LEADS_MIN"), [1440, 180, 60]),
             event_reminder_leads_min=_ints(e("EVENT_REMINDER_LEADS_MIN"), [60]),
             briefing_time=e("BRIEFING_TIME", "06:45"),
+            quiet_hours=e("JARVIS_QUIET_HOURS", "22:00-07:00"),
             submission_check_window_days=int(e("SUBMISSION_CHECK_WINDOW_DAYS") or 14),
             desktop_notifications=(e("DESKTOP_NOTIFICATIONS", "1") != "0"),
             speak_reminders=(e("SPEAK_REMINDERS", "1") != "0"),
