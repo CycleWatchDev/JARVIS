@@ -227,6 +227,86 @@ def best_match(target: Profile, voices=None, model=None, log=print) -> list[Matc
     return sorted(out, key=lambda m: m.distance)
 
 
+# ---------------------------------------------------------------------------- natural finish
+
+def trim_silence(x: np.ndarray, sr: int, keep: float = 0.03, floor_db: float = -45) -> np.ndarray:
+    """Cut the synthesizer's uneven leading/trailing silence (part of what makes it sound robotic)."""
+    if x.size == 0:
+        return x
+    hop = max(1, int(0.01 * sr))
+    env = np.sqrt(np.convolve(x ** 2, np.ones(hop) / hop, mode="same") + 1e-12)
+    loud = np.where(20 * np.log10(env / (env.max() + 1e-12)) > floor_db)[0]
+    if loud.size == 0:
+        return x
+    k = int(keep * sr)
+    return x[max(0, loud[0] - k): min(len(x), loud[-1] + k)]
+
+
+STYLES = {
+    # warmth, edge(2.5-4.5k), air(5-10k), room mix, room decay s, sheen mix, gap s, high-pass Hz
+    "natural": dict(warm=0.25, edge=-0.2, air=0.0, room=0.06, decay=0.06, sheen=0.0, gap=0.22, hp=70),
+    # crisp, precise, close-mic'd: the film assistant's clarity, tighter "helmet" space
+    "crisp":   dict(warm=0.05, edge=0.15, air=0.35, room=0.05, decay=0.02, sheen=0.0, gap=0.16, hp=110),
+    # crisp + a faint electronic sheen, as heard over the suit's comms (kept low: not robotic)
+    "suit":    dict(warm=0.0, edge=0.2, air=0.4, room=0.05, decay=0.02, sheen=0.14, gap=0.16, hp=130),
+}
+
+
+def natural_finish(pcm: np.ndarray, sr: int, style: str = "natural", room: float | None = None,
+                   gap: float | None = None) -> np.ndarray:
+    """Finish the stock neural voice so it sounds less synthetic, without changing whose voice it
+    is: even pauses, the same loudness every sentence, tone shaping per STYLES, gentle compression
+    and a faint ambience. int16 in, int16 out."""
+    from scipy.signal import butter, sosfilt, fftconvolve
+    st = dict(STYLES.get(style, STYLES["natural"]))
+    if room is not None:
+        st["room"] = room
+    if gap is not None:
+        st["gap"] = gap
+    x = trim_silence(pcm.astype(np.float32) / 32768.0, sr)
+    if x.size == 0:
+        return pcm
+    x = sosfilt(butter(2, st["hp"], btype="highpass", fs=sr, output="sos"), x)
+    warm = sosfilt(butter(2, [150, 400], btype="bandpass", fs=sr, output="sos"), x)
+    edge = sosfilt(butter(2, [2500, 4500], btype="bandpass", fs=sr, output="sos"), x)
+    air = sosfilt(butter(2, [5000, min(10000, sr / 2 - 500)], btype="bandpass", fs=sr, output="sos"), x)
+    x = x + st["warm"] * warm + st["edge"] * edge + st["air"] * air
+    if st["sheen"]:
+        # two very short, slightly moving delays: a faint electronic halo, not a robot voice
+        n = np.arange(len(x))
+        out = x.copy()
+        for base_ms, rate_hz in ((6.0, 0.3), (9.5, 0.23)):
+            d = (base_ms + 0.6 * np.sin(2 * np.pi * rate_hz * n / sr)) * sr / 1000
+            idx = np.clip(n - d, 0, len(x) - 1)
+            lo = np.floor(idx).astype(int)
+            frac = idx - lo
+            hi = np.minimum(lo + 1, len(x) - 1)
+            out += st["sheen"] * ((1 - frac) * x[lo] + frac * x[hi])
+        x = out
+    # gentle compression: smooth the loud peaks so syllables sit evenly, like a voice recorded well
+    hop = int(0.005 * sr)
+    env = np.sqrt(np.convolve(x ** 2, np.ones(hop * 4) / (hop * 4), mode="same") + 1e-9)
+    thr = np.percentile(env, 90) * 0.6
+    gain = np.where(env > thr, (thr / env) ** (1 - 1 / 2.5), 1.0)                # 2.5:1 above threshold
+    x = x * np.convolve(gain, np.ones(hop * 2) / (hop * 2), mode="same")
+    # faint small-room ambience (decaying noise impulse ~0.25 s), mixed low so it's felt, not heard
+    if st["room"] > 0:
+        n = int(0.25 * sr)
+        rng = np.random.default_rng(7)
+        ir = rng.standard_normal(n) * np.exp(-np.arange(n) / (st["decay"] * sr))
+        ir = sosfilt(butter(2, 3000, btype="lowpass", fs=sr, output="sos"), ir)
+        ir /= np.sqrt((ir ** 2).sum()) + 1e-12
+        x = x + st["room"] * fftconvolve(x, ir)[: len(x)]
+    # same loudness every sentence (about -20 dBFS RMS), never clipping, and an even pause after
+    rms = float(np.sqrt(np.mean(x ** 2))) or 1e-6
+    x = x * (0.1 / rms)
+    peak = float(np.abs(x).max())
+    if peak > 0.95:
+        x *= 0.95 / peak
+    x = np.concatenate([x, np.zeros(int(st["gap"] * sr), dtype=np.float32)])
+    return (x * 32767).astype(np.int16)
+
+
 # ---------------------------------------------------------------------------- EQ for playback
 
 def format_eq(gains: list[float]) -> str:

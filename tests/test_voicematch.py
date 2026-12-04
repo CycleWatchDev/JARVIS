@@ -68,3 +68,28 @@ def test_file_without_sound_is_explained(tmp_path):
     p.write_text("not audio", encoding="utf-8")
     with pytest.raises(Exception):
         vm.load_audio(str(p))
+
+
+@pytest.mark.parametrize("style", sorted(vm.STYLES))
+def test_finish_trims_silence_never_clips_and_levels_loudness(style):
+    sr = 24000
+    t = np.arange(int(1.0 * sr)) / sr
+    tone = (0.9 * np.sin(2 * np.pi * 140 * t) * 32767).astype(np.int16)
+    quiet = (tone * 0.05).astype(np.int16)
+    pad = np.zeros(int(0.8 * sr), dtype=np.int16)
+    loud_out = vm.natural_finish(np.concatenate([pad, tone, pad]), sr, style)
+    quiet_out = vm.natural_finish(np.concatenate([pad, quiet, pad]), sr, style)
+    assert loud_out.dtype == np.int16
+    gap = vm.STYLES[style]["gap"]
+    assert len(loud_out) < (1.0 + gap + 0.3) * sr          # the 0.8 s pads were trimmed
+    assert np.abs(loud_out).max() < 32767 * 0.96              # never clips
+    rms = lambda a: float(np.sqrt(np.mean((a.astype(np.float64)) ** 2)))
+    assert abs(rms(loud_out) - rms(quiet_out)) / rms(loud_out) < 0.1   # every sentence the same level
+
+
+def test_finish_leaves_silence_alone_and_unknown_style_falls_back():
+    sr = 24000
+    silent = np.zeros(sr, dtype=np.int16)
+    assert vm.natural_finish(silent, sr, "crisp").max() == 0
+    tone = (0.5 * np.sin(2 * np.pi * 200 * np.arange(sr) / sr) * 32767).astype(np.int16)
+    assert np.array_equal(vm.natural_finish(tone, sr, "no-such-style"), vm.natural_finish(tone, sr, "natural"))
