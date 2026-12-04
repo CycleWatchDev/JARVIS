@@ -1,5 +1,9 @@
 """A small always-on-top heads-up display: an animated ring that shows what JARVIS is doing,
-the last thing said, and a box to type to JARVIS instead of talking. Drag it anywhere."""
+the last thing said, and a box to type to JARVIS instead of talking. Drag it anywhere.
+
+Its x only hides it: JARVIS keeps listening and reminding, and the HUD comes back by itself the next
+time JARVIS hears "Hey Jarvis" (or Ctrl+Alt+J, or the page's Talk button). Shutting JARVIS down is on
+the right-click menu and asks first, so it can't happen by accident."""
 from __future__ import annotations
 
 import math
@@ -15,6 +19,8 @@ LABELS = {
     "listening": "Listening...", "thinking": "Working on it...", "speaking": "",
     "confirm": "Waiting for your yes or no", "offline": "Offline",
 }
+
+WAKES = ("listening", "thinking", "speaking", "confirm")   # states that bring a hidden HUD back
 
 
 class HUD:
@@ -51,13 +57,19 @@ class HUD:
         self.entry.insert(0, "Type to JARVIS...")
         self.entry.bind("<FocusIn>", lambda e: self.entry.delete(0, "end") if self.entry.get().startswith("Type to") else None)
         self.entry.bind("<Return>", self._submit)
-        tk.Button(r, text="x", command=self.close, bg="#05080c", fg="#557", relief="flat",
+        tk.Button(r, text="x", command=self.hide, bg="#05080c", fg="#557", relief="flat",
                   activebackground="#05080c", bd=0).place(x=352, y=4, width=22, height=20)
+        self.menu = tk.Menu(r, tearoff=0)
+        self.menu.add_command(label="Hide (JARVIS keeps listening)", command=self.hide)
+        self.menu.add_separator()
+        self.menu.add_command(label="Shut down JARVIS...", command=self.ask_shutdown)
         for wdg in (r, self.c):
             wdg.bind("<ButtonPress-1>", self._start_drag)
             wdg.bind("<B1-Motion>", self._drag)
+            wdg.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self._t0 = time.time()
-        self.closed = False
+        self.closed = self.hidden = False
+        self.stop_reason = ""
         self._tick()
 
     # thread-safe API -------------------------------------------------------------
@@ -72,6 +84,30 @@ class HUD:
 
     def run(self) -> None:
         self.root.mainloop()
+
+    def hide(self) -> None:
+        """The x: out of the way, still running. Comes back when JARVIS is woken."""
+        self.hidden = True
+        try:
+            self.root.withdraw()
+        except Exception:
+            pass
+        print('(HUD hidden. JARVIS is still running: say "Hey Jarvis" or press Ctrl+Alt+J to bring it back.)')
+
+    def show(self) -> None:
+        self.hidden = False
+        try:
+            self.root.deiconify()
+            self.root.attributes("-topmost", True)
+        except Exception:
+            pass
+
+    def ask_shutdown(self) -> None:
+        from tkinter import messagebox
+        if messagebox.askyesno("Shut down JARVIS?", "Shut JARVIS down? It won't listen or remind you until "
+                               "you start it again with Start JARVIS.", parent=self.root, default="no"):
+            self.stop_reason = "shut down from the HUD"
+            self.close()
 
     def close(self) -> None:
         self.closed = True
@@ -105,6 +141,8 @@ class HUD:
                 else:
                     self.line = line
                 self.state = state
+                if self.hidden and state in WAKES:
+                    self.show()
                 label = LABELS.get(state, "")
                 self.status.config(text=(self.line.strip() or label) if state in ("speaking", "thinking", "confirm")
                                    else (label + (f"\n{line}" if line else "")))

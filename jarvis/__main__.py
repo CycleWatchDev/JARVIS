@@ -110,6 +110,10 @@ def run_voice(cfg, store, args) -> int:
             boot.report(label, value, ok)
 
     state: dict = {}
+    stopping = threading.Event()          # set when the HUD has gone and JARVIS is ending on purpose
+    import logging as _logging
+    _log = _logging.getLogger("jarvis")
+    _log.info("JARVIS started (process %s)", os.getpid())
 
     def worker():
         level = hud.set_level if hud else None
@@ -154,7 +158,6 @@ def run_voice(cfg, store, args) -> int:
                 if ears:
                     # a glitch (audio device unplugged, a bad transcription) restarts the listening
                     # loop instead of ending JARVIS; only a burst of failures gives up
-                    import logging as _logging
                     import time as _time
                     failures: list[float] = []
                     while True:
@@ -162,6 +165,8 @@ def run_voice(cfg, store, args) -> int:
                             await converse(j, speaker, ears, hud=hud, typed=typed, address=address)
                             break                       # "goodbye"
                         except Exception:
+                            if stopping.is_set():
+                                return                  # ending on purpose: not a crash
                             _logging.getLogger("jarvis").exception("conversation loop crashed")
                             now = _time.monotonic()
                             failures = [t for t in failures if now - t < 120] + [now]
@@ -180,7 +185,11 @@ def run_voice(cfg, store, args) -> int:
                             hud.set("idle")
         try:
             asyncio.run(go())
+            state.setdefault("reason", "said goodbye")
         except Exception as exc:
+            if stopping.is_set():
+                return
+            state["reason"] = f"error: {type(exc).__name__}"
             print(f"JARVIS stopped: {exc}")
             report("CORE", f"ERROR: {exc}"[:60], False)
             speaker.say("I've hit a problem and need restarting. The details are on screen.")
@@ -195,8 +204,11 @@ def run_voice(cfg, store, args) -> int:
     t.start()
     if hud:
         hud.run()
+        stopping.set()
+        state.setdefault("reason", hud.stop_reason or "the HUD window was closed")
     else:
         t.join()
+    _log.info("JARVIS stopped: %s", state.get("reason", "unknown"))
     return 0
 
 
