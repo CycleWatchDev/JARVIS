@@ -299,7 +299,9 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     return ClaudeAgentOptions(
         system_prompt=persona_text(cfg, store),
         mcp_servers=servers,
-        tools=["WebSearch", "WebFetch"],            # no raw shell; PowerShell goes through Windows-MCP + a yes
+        # No raw shell; PowerShell goes through Windows-MCP + a yes. ToolSearch must be listed or the
+        # engine silently loads every connector's full tool list on every turn (~400k tokens).
+        tools=["WebSearch", "WebFetch", "ToolSearch"],
         permission_mode="default",
         can_use_tool=make_permission_handler(confirmer or Confirmer()),
         include_partial_messages=True,

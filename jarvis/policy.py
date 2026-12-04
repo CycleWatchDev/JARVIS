@@ -96,6 +96,10 @@ def decide(tool: str, args: dict) -> Decision:
 
     if name in ("WebSearch", "WebFetch"):
         return Decision(ALLOW)
+    if name == "ToolSearch" and not server:
+        # Only looks up which connector tools exist (so their full lists needn't ride along on every
+        # turn); every tool it finds is still decided by the rules here when actually used.
+        return Decision(ALLOW)
 
     # claude.ai connectors: only the ones the user switched on (backstop if one slips past the toggle)
     if server.startswith("claude_ai_") and not connectors_allowed(server):

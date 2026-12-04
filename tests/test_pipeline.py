@@ -219,4 +219,4 @@ def test_agent_options_build(env):
     from jarvis.agent import build_options
     opts = build_options(cfg, store, client)
     assert "jarvis" in opts.mcp_servers
-    assert opts.tools == ["WebSearch", "WebFetch"] and opts.can_use_tool is not None
+    assert opts.tools == ["WebSearch", "WebFetch", "ToolSearch"] and opts.can_use_tool is not None

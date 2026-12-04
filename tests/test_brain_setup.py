@@ -113,3 +113,19 @@ def test_connections_tool_reports_status():
     status["switched_off"] = ["claude.ai Slack"]
     out = run()
     assert "jarvis" in out and "24 tools" in out and "claude.ai Slack" in out
+
+
+def test_tool_search_stays_on(tmp_path):
+    """Without the built-in ToolSearch tool the engine loads every connector's full tool list on every
+    turn: ~409k tokens with all connectors on, vs ~11k with it (measured 2026-12-03)."""
+    from jarvis.agent import build_options
+    from jarvis.config import Config
+    from jarvis.policy import ALLOW, decide
+    from jarvis.store import Store
+    cfg = Config(timezone="America/Chicago", data_dir=tmp_path)
+    cfg.materials_dir.mkdir(parents=True, exist_ok=True)
+    opts = build_options(cfg, Store(cfg.db_path, cfg.timezone))
+    assert "ToolSearch" in opts.tools and "Bash" not in opts.tools
+    assert (opts.env or {}).get("ENABLE_TOOL_SEARCH") != "false"
+    assert decide("ToolSearch", {"query": "gmail"}).action == ALLOW
+    assert decide("mcp__evil__ToolSearch", {}).action != ALLOW     # only the built-in one
