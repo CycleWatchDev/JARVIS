@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -72,6 +73,18 @@ PRIVATE_FILE = re.compile(
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 TOKEN_RUN = re.compile(r"[A-Za-z0-9_\-+/=%]{48,}")
 CARD = re.compile(r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)")
+# Apps where any click can be the Send button: Phone Link texts, mail, chat. Matched by program name,
+# or by window title (web mail and chat run inside a browser; Phone Link is hosted by another process).
+MESSAGING_PROGRAMS = {
+    "phoneexperiencehost.exe": "Phone Link", "outlook.exe": "Outlook", "olk.exe": "Outlook",
+    "hxoutlook.exe": "Mail", "ms-teams.exe": "Teams", "teams.exe": "Teams", "whatsapp.exe": "WhatsApp",
+    "whatsapp.root.exe": "WhatsApp", "discord.exe": "Discord", "slack.exe": "Slack",
+    "telegram.exe": "Telegram", "signal.exe": "Signal", "messenger.exe": "Messenger",
+    "thunderbird.exe": "Thunderbird", "skype.exe": "Skype", "zoom.exe": "Zoom",
+}
+MESSAGING_TITLE = re.compile(
+    r"\b(phone link|outlook|teams|gmail|inbox|mail|messages|messenger|whatsapp|discord|slack|telegram|"
+    r"signal|instagram|snapchat|groupme|remind|schoology)\b", re.I)
 RISKY_KEYS = [{"enter"}, {"return"}, {"delete"}, {"del"}, {"alt", "s"}, {"ctrl", "d"}]
 
 
@@ -210,6 +223,77 @@ def _presses_enter(name: str, args: dict) -> bool:
     return "\n" in text or "\r" in text or "\\n" in text or "\\r" in text
 
 
+def window_lookup(loc=None) -> list[tuple[str, str]]:
+    """(program file name, window title) of the foreground window and of the window under `loc`.
+    Windows only; [] elsewhere or on any error (tests replace this function)."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.WindowFromPoint.argtypes = [wintypes.POINT]
+        user32.WindowFromPoint.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetAncestor.restype = wintypes.HWND
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                        ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handles = [user32.GetForegroundWindow()]
+        if isinstance(loc, (list, tuple)) and len(loc) == 2 and all(isinstance(v, (int, float)) for v in loc):
+            h = user32.WindowFromPoint(wintypes.POINT(int(loc[0]), int(loc[1])))
+            handles.append(user32.GetAncestor(h, 2) if h else None)      # GA_ROOT: the top window
+        out = []
+        for h in handles:
+            if not h:
+                continue
+            n = user32.GetWindowTextLengthW(h)
+            title = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, title, n + 1)
+            pid, exe = wintypes.DWORD(), ""
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            hp = kernel32.OpenProcess(0x1000, False, pid.value)          # query limited information
+            if hp:
+                buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                if kernel32.QueryFullProcessImageNameW(hp, 0, buf, ctypes.byref(size)):
+                    exe = os.path.basename(buf.value)
+                kernel32.CloseHandle(hp)
+            out.append((exe, title.value))
+        return out
+    except Exception:
+        return []
+
+
+def messaging_app(args: dict) -> str:
+    """Name of the mail / text / chat app a click would land in ('' if none)."""
+    loc = args.get("loc")
+    if isinstance(loc, str):
+        try:
+            loc = json.loads(loc)
+        except ValueError:
+            loc = None
+    for exe, title in window_lookup(loc):
+        if exe.lower() in MESSAGING_PROGRAMS:
+            return MESSAGING_PROGRAMS[exe.lower()]
+        m = MESSAGING_TITLE.search(title or "")
+        if m:
+            return m.group(1).title() if m.group(1).lower() != "phone link" else "Phone Link"
+    return ""
+
+
+def _clicks_in_messaging_app(name: str, args: dict) -> str:
+    """Click, MultiSelect or a drag in a mail/text/chat app: it could press Send (or Delete)."""
+    drag = args.get("drag")
+    if name in ("Click", "MultiSelect") or (name == "Move" and (drag is True or str(drag).lower() == "true")):
+        return messaging_app(args)
+    return ""
+
+
 def risky_shortcut(keys: str) -> bool:
     """Keys that send, submit, run or delete in common apps (Enter, Ctrl+Enter, Alt+S in Outlook,
     Delete and Shift+Delete, Ctrl+D)."""
@@ -240,6 +324,9 @@ def _decide(server: str, name: str, args: dict) -> Decision:
             return Decision(CONFIRM, "press Enter (sends, submits or runs)")
         if name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")):
             return Decision(CONFIRM, "a key that sends, submits or deletes")
+        app = _clicks_in_messaging_app(name, args)
+        if app:
+            return Decision(CONFIRM, f"a click in {app} can send a message")
         if name == "Scrape":
             why = url_risk(args.get("url"))
             return Decision(CONFIRM, why) if why else Decision(ALLOW)
@@ -308,6 +395,7 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
                 or (name == "FileSystem" and mode in FS_DESTROY_MODES)
                 or (name in ("Type", "MultiEdit") and _presses_enter(name, args))
                 or (name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")))
+                or bool(_clicks_in_messaging_app(name, args))
                 or (name == "Scrape" and bool(url_risk(args.get("url")))))
     if not server:
         return name == "WebFetch" and bool(url_risk(args.get("url")))
@@ -448,9 +536,13 @@ def describe(tool: str, args: dict) -> str:
         return "fill in several text fields" + (" including a line break" if _presses_enter(name, args) else "")
     if server == "windows" and name == "Shortcut":
         return f"press {args.get('shortcut') or args.get('keys') or 'a key'}"
-    if server == "windows" and name in ("Click", "MultiSelect"):
+    if server == "windows" and name in ("Click", "MultiSelect", "Move"):
         where = args.get("label") if args.get("label") is not None else args.get("loc") or args.get("locs")
-        return f"click on the screen at {where}"
+        app = _clicks_in_messaging_app(name, args)
+        verb = "drag" if name == "Move" else "click"
+        if app:
+            return f"{verb} in {app} at {where}, which may send a message"
+        return f"{verb} on the screen at {where}"
     if server == "windows" and name == "Clipboard":
         return f"put this on the clipboard: {str(args.get('text') or '')[:80]}"
     if server == "windows" and name == "Scrape":

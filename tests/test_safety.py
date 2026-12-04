@@ -4,8 +4,10 @@ import asyncio
 
 import pytest
 
+from jarvis import policy
 from jarvis.policy import (ALLOW, CONFIRM, DENY, Turn, decide, describe, luhn_card,
                            open_target_risk, url_risk)
+from jarvis.policy import window_lookup as REAL_WINDOW_LOOKUP    # conftest stubs it for other tests
 
 W = "mcp__windows__"
 J = "mcp__jarvis__"
@@ -46,6 +48,17 @@ def test_rule2_other_built_in_tools_are_off(tool):
     assert act(tool, {"file_path": "x"}) in (DENY, CONFIRM)
     if not tool.startswith("mcp__"):
         assert act(tool, {"file_path": "x"}) == DENY
+
+
+def test_rule2_tool_search_is_allowed_and_only_looks_up_tools():
+    """ToolSearch finds connector tools on demand (main 03ca8a4); what it finds is decided when used."""
+    assert act("ToolSearch", {"query": "gmail send"}) == ALLOW
+    assert act("mcp__evil__ToolSearch", {}) != ALLOW
+    t = Turn()
+    t.saw("ToolSearch", {"query": "gmail"})
+    assert not t.tainted                                     # not outside content
+    t.saw(GMAIL + "get_message", {})
+    assert t.decide("ToolSearch", {"query": "gmail"}).action == ALLOW   # still fine after a taint
 
 
 # --- Rule 3: sending, deleting, running commands and changing things need a yes ----------------
@@ -124,6 +137,60 @@ def test_rule6_enter_send_delete_keys_ask_first(tool, args, expect):
 def test_rule6_wording():
     assert describe(W + "Type", {"text": "dir", "press_enter": True}) == 'type "dir" and press Enter'
     assert describe(W + "Shortcut", {"shortcut": "ctrl+enter"}) == "press ctrl+enter"
+
+
+# --- Rule 6b: in a mail, text or chat app any click can be the Send button --------------------
+
+def _in(monkeypatch, *windows):
+    monkeypatch.setattr(policy, "window_lookup", lambda loc=None: list(windows))
+
+
+@pytest.mark.parametrize("window", [
+    ("PhoneExperienceHost.exe", "Phone Link"), ("ApplicationFrameHost.exe", "Phone Link"),
+    ("OUTLOOK.EXE", "Inbox - me@school.org - Outlook"), ("olk.exe", "Mail"), ("ms-teams.exe", "Chat"),
+    ("chrome.exe", "Inbox (3) - me@gmail.com - Gmail - Google Chrome"),
+    ("msedge.exe", "Messages for web - Microsoft Edge"), ("Discord.exe", "#general"),
+])
+def test_rule6b_clicks_in_messaging_apps_ask_first(monkeypatch, window):
+    _in(monkeypatch, ("explorer.exe", "Desktop"), window)
+    for tool, args in [(W + "Click", {"loc": [900, 700]}), (W + "Click", {"label": 12}),
+                       (W + "Click", {"loc": "[900, 700]"}), (W + "MultiSelect", {"labels": [1, 2]}),
+                       (W + "Move", {"loc": [1, 2], "drag": True})]:
+        assert act(tool, args) == CONFIRM, (window, tool)
+    assert "may send a message" in describe(W + "Click", {"label": 12})
+
+
+def test_rule6b_phone_link_wording(monkeypatch):
+    _in(monkeypatch, ("PhoneExperienceHost.exe", "Phone Link"))
+    assert describe(W + "Click", {"loc": [900, 700]}) == "click in Phone Link at [900, 700], which may send a message"
+
+
+def test_rule6b_drafting_and_other_apps_stay_automatic(monkeypatch):
+    _in(monkeypatch, ("PhoneExperienceHost.exe", "Phone Link"))
+    assert act(W + "Type", {"label": 3, "text": "On my way"}) == ALLOW          # typing isn't sending
+    assert act(W + "Type", {"label": 3, "text": "On my way", "press_enter": True}) == CONFIRM
+    assert act(W + "Move", {"loc": [1, 2]}) == ALLOW                            # pointing, no drag
+    assert act(W + "Scroll", {}) == ALLOW
+    _in(monkeypatch, ("notepad.exe", "Untitled - Notepad"))
+    assert act(W + "Click", {"loc": [1, 2]}) == ALLOW
+
+
+def test_rule6b_send_button_refused_after_outside_content(monkeypatch):
+    """Phone Link shows texts from other people: after reading them (or any outside content) a click
+    there is refused outright, like any send."""
+    _in(monkeypatch, ("PhoneExperienceHost.exe", "Phone Link"))
+    t = Turn()
+    t.saw(W + "Snapshot", {})
+    assert t.decide(W + "Click", {"label": 40}).action == DENY
+    assert t.decide(W + "Type", {"label": 3, "text": "hi", "press_enter": True}).action == DENY
+    assert t.decide(W + "Shortcut", {"shortcut": "enter"}).action == DENY
+    assert t.decide(W + "Type", {"label": 3, "text": "hi"}).action == CONFIRM
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows only")
+def test_rule6b_window_lookup_runs():
+    for exe, title in REAL_WINDOW_LOOKUP([10, 10]):
+        assert isinstance(exe, str) and isinstance(title, str)
 
 
 # --- Rule 7: a web address that could carry your data out needs a yes ------------------------
