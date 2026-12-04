@@ -77,6 +77,16 @@ def pick_british_windows_voice(voices, hint: str | None = None):
 WAKE_THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD") or 0.6)
 
 
+def _float_env(name: str, default: float, lo: float, hi: float) -> float:
+    try:
+        return min(hi, max(lo, float(os.environ.get(name, default))))
+    except ValueError:
+        return default
+
+
+END_SILENCE = _float_env("JARVIS_END_SILENCE", 0.7, 0.4, 2.0)
+
+
 # ---------------------------------------------------------------------------
 # Audio devices
 # ---------------------------------------------------------------------------
@@ -177,17 +187,25 @@ def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: s
 
 class EchoFilter:
     """Ignore JARVIS hearing itself through the speakers (idea from ethanplusai / isair).
-    Drops a transcript that is mostly words JARVIS said in the last `window` seconds; short replies
-    ('yes', 'stop', 'no thanks') always get through."""
+    Drops a transcript only when it is a large piece of ONE sentence JARVIS said in the last `window`
+    seconds: most of what was heard comes from that sentence AND it covers most of the sentence.
+    Answering with words JARVIS offered ('play the top one' after 'Shall I play the top one, or would
+    you like to pick?') gets through; short replies ('yes', 'stop', 'no thanks') always do."""
 
     WORD = re.compile(r"[a-z0-9']+")
+    SENTENCE = re.compile(r"[^.!?]+[.!?]*")
 
-    def __init__(self, window: float = 20.0, short: int = 3, overlap: float = 0.7, clock=time.monotonic):
-        self.window, self.short, self.overlap, self.clock = window, short, overlap, clock
+    def __init__(self, window: float = 12.0, short: int = 3, overlap: float = 0.7, cover: float = 0.6,
+                 clock=time.monotonic):
+        self.window, self.short, self.overlap, self.cover, self.clock = window, short, overlap, cover, clock
         self.recent: list[tuple[float, set[str]]] = []
 
-    def spoke(self, sentence: str) -> None:
-        self.recent.append((self.clock(), set(self.WORD.findall(sentence.lower()))))
+    def spoke(self, text: str) -> None:
+        now = self.clock()
+        for sentence in self.SENTENCE.findall(text or ""):
+            words = set(self.WORD.findall(sentence.lower()))
+            if words:
+                self.recent.append((now, words))
 
     def is_echo(self, heard: str) -> bool:
         words = self.WORD.findall((heard or "").lower())
@@ -195,8 +213,13 @@ class EchoFilter:
             return False
         now = self.clock()
         self.recent = [(t, w) for t, w in self.recent if now - t <= self.window]
-        said = set().union(*[w for _, w in self.recent]) if self.recent else set()
-        return sum(w in said for w in words) / len(words) >= self.overlap
+        distinct = set(words)
+        for _, said in self.recent:
+            from_it = sum(w in said for w in words) / len(words)
+            covers = len(distinct & said) / len(said)
+            if from_it >= self.overlap and covers >= self.cover:
+                return True
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -631,9 +654,14 @@ class Ears:
             self.wake.clear()
         return ok
 
-    def record_utterance(self, start_timeout: float = 6.0, max_sec: float = 20, silence_sec: float = 0.9):
-        """Returns float32 audio, or an empty array if nobody started talking."""
+    def record_utterance(self, start_timeout: float = 6.0, max_sec: float = 20,
+                         silence_sec: float | None = None):
+        """Returns float32 audio, or an empty array if nobody started talking. The utterance ends after
+        `silence_sec` of quiet (JARVIS_END_SILENCE, default 0.7 s: snappier than 0.9 s and still long
+        enough for a breath mid-sentence)."""
         np = self.np
+        if silence_sec is None:
+            silence_sec = END_SILENCE
         self.rec_q = queue.Queue()
         chunks, quiet, started, noise, n = [], 0.0, False, 0.0, 0
         t0 = time.time()

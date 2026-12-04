@@ -34,6 +34,11 @@ def _split(value: str | None) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def _effort(value: str | None) -> str | None:
+    v = (value or "").strip().lower()
+    return v if v in ("low", "medium", "high", "xhigh", "max") else None
+
+
 def _ints(value: str | None, default: list[int]) -> list[int]:
     parts = _split(value)
     if not parts:
@@ -68,6 +73,7 @@ class Config:
 
     # --- Agent ----------------------------------------------------------------
     model: str | None = None                          # None = SDK default
+    effort: str | None = None                         # low/medium/high/xhigh/max; None = model default
     persona_file: Path | None = None
 
     @property
@@ -116,6 +122,7 @@ class Config:
             speak_reminders=(e("SPEAK_REMINDERS", "1") != "0"),
             ntfy_topic=e("NTFY_TOPIC") or None,
             model=e("JARVIS_MODEL") or None,
+            effort=_effort(e("JARVIS_EFFORT")),
             persona_file=Path(e("JARVIS_PERSONA")).expanduser() if e("JARVIS_PERSONA") else None,
         )
         cfg.data_dir.mkdir(parents=True, exist_ok=True)

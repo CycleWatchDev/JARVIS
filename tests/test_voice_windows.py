@@ -191,3 +191,35 @@ def test_voice_style_finishes_the_neural_voice_and_caches_separately(monkeypatch
 
     monkeypatch.setenv("JARVIS_VOICE_STYLE", "robot")    # unknown style: the plain voice, not an error
     assert np.array_equal(voice.Speaker(cache_dir=tmp_path / "x")._synth_neural("Hi.")[0], pcm_raw)
+
+
+def test_echo_filter_lets_the_user_pick_an_option_jarvis_offered():
+    """Regression: 'play the top one' was thrown away as an echo of 'Shall I play the top one...'."""
+    now = [100.0]
+    e = voice.EchoFilter(clock=lambda: now[0])
+    e.spoke("I've opened a YouTube search for day trading for beginners, sir. It's the results page, "
+            "not a video yet. Shall I play the top one, or would you like to pick?")
+    now[0] += 3
+    assert not e.is_echo("play the top one")
+    assert not e.is_echo("You play the top one.")          # Whisper often adds a stray 'You'
+    assert not e.is_echo("Play the top day trading video.")
+    assert e.is_echo("shall I play the top one or would you like to pick")   # the real echo
+    assert e.is_echo("it's the results page not a video yet")
+
+
+def test_echo_window_is_short():
+    now = [100.0]
+    e = voice.EchoFilter(clock=lambda: now[0])
+    e.spoke("You have three things due this week.")
+    now[0] += 13
+    assert not e.is_echo("you have three things due this week")
+
+
+def test_end_of_speech_pause_is_snappy_and_configurable(monkeypatch):
+    assert voice.END_SILENCE == 0.7
+    monkeypatch.setenv("JARVIS_END_SILENCE", "1.1")
+    assert voice._float_env("JARVIS_END_SILENCE", 0.7, 0.4, 2.0) == 1.1
+    monkeypatch.setenv("JARVIS_END_SILENCE", "0.05")
+    assert voice._float_env("JARVIS_END_SILENCE", 0.7, 0.4, 2.0) == 0.4      # never cuts people off
+    monkeypatch.setenv("JARVIS_END_SILENCE", "soon")
+    assert voice._float_env("JARVIS_END_SILENCE", 0.7, 0.4, 2.0) == 0.7

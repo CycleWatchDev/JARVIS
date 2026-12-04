@@ -319,10 +319,14 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     from .systools import build_system_tools
     tools = build_tools(cfg, store, client) + build_system_tools(store) + [connections_tool(
         status if status is not None else {})]
-    servers: dict = {SERVER: create_sdk_mcp_server(name=SERVER, version="2.0.0", tools=tools)}
+    # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
+    # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
+    # (1-3 s) just to look up "now" or "list_work" before using it.
+    servers: dict = {SERVER: {**create_sdk_mcp_server(name=SERVER, version="2.0.0", tools=tools),
+                              "alwaysLoad": True}}
     win = _windows_mcp_server(cfg)
     if win:
-        servers["windows"] = win
+        servers["windows"] = {**win, "alwaysLoad": True}
     return ClaudeAgentOptions(
         system_prompt=persona_text(cfg, store),
         mcp_servers=servers,
@@ -339,6 +343,7 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         skills=[],
         cwd=str(cfg.data_dir),
         model=cfg.model,
+        effort=cfg.effort,
         env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true",   # your claude.ai connectors (Gmail, Drive, Slack...)
              **{k: "" for k in HIDDEN_FROM_CLAUDE}},
         # A Windows-MCP screenshot of a high-resolution screen is several MB; the SDK's 1 MB default

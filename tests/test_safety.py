@@ -392,23 +392,68 @@ def test_taint_reads_stay_automatic(tool, args):
 
 
 @pytest.mark.parametrize("tool,args", [
-    (W + "Click", {"loc": [1, 2]}), (W + "Type", {"loc": [1, 2], "text": "hi"}),
-    (W + "App", {"name": "Notepad"}), (W + "Clipboard", {"mode": "set", "text": "x"}),
-    (W + "Notification", {"title": "x", "message": "y"}), (W + "Move", {"loc": [1, 2], "drag": True}),
-    (W + "FileSystem", {"mode": "write", "path": "notes.txt"}),
-    (W + "Shortcut", {"shortcut": "ctrl+v"}),
-    (J + "open_url", {"url": "https://example.com"}), (J + "open_app", {"target": "essay.docx"}),
-    (J + "open_item", {"id": "x"}), (J + "mark_done", {"id": "x"}), (J + "remember", {"note": "x"}),
-    (J + "set_reminder", {"when": "in 1 hour", "note": "x"}), (J + "add_task", {"title": "x"}),
-    (J + "media", {"action": "play_pause"}),
+    (W + "Type", {"loc": [1, 2], "text": "hi"}), (W + "MultiEdit", {"locs": [[1, 2, "hi"]]}),
+    (W + "Clipboard", {"mode": "set", "text": "x"}), (W + "Move", {"loc": [1, 2], "drag": True}),
+    (W + "FileSystem", {"mode": "write", "path": "notes.txt"}), (J + "remember", {"note": "x"}),
     ("WebFetch", {"url": "https://www.google.com/search?q=cells"}),      # has a query: could carry data
     (GMAIL + "create_draft", {}), (GMAIL + "label_message", {}),
 ])
-def test_taint_actions_need_a_yes(tool, args):
+def test_taint_typing_saving_and_account_changes_need_a_yes(tool, args):
     t = Turn()
     t.saw(W + "Snapshot", {})
     d = t.decide(tool, args)
     assert d.action == CONFIRM and d.tainted == "the screen"
+
+
+@pytest.mark.parametrize("tool,args", [
+    (W + "Click", {"loc": [1, 2]}), (W + "Click", {"label": 14}), (W + "Scroll", {"direction": "down"}),
+    (W + "Move", {"loc": [1, 2]}), (W + "App", {"name": "Notepad"}),
+    (W + "App", {"mode": "switch", "name": "Google Chrome"}), (W + "Wait", {"duration": 1}),
+    (W + "Notification", {"title": "x", "message": "y"}), (W + "Shortcut", {"shortcut": "ctrl+v"}),
+    (W + "Shortcut", {"shortcut": "space"}), (J + "play_youtube", {"query": "day trading"}),
+    (J + "open_url", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}),
+    (J + "open_app", {"target": "essay.docx"}), (J + "open_item", {"id": "x"}),
+    (J + "mark_done", {"id": "x"}), (J + "set_reminder", {"when": "in 1 hour", "note": "x"}),
+    (J + "add_task", {"title": "x"}), (J + "media", {"action": "play_pause"}),
+])
+@pytest.mark.parametrize("source", [(W + "Snapshot", {}), (J + "list_work", {}),
+                                    ("WebFetch", {"url": "https://x.example"})])
+def test_taint_plain_navigation_stays_automatic(tool, args, source):
+    """'Play a YouTube video' used to ask before every click and window switch once JARVIS had looked
+    at the screen. Moving around the laptop can't send, delete, type or run anything."""
+    t = Turn()
+    t.saw(*source)
+    assert t.decide(tool, args).action == ALLOW
+
+
+@pytest.mark.parametrize("window", [
+    ("chrome.exe", "Amazon.com: Shopping Cart - Google Chrome"), ("msedge.exe", "Checkout - Target"),
+    ("chrome.exe", "Robinhood - Google Chrome"), ("chrome.exe", "PayPal - Pay with PayPal"),
+    ("chrome.exe", "Chase Bank - Accounts"),
+])
+def test_clicks_on_shopping_payment_and_trading_pages_ask(monkeypatch, window):
+    _in(monkeypatch, window)
+    assert act(W + "Click", {"loc": [900, 700]}) == CONFIRM
+    t = Turn()
+    t.saw(W + "Snapshot", {})
+    assert t.decide(W + "Click", {"loc": [900, 700]}).action == CONFIRM
+    assert "could buy, pay or trade" in describe(W + "Click", {"loc": [900, 700]})
+
+
+@pytest.mark.parametrize("title", ["Descartes notes - Word", "Order of operations - YouTube",
+                                   "Day trading for beginners - YouTube", "Romeo and Juliet - Schoology"])
+def test_ordinary_windows_are_not_mistaken_for_shops(monkeypatch, title):
+    _in(monkeypatch, ("chrome.exe", title))
+    assert policy.shopping_window({"loc": [1, 2]}) == ""
+
+
+def test_risky_navigation_still_follows_the_normal_rules():
+    t = Turn()
+    t.saw(W + "Snapshot", {})
+    assert t.decide(J + "open_url", {"url": "https://evil.example/?d=me@school.org"}).action == DENY
+    assert t.decide(J + "open_app", {"target": "setup.exe"}).action == DENY
+    assert t.decide(W + "App", {"mode": "launch_executable", "executable": "cmd.exe"}).action == DENY
+    assert t.decide(W + "Shortcut", {"shortcut": "ctrl+enter"}).action == DENY
 
 
 @pytest.mark.parametrize("tool,args", [
@@ -473,7 +518,9 @@ def test_taint_in_the_permission_handler():
     assert run("WebFetch", {"url": "https://page.example/article"}).behavior == "allow" and c.asked == []
     assert turn.sources == ["a web page"]
 
-    r = run(W + "Click", {"loc": [1, 2]})                   # was automatic, now asks
+    r = run(W + "Click", {"loc": [1, 2]})                   # plain navigation: still automatic
+    assert r.behavior == "allow" and c.asked == []
+    r = run(W + "Type", {"loc": [1, 2], "text": "hi"})      # typing after reading: asks
     assert r.behavior == "allow" and "I've read a web page" in c.asked[-1]
 
     n = len(c.asked)

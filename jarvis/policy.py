@@ -7,8 +7,10 @@ Money and trades: refused outright. So are private links, keys, password files a
 
 The taint rule (Turn): once a request has read something written by someone else (a web page, an
 email or other connected account, the screen, a file, the school feed or course material, command
-output), every further action in that request needs a yes, and sending, deleting and running
-commands are refused outright: the user asks again in their own words. SAFETY.md lists every rule.
+output), sending, deleting and running commands are refused outright (the user asks again in their
+own words), and typing, saving and connector changes need a yes. Plain navigation stays automatic:
+clicking (outside mail/chat and shopping/payment windows), scrolling, switching and opening apps and
+safe pages, media keys, reminders. SAFETY.md lists every rule.
 """
 from __future__ import annotations
 
@@ -27,11 +29,17 @@ ALLOW, CONFIRM, DENY = "allow", "confirm", "deny"
 SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
-    "remember", "recall", "system_status", "media", "now", "connections",
+    "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
 }
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections"}
+
+# ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
+# They stay automatic after reading outside content (the screen, the school calendar); asking before
+# every click made "play a YouTube video" a string of yes/no questions.
+OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
+                "add_task", "snooze", "mark_done", "reopen"}
 
 # Windows-MCP tools
 WIN_SAFE = {"App", "Screenshot", "Snapshot", "Wait", "WaitFor", "Scrape", "DisplayInventory",
@@ -39,6 +47,7 @@ WIN_SAFE = {"App", "Screenshot", "Snapshot", "Wait", "WaitFor", "Scrape", "Displ
             "MultiSelect", "MultiEdit"}
 WIN_CONFIRM = {"PowerShell", "Process", "Registry"}
 WIN_READ = {"Screenshot", "Snapshot", "Wait", "WaitFor", "DisplayInventory", "ControlStatus", "Scroll"}
+WIN_NAVIGATE = {"Click", "Scroll", "Move", "Wait", "WaitFor", "Shortcut", "App", "Notification"}
 
 READ_WORDS = re.compile(
     r"(^|_)(get|list|search|read|fetch|query|view|find|lookup|describe|status|whoami|"
@@ -85,6 +94,12 @@ MESSAGING_PROGRAMS = {
 MESSAGING_TITLE = re.compile(
     r"\b(phone link|outlook|teams|gmail|inbox|mail|messages|messenger|whatsapp|discord|slack|telegram|"
     r"signal|instagram|snapchat|groupme|remind|schoology)\b", re.I)
+# Shopping, payment, banking and trading windows: a click there can buy, pay or trade, so it always asks
+# (money itself is refused; the click can't be judged by position).
+SHOPPING_TITLE = re.compile(
+    r"\b(checkout|check out|shopping cart|your cart|cart|basket|buy now|place (your )?order|pay now|"
+    r"payment|paypal|venmo|cash app|zelle|amazon|ebay|walmart|etsy|temu|shein|bank|robinhood|webull|"
+    r"coinbase|binance|kraken|e\*?trade|fidelity|schwab|td ameritrade|interactive brokers)\b", re.I)
 RISKY_KEYS = [{"enter"}, {"return"}, {"delete"}, {"del"}, {"alt", "s"}, {"ctrl", "d"}]
 
 
@@ -286,6 +301,28 @@ def messaging_app(args: dict) -> str:
     return ""
 
 
+def shopping_window(args: dict) -> str:
+    """The shopping / payment / trading window a click would land in, in words ('' if none)."""
+    loc = args.get("loc")
+    if isinstance(loc, str):
+        try:
+            loc = json.loads(loc)
+        except ValueError:
+            loc = None
+    for _exe, title in window_lookup(loc):
+        m = SHOPPING_TITLE.search(title or "")
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _clicks_in_shop(name: str, args: dict) -> str:
+    drag = args.get("drag")
+    if name in ("Click", "MultiSelect") or (name == "Move" and (drag is True or str(drag).lower() == "true")):
+        return shopping_window(args)
+    return ""
+
+
 def _clicks_in_messaging_app(name: str, args: dict) -> str:
     """Click, MultiSelect or a drag in a mail/text/chat app: it could press Send (or Delete)."""
     drag = args.get("drag")
@@ -327,6 +364,9 @@ def _decide(server: str, name: str, args: dict) -> Decision:
         app = _clicks_in_messaging_app(name, args)
         if app:
             return Decision(CONFIRM, f"a click in {app} can send a message")
+        shop = _clicks_in_shop(name, args)
+        if shop:
+            return Decision(CONFIRM, f"a click on a {shop.lower()} page could buy, pay or trade")
         if name == "Scrape":
             why = url_risk(args.get("url"))
             return Decision(CONFIRM, why) if why else Decision(ALLOW)
@@ -379,6 +419,22 @@ def is_read(tool: str, args: dict) -> bool:
     if not server:
         return name in ("WebSearch", "ToolSearch") or (name == "WebFetch" and plain_url(args.get("url")))
     return bool(READ_WORDS.search(name)) and not WRITE_WORDS.search(name)
+
+
+def is_navigation(tool: str, args: dict) -> bool:
+    """Only moves around the laptop (click, scroll, switch or open an app or a safe page, media keys,
+    reminders): stays automatic after outside content, as long as the normal rules allow it."""
+    server, name = _split(tool)
+    if server == "jarvis":
+        return name in OWN_NAVIGATE
+    if server == "windows":
+        if name == "Move":
+            drag = args.get("drag")
+            return not (drag is True or str(drag).lower() == "true")
+        if name == "App":
+            return _mode(args) in ("", "launch", "switch", "resize")
+        return name in WIN_NAVIGATE
+    return False
 
 
 def sends_or_deletes(tool: str, args: dict) -> bool:
@@ -504,7 +560,7 @@ class Turn:
             return d
         if sends_or_deletes(tool, args):
             return Decision(DENY, TAINT_REFUSAL.format(src=self.what()), tainted=self.what())
-        if d.action == ALLOW and is_read(tool, args):
+        if d.action == ALLOW and (is_read(tool, args) or is_navigation(tool, args)):
             return d
         return Decision(CONFIRM, d.reason or "after reading outside content", tainted=self.what())
 
@@ -542,6 +598,9 @@ def describe(tool: str, args: dict) -> str:
         verb = "drag" if name == "Move" else "click"
         if app:
             return f"{verb} in {app} at {where}, which may send a message"
+        shop = _clicks_in_shop(name, args)
+        if shop:
+            return f"{verb} on a {shop.lower()} page at {where}, which could buy, pay or trade"
         return f"{verb} on the screen at {where}"
     if server == "windows" and name == "Clipboard":
         return f"put this on the clipboard: {str(args.get('text') or '')[:80]}"

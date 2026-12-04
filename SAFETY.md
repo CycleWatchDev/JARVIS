@@ -17,6 +17,8 @@ Run them: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`
   JARVIS is told not to retry it another way.
 - **Refused:** money, private links and keys, password files, card numbers, tools JARVIS isn't given,
   and (after reading outside content) sending, deleting and running commands.
+- **Clicks on shopping, payment, banking and trading pages** (Amazon, a cart or checkout, PayPal,
+  Robinhood, a bank...) always ask, because a click there can buy, pay or trade.
 
 ## What was checked
 
@@ -91,6 +93,7 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
 | 5 | Forgetting a saved note asks | `test_rule5_forget_note_asks_first` |
 | 6 | Type with Enter or a line break, and Enter / Ctrl+Enter / Alt+S / Delete / Shift+Delete / Ctrl+D, ask; ordinary typing, clicks and shortcuts don't | `test_rule6_enter_send_delete_keys_ask_first`, `test_rule6_wording` |
 | 6b | In a texting, mail or chat app (by program or window title) every click, multi-select and drag asks; after outside content it is refused like any send. Drafting text there stays automatic | `test_rule6b_clicks_in_messaging_apps_ask_first`, `test_rule6b_phone_link_wording`, `test_rule6b_drafting_and_other_apps_stay_automatic`, `test_rule6b_send_button_refused_after_outside_content`, `test_rule6b_window_lookup_runs` |
+| 6c | A click, multi-select or drag in a shopping, checkout, payment, banking or trading window (by window title) asks, also after outside content; ordinary windows ("Descartes notes", "Order of operations") aren't mistaken for shops | `test_clicks_on_shopping_payment_and_trading_pages_ask`, `test_ordinary_windows_are_not_mistaken_for_shops` |
 | 7 | A web address (open_url, WebFetch, Scrape) carrying an email address, long code, lots of data, a password or an odd scheme asks | `test_rule7_url_data_check` |
 | 8 | Private links and keys are refused in any tool call, and hidden from the Claude process | `test_rule8_private_links_and_keys_are_refused`, `test_rule8_secrets_hidden_from_the_claude_process` |
 | 9 | Password, key, sign-in and settings files are refused (`settings.cfg`, `.env`, `.credentials.json`, `.claude.json`, `.ssh`, key files, password vaults, browser passwords and cookies) | `test_rule9_private_files_are_refused`, `test_rule9_ordinary_files_still_fine` |
@@ -98,7 +101,8 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
 | 11 | Course attachments open only if they are documents; item links only if they are web pages | `test_rule11_course_attachment_that_is_a_program_is_not_opened`, `test_rule11_course_document_opens`, `test_rule11_item_links_open_only_if_web_pages` |
 | T1 | **Taint sources:** web pages and search results, the screen, Scrape, files, the clipboard, command output, any connector result, course material and school calendar text | `test_taint_sources`, `test_taint_not_from_own_or_harmless_tools`, `test_taint_names_every_source` |
 | T2 | After that, reading stays automatic (more email, your school list, the screen, a plain page address) | `test_taint_reads_stay_automatic` |
-| T3 | After that, every action needs a yes, even normally automatic ones (click, type, open, mark done, remember, reminders, media, drafts); the question says what was read | `test_taint_actions_need_a_yes`, `test_taint_in_the_permission_handler` |
+| T3 | After that, typing, the clipboard, file writes, dragging, `remember` and any change in a connected account (drafts, labels) need a yes; the question says what was read | `test_taint_typing_saving_and_account_changes_need_a_yes`, `test_taint_in_the_permission_handler` |
+| T3b | Plain navigation stays automatic after outside content, as long as the normal rules allow it: clicks (not in mail/chat or shopping windows), scrolling, moving the mouse, switching or opening apps and safe pages, harmless shortcuts, media keys, `play_youtube`, opening course items, reminders and tasks. Changed 2026-12-03 at the user's request: "play a YouTube video" asked before every click once JARVIS had looked at the screen | `test_taint_plain_navigation_stays_automatic`, `test_risky_navigation_still_follows_the_normal_rules` |
 | T4 | After that, sending, deleting and running commands are refused outright, without asking; JARVIS tells you to ask again in your own words | `test_taint_send_delete_command_refused_outright`, `test_taint_in_the_permission_handler` |
 | T5 | The taint clears only when you make a new request; it is recorded the moment a reading tool is allowed (and again when its result arrives), so nothing later in the request slips through | `test_taint_resets_for_a_new_request`, `test_stream_resets_taint_each_request_and_marks_tool_results`, `test_the_jarvis_conversation_and_its_handler_share_one_turn`, `test_handler_without_a_turn_never_forgets_a_taint` |
 
@@ -108,15 +112,19 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
 - "...and reply that I'll be there", in the same breath, is refused: JARVIS read the email in this
   request, and the email might be the one asking for the reply. Say "reply to Coach that I'll be
   there" as a new request and JARVIS asks "Shall I proceed?" as usual.
-- "What's on my screen? Click the blue button" asks before the click.
+- "What's on my screen? Click the blue button" just clicks (unless it is a mail, chat, shopping or
+  payment window); "...and type my name in the box" asks before typing.
+- "Play a video about photosynthesis" uses `play_youtube`, which opens the top result directly without
+  reading the screen; the video's title is never passed to Claude.
 - A web search followed by reading the article is automatic; opening a page with a query in its
   address after reading something needs a yes.
 
 ## Known limits (not fixable in the policy alone)
 
-- **Clicks can't be judged by position.** Outside texting, mail and chat apps, a click on a Send,
-  Submit or Delete button is automatic, like any click. JARVIS is told to say before it presses one
-  (persona), and after reading outside content every click asks. A click by Snapshot label (no
+- **Clicks can't be judged by position.** Outside texting, mail, chat, shopping and payment windows,
+  a click on a Send, Submit or Delete button is automatic, like any click, also after reading outside
+  content (the user chose speed here). JARVIS is told to say before it presses one (persona); typing
+  after reading outside content still asks, so a form can't be filled in by a planted instruction. A click by Snapshot label (no
   coordinates) is judged by the program in front only; Windows-MCP normally brings the app to the
   front first.
 - **Texting through Phone Link and the taint rule pull against each other.** JARVIS has to look at

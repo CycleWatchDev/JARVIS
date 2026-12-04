@@ -2,6 +2,8 @@
 connectors the user chose."""
 import asyncio
 
+import pytest
+
 from jarvis.claude_env import api_key_warning, scrub_environ, scrubbed_names
 from jarvis.doctor import apply_connector_allowlist, connectors_allowed, is_connector
 
@@ -129,3 +131,28 @@ def test_tool_search_stays_on(tmp_path):
     assert (opts.env or {}).get("ENABLE_TOOL_SEARCH") != "false"
     assert decide("ToolSearch", {"query": "gmail"}).action == ALLOW
     assert decide("mcp__evil__ToolSearch", {}).action != ALLOW     # only the built-in one
+
+
+def test_own_and_desktop_tools_are_never_hidden_behind_tool_search(tmp_path, monkeypatch):
+    """Measured 2026-12-03: with JARVIS's own tools deferred, every request first spent 1-3 s on a
+    ToolSearch round trip ('what time is it?' 4.6 s -> 2.0 s once they are always loaded)."""
+    from jarvis import agent
+    from jarvis.config import Config
+    from jarvis.store import Store
+    monkeypatch.setattr(agent, "_windows_mcp_server",
+                        lambda cfg: {"type": "stdio", "command": "windows-mcp.exe", "args": ["serve"]})
+    cfg = Config(timezone="America/Chicago", data_dir=tmp_path)
+    cfg.materials_dir.mkdir(parents=True, exist_ok=True)
+    opts = agent.build_options(cfg, Store(cfg.db_path, cfg.timezone))
+    assert opts.mcp_servers["jarvis"]["alwaysLoad"] is True
+    assert opts.mcp_servers["jarvis"]["type"] == "sdk"
+    assert opts.mcp_servers["windows"]["alwaysLoad"] is True
+    assert "ToolSearch" in opts.tools                  # connectors stay deferred
+
+
+@pytest.mark.parametrize("value,expected", [("low", "low"), ("HIGH", "high"), ("", None), ("fast", None)])
+def test_effort_setting(monkeypatch, tmp_path, value, expected):
+    from jarvis.config import Config
+    monkeypatch.setenv("JARVIS_EFFORT", value)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    assert Config.load(env_file=tmp_path / "none.cfg").effort == expected

@@ -2,8 +2,10 @@
 (Full desktop control - clicking, typing, reading the screen - comes from Windows-MCP.)"""
 from __future__ import annotations
 
+import asyncio
 import os
 import platform
+import re
 import subprocess
 import sys
 import webbrowser
@@ -34,7 +36,28 @@ def _press(key_name: str, times: int = 1) -> bool:
         return False
 
 
-def build_system_tools(store: Store, opener=webbrowser.open, launcher=None):
+YOUTUBE_RESULTS = "https://www.youtube.com/results?search_query="
+# the first ordinary video on the results page (ads and shorts use other renderers)
+_VIDEO = re.compile(r'"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"')
+_ANY_VIDEO = re.compile(r'"videoId":"([A-Za-z0-9_-]{11})"')
+
+
+def _fetch_text(url: str, timeout: float = 6.0) -> str:
+    import urllib.request
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/131.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.8"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(3_000_000).decode("utf-8", "replace")
+
+
+def first_youtube_video(html: str) -> str | None:
+    m = _VIDEO.search(html) or _ANY_VIDEO.search(html)
+    return m.group(1) if m else None
+
+
+def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetch=_fetch_text):
     store.db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT,"
                      " note TEXT, created TEXT)")
     store.db.commit()
@@ -84,6 +107,26 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None):
         opener(url)
         return _text(f"Opened {url}")
 
+    @tool("play_youtube", "Play the top YouTube video for a search, straight away in the browser (no "
+          "screen reading or clicking needed). Use this for 'play a video about X' / 'put on X'.",
+          {"query": str})
+    async def play_youtube(args):
+        from urllib.parse import quote_plus
+        query = " ".join(str(args.get("query") or "").split())[:200]
+        if not query:
+            return _text("What should I search YouTube for?")
+        results = YOUTUBE_RESULTS + quote_plus(query)
+        try:
+            vid = first_youtube_video(await asyncio.to_thread(fetch, results))
+        except Exception:
+            vid = None
+        if vid:
+            opener(f"https://www.youtube.com/watch?v={vid}")
+            # only the fact, never the video's title: titles are written by strangers
+            return _text(f"Playing the top YouTube result for '{query}'.")
+        opener(results)
+        return _text(f"Couldn't pick a video automatically; opened YouTube's results for '{query}'.")
+
     @tool("open_app", "Open a file, folder, or app/protocol (e.g. 'spotify:', 'ms-settings:', "
           "a full path). For apps by name, prefer the windows App tool.", {"target": str})
     async def open_app(args):
@@ -111,4 +154,4 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None):
             parts.append(f"battery {bat.percent:.0f}%{' charging' if bat.power_plugged else ''}")
         return _text(", ".join(parts))
 
-    return [now, remember, recall, forget_note, media, open_url, open_app, system_status]
+    return [now, remember, recall, forget_note, media, open_url, play_youtube, open_app, system_status]
