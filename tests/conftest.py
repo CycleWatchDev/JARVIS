@@ -8,6 +8,8 @@ import pytest
 def _isolate_from_real_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_ENV_FILE", str(tmp_path / "no-settings.cfg"))
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "jarvis-data"))
+    # what's in the foreground on the test machine (Outlook, Teams...) must not change policy answers
+    monkeypatch.setattr("jarvis.policy.window_lookup", lambda loc=None: [])
     for k in ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC"):
         monkeypatch.delenv(k, raising=False)
     yield

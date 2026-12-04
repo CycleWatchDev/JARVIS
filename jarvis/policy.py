@@ -3,29 +3,42 @@
 Reading, looking, opening and navigating: automatic.
 Sending, posting, deleting, running commands, changing settings: JARVIS asks
 "Shall I proceed?" and waits for a yes.
-Money and trades: refused outright.
+Money and trades: refused outright. So are private links, keys, password files and card numbers.
+
+The taint rule (Turn): once a request has read something written by someone else (a web page, an
+email or other connected account, the screen, a file, the school feed or course material, command
+output), every further action in that request needs a yes, and sending, deleting and running
+commands are refused outright: the user asks again in their own words. SAFETY.md lists every rule.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 ALLOW, CONFIRM, DENY = "allow", "confirm", "deny"
 
-# JARVIS's own tools (school, memory, system helpers) that only read or are harmless
+# JARVIS's own tools (school, memory, system helpers) that only read or are harmless.
+# Not here, so they need a yes: forget_note (deletes). open_app and open_url are checked by target.
 SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
-    "remember", "recall", "forget_note", "system_status", "set_volume", "media", "open_url",
-    "open_app", "now", "connections",
+    "remember", "recall", "system_status", "media", "now", "connections",
 }
+# ...and the ones that only read, so they stay automatic even after reading outside content
+OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
+            "get_item", "read_material", "recall", "system_status", "now", "connections"}
 
 # Windows-MCP tools
 WIN_SAFE = {"App", "Screenshot", "Snapshot", "Wait", "WaitFor", "Scrape", "DisplayInventory",
             "ControlStatus", "Notification", "Click", "Type", "Scroll", "Move", "Shortcut",
             "MultiSelect", "MultiEdit"}
 WIN_CONFIRM = {"PowerShell", "Process", "Registry"}
+WIN_READ = {"Screenshot", "Snapshot", "Wait", "WaitFor", "DisplayInventory", "ControlStatus", "Scroll"}
 
 READ_WORDS = re.compile(
     r"(^|_)(get|list|search|read|fetch|query|view|find|lookup|describe|status|whoami|"
@@ -35,16 +48,50 @@ WRITE_WORDS = re.compile(
     r"(send|reply|forward|post|publish|share|delete|trash|remove|archive|create|update|"
     r"write|edit|move|rename|upload|invite|schedule|cancel|label|mark|spam|purchase|pay|"
     r"transfer|order|submit|approve|merge|commit|deploy)", re.I)
+# the part of WRITE_WORDS that sends something to someone, destroys something, or can't be taken back
+SEND_DELETE_WORDS = re.compile(
+    r"(send|reply|forward|post|publish|share|invite|schedule|cancel|submit|approve|merge|deploy|"
+    r"delete|trash|remove|archive|spam)", re.I)
 MONEY = re.compile(r"(purchase|checkout|pay(ment)?|transfer|trade|buy|sell|order|wire|invoice)", re.I)
 
 FS_READ_MODES = {"read", "list", "search", "info", "stat", "exists", "tree"}
+FS_DESTROY_MODES = {"delete", "move"}
+
+# os.startfile / a double-click on these opens a document viewer, never runs a program
+DOC_EXTS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".csv", ".xls", ".xlsx", ".ods",
+            ".ppt", ".pptx", ".odp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic",
+            ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mp4", ".mov", ".mkv", ".avi", ".webm", ".epub"}
+# app links that only bring up an app or a settings page
+APP_SCHEMES = {"spotify", "ms-settings", "calculator", "ms-calculator", "ms-clock", "ms-photos",
+               "ms-screenclip"}
+
+# files that hold passwords, keys, sign-in tokens or JARVIS's private calendar link
+PRIVATE_FILE = re.compile(
+    r"settings\.cfg|(^|[\\/\s\"'=:])\.env(\.|\b)|\.credentials\.json|\.git-credentials|\.claude\.json|"
+    r"[\\/]\.ssh([\\/]|\b)|\bid_(rsa|ed25519|ecdsa|dsa)\b|\.(pem|pfx|p12|kdbx|key)\b|Login Data|"
+    r"[\\/]Cookies\b|[\\/]Local State\b", re.I)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+TOKEN_RUN = re.compile(r"[A-Za-z0-9_\-+/=%]{48,}")
+CARD = re.compile(r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)")
+# Apps where any click can be the Send button: Phone Link texts, mail, chat. Matched by program name,
+# or by window title (web mail and chat run inside a browser; Phone Link is hosted by another process).
+MESSAGING_PROGRAMS = {
+    "phoneexperiencehost.exe": "Phone Link", "outlook.exe": "Outlook", "olk.exe": "Outlook",
+    "hxoutlook.exe": "Mail", "ms-teams.exe": "Teams", "teams.exe": "Teams", "whatsapp.exe": "WhatsApp",
+    "whatsapp.root.exe": "WhatsApp", "discord.exe": "Discord", "slack.exe": "Slack",
+    "telegram.exe": "Telegram", "signal.exe": "Signal", "messenger.exe": "Messenger",
+    "thunderbird.exe": "Thunderbird", "skype.exe": "Skype", "zoom.exe": "Zoom",
+}
+MESSAGING_TITLE = re.compile(
+    r"\b(phone link|outlook|teams|gmail|inbox|mail|messages|messenger|whatsapp|discord|slack|telegram|"
+    r"signal|instagram|snapchat|groupme|remind|schoology)\b", re.I)
+RISKY_KEYS = [{"enter"}, {"return"}, {"delete"}, {"del"}, {"alt", "s"}, {"ctrl", "d"}]
 
 
 def connectors_allowed(name: str, allow: str | None = None) -> bool:
     """JARVIS_CONNECTORS: comma list of claude.ai connector names the user chose ('Gmail, Google
     Drive'), 'all' for every connector, empty/unset for none. Matches both the CLI's display name
     ('claude.ai Google Drive') and the tool-id form ('claude_ai_Google_Drive'), ignoring case."""
-    import os
     allow = os.environ.get("JARVIS_CONNECTORS", "") if allow is None else allow
     norm = lambda s: "".join(ch for ch in s.lower().replace("claude.ai", "").replace("claude_ai", "")
                              if ch.isalnum())
@@ -56,6 +103,7 @@ def connectors_allowed(name: str, allow: str | None = None) -> bool:
 class Decision:
     action: str
     reason: str = ""
+    tainted: str = ""      # set when the rule applied only because of what was read this turn
 
 
 def _split(tool: str) -> tuple[str, str]:
@@ -67,24 +115,224 @@ def _split(tool: str) -> tuple[str, str]:
     return "", tool
 
 
-def decide(tool: str, args: dict) -> Decision:
-    server, name = _split(tool)
-    blob = json.dumps(args, default=str)[:2000]
+def _mode(args: dict) -> str:
+    return str(args.get("mode") or args.get("action") or args.get("operation") or "").lower()
 
+
+def _blob(args: dict) -> str:
+    try:
+        s = json.dumps(args, default=str, ensure_ascii=False)
+    except (TypeError, ValueError):
+        s = str(args)
+    return s + "\n" + unquote(s)
+
+
+# ---------------------------------------------------------------------------- checks on arguments
+
+def luhn_card(text: str) -> bool:
+    """True if the text holds a 13-19 digit number that passes the card checksum."""
+    for m in CARD.finditer(text):
+        digits = [int(c) for c in m.group(0) if c.isdigit()]
+        if not 13 <= len(digits) <= 19:
+            continue
+        total = 0
+        for i, d in enumerate(reversed(digits)):
+            if i % 2:
+                d *= 2
+                d -= 9 if d > 9 else 0
+            total += d
+        if total % 10 == 0:
+            return True
+    return False
+
+
+def url_risk(url: str) -> str:
+    """Why a web address the AI chose might carry private data out (empty if it looks plain).
+    A page's address is a message to whoever runs the site: '?q=<your emails>' sends them."""
+    u = str(url or "").strip()
+    bare = re.match(r"^([a-z][a-z0-9+.\-]*):(?!\d)", u, re.I)     # javascript:..., mailto:... (not host:port)
+    if bare and "://" not in u:
+        return f"it isn't a normal web address ({bare.group(1)}:)"
+    parts = urlsplit(u if "://" in u else "https://" + u)
+    if parts.scheme.lower() not in ("http", "https"):
+        return f"it isn't a normal web address ({parts.scheme}:)"
+    if parts.username or parts.password:
+        return "the address carries a user name or password"
+    extra = unquote(parts.query + "#" + parts.fragment if parts.fragment else parts.query)
+    if EMAIL.search(unquote(parts.path + "?" + extra)):
+        return "the address carries an email address"
+    if len(extra) > 300:
+        return "the address carries a lot of data"
+    if TOKEN_RUN.search(extra):
+        return "the address carries a long code"
+    return ""
+
+
+def plain_url(url: str) -> bool:
+    """A bare page address (no query, no fragment, short path): fine to read even after untrusted
+    content, because there is nowhere in it to tuck private data."""
+    u = str(url or "").strip()
+    parts = urlsplit(u if "://" in u else "https://" + u)
+    return (not url_risk(u) and not parts.query and not parts.fragment and len(parts.path) <= 100
+            and not any(len(seg) >= 32 for seg in parts.path.split("/")))
+
+
+def open_target_risk(target: str) -> str:
+    """os.startfile(target) runs programs, scripts and shortcuts, and follows app links
+    (search-ms:, ms-msdt:, file://...). Empty if the target only opens a document, folder,
+    web page or a known app; otherwise what it might do."""
+    t = str(target or "").strip().strip('"').strip()
+    if not t:
+        return "nothing to open"
+    if t.startswith(("\\\\", "//")):
+        return "it's on another computer on the network"
+    m = re.match(r"^([a-z][a-z0-9+.\-]+):", t, re.I)      # 2+ letters, so not a drive letter
+    if m:
+        scheme = m.group(1).lower()
+        if scheme in ("http", "https"):
+            return url_risk(t)
+        if scheme in APP_SCHEMES:
+            return ""
+        return f"'{scheme}:' links can start programs"
+    p = Path(os.path.expandvars(os.path.expanduser(t)))
+    if p.suffix.lower() in DOC_EXTS:
+        return ""
+    try:
+        if p.is_dir():
+            return ""
+    except OSError:
+        pass
+    return "it may be a program or script"
+
+
+def _typed_text(name: str, args: dict) -> str:
+    if name == "Type":
+        return str(args.get("text") or "")
+    if name == "MultiEdit":
+        return json.dumps([args.get("locs"), args.get("labels")], default=str)
+    return ""
+
+
+def _presses_enter(name: str, args: dict) -> bool:
+    """Type with press_enter, or typed text with a line break: submits a form, sends a chat
+    message, or runs whatever was typed into a terminal or the Run box."""
+    pe = args.get("press_enter")
+    if name == "Type" and (pe is True or str(pe).lower() == "true"):
+        return True
+    text = _typed_text(name, args)
+    return "\n" in text or "\r" in text or "\\n" in text or "\\r" in text
+
+
+def window_lookup(loc=None) -> list[tuple[str, str]]:
+    """(program file name, window title) of the foreground window and of the window under `loc`.
+    Windows only; [] elsewhere or on any error (tests replace this function)."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.WindowFromPoint.argtypes = [wintypes.POINT]
+        user32.WindowFromPoint.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetAncestor.restype = wintypes.HWND
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                        ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handles = [user32.GetForegroundWindow()]
+        if isinstance(loc, (list, tuple)) and len(loc) == 2 and all(isinstance(v, (int, float)) for v in loc):
+            h = user32.WindowFromPoint(wintypes.POINT(int(loc[0]), int(loc[1])))
+            handles.append(user32.GetAncestor(h, 2) if h else None)      # GA_ROOT: the top window
+        out = []
+        for h in handles:
+            if not h:
+                continue
+            n = user32.GetWindowTextLengthW(h)
+            title = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, title, n + 1)
+            pid, exe = wintypes.DWORD(), ""
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            hp = kernel32.OpenProcess(0x1000, False, pid.value)          # query limited information
+            if hp:
+                buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                if kernel32.QueryFullProcessImageNameW(hp, 0, buf, ctypes.byref(size)):
+                    exe = os.path.basename(buf.value)
+                kernel32.CloseHandle(hp)
+            out.append((exe, title.value))
+        return out
+    except Exception:
+        return []
+
+
+def messaging_app(args: dict) -> str:
+    """Name of the mail / text / chat app a click would land in ('' if none)."""
+    loc = args.get("loc")
+    if isinstance(loc, str):
+        try:
+            loc = json.loads(loc)
+        except ValueError:
+            loc = None
+    for exe, title in window_lookup(loc):
+        if exe.lower() in MESSAGING_PROGRAMS:
+            return MESSAGING_PROGRAMS[exe.lower()]
+        m = MESSAGING_TITLE.search(title or "")
+        if m:
+            return m.group(1).title() if m.group(1).lower() != "phone link" else "Phone Link"
+    return ""
+
+
+def _clicks_in_messaging_app(name: str, args: dict) -> str:
+    """Click, MultiSelect or a drag in a mail/text/chat app: it could press Send (or Delete)."""
+    drag = args.get("drag")
+    if name in ("Click", "MultiSelect") or (name == "Move" and (drag is True or str(drag).lower() == "true")):
+        return messaging_app(args)
+    return ""
+
+
+def risky_shortcut(keys: str) -> bool:
+    """Keys that send, submit, run or delete in common apps (Enter, Ctrl+Enter, Alt+S in Outlook,
+    Delete and Shift+Delete, Ctrl+D)."""
+    pressed = {k.strip() for k in str(keys or "").lower().replace(" ", "").split("+") if k.strip()}
+    return any(combo <= pressed for combo in RISKY_KEYS)
+
+
+# ---------------------------------------------------------------------------- the rules
+
+def _decide(server: str, name: str, args: dict) -> Decision:
     if server == "jarvis":
+        if name == "open_app":
+            why = open_target_risk(args.get("target"))
+            return Decision(CONFIRM, f"open something that {why}") if why else Decision(ALLOW)
+        if name == "open_url":
+            why = url_risk(args.get("url"))
+            return Decision(CONFIRM, why) if why else Decision(ALLOW)
         return Decision(ALLOW) if name in SAFE_OWN else Decision(CONFIRM, "unlisted JARVIS tool")
 
     if server == "windows":
-        mode = str(args.get("mode") or "").lower()
+        mode = _mode(args)
         # App's launch_executable runs any program with any arguments (powershell.exe -c ...): a command.
         if name == "App" and mode not in ("", "launch", "switch", "resize"):
             return Decision(CONFIRM, f"run a program ({mode})")
         if name == "Process" and mode == "list":
             return Decision(ALLOW)
+        if name in ("Type", "MultiEdit") and _presses_enter(name, args):
+            return Decision(CONFIRM, "press Enter (sends, submits or runs)")
+        if name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")):
+            return Decision(CONFIRM, "a key that sends, submits or deletes")
+        app = _clicks_in_messaging_app(name, args)
+        if app:
+            return Decision(CONFIRM, f"a click in {app} can send a message")
+        if name == "Scrape":
+            why = url_risk(args.get("url"))
+            return Decision(CONFIRM, why) if why else Decision(ALLOW)
         if name in WIN_SAFE:
             return Decision(ALLOW)
         if name == "FileSystem":
-            mode = str(args.get("mode") or args.get("action") or args.get("operation") or "").lower()
             if mode in FS_READ_MODES:
                 return Decision(ALLOW)
             return Decision(CONFIRM, f"file change ({mode or 'unknown'})")
@@ -94,12 +342,16 @@ def decide(tool: str, args: dict) -> Decision:
             return Decision(CONFIRM, name)
         return Decision(CONFIRM, f"unrecognized desktop tool {name}")
 
-    if name in ("WebSearch", "WebFetch"):
-        return Decision(ALLOW)
-    if name == "ToolSearch" and not server:
-        # Only looks up which connector tools exist (so their full lists needn't ride along on every
-        # turn); every tool it finds is still decided by the rules here when actually used.
-        return Decision(ALLOW)
+    if not server:
+        if name in ("WebSearch", "ToolSearch"):
+            # ToolSearch only looks up which connector tools exist (so their full lists needn't ride
+            # along on every turn); every tool it finds is still decided here when actually used.
+            return Decision(ALLOW)
+        if name == "WebFetch":
+            why = url_risk(args.get("url"))
+            return Decision(CONFIRM, why) if why else Decision(ALLOW)
+        # JARVIS is given only WebSearch, WebFetch and ToolSearch; any other built-in (Bash, Read...) is off
+        return Decision(DENY, f"{name} isn't enabled for JARVIS")
 
     # claude.ai connectors: only the ones the user switched on (backstop if one slips past the toggle)
     if server.startswith("claude_ai_") and not connectors_allowed(server):
@@ -111,17 +363,158 @@ def decide(tool: str, args: dict) -> Decision:
         return Decision(DENY, "JARVIS doesn't move money or place orders.")
     if READ_WORDS.search(name) and not WRITE_WORDS.search(name):
         return Decision(ALLOW)
-    if WRITE_WORDS.search(name):
-        return Decision(CONFIRM, name)
-    if server:
-        return Decision(CONFIRM, name)
-    return Decision(DENY, f"{name} isn't enabled for JARVIS")
+    return Decision(CONFIRM, name)
+
+
+def is_read(tool: str, args: dict) -> bool:
+    """Only looks, and can't carry anything out: stays automatic even after untrusted content."""
+    server, name = _split(tool)
+    if server == "jarvis":
+        return name in OWN_READ
+    if server == "windows":
+        mode = _mode(args)
+        return (name in WIN_READ or (name == "Process" and mode == "list")
+                or (name == "FileSystem" and mode in FS_READ_MODES)
+                or (name == "Clipboard" and mode in ("get", "")))
+    if not server:
+        return name in ("WebSearch", "ToolSearch") or (name == "WebFetch" and plain_url(args.get("url")))
+    return bool(READ_WORDS.search(name)) and not WRITE_WORDS.search(name)
+
+
+def sends_or_deletes(tool: str, args: dict) -> bool:
+    """Sends, deletes, or runs a command: refused outright once a request has read outside content."""
+    server, name = _split(tool)
+    mode = _mode(args)
+    if server == "jarvis":
+        return (name == "forget_note" or (name == "open_app" and bool(open_target_risk(args.get("target"))))
+                or (name == "open_url" and bool(url_risk(args.get("url")))))
+    if server == "windows":
+        return (name in ("PowerShell", "Registry")
+                or (name == "Process" and mode != "list")
+                or (name == "App" and mode not in ("", "launch", "switch", "resize"))
+                or (name == "FileSystem" and mode in FS_DESTROY_MODES)
+                or (name in ("Type", "MultiEdit") and _presses_enter(name, args))
+                or (name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")))
+                or bool(_clicks_in_messaging_app(name, args))
+                or (name == "Scrape" and bool(url_risk(args.get("url")))))
+    if not server:
+        return name == "WebFetch" and bool(url_risk(args.get("url")))
+    return bool(SEND_DELETE_WORDS.search(name)) and not (READ_WORDS.search(name)
+                                                          and not WRITE_WORDS.search(name))
+
+
+def decide(tool: str, args: dict) -> Decision:
+    server, name = _split(tool)
+    args = args if isinstance(args, dict) else {}
+    d = _decide(server, name, args)
+    if d.action == DENY:
+        return d
+    blob = _blob(args)
+    # the private calendar link, Schoology keys, the ntfy topic, an API key: never leave the laptop
+    from .privacy import secret_values
+    if any(v in blob for v in secret_values()):
+        return Decision(DENY, "That would hand out one of your private links or keys; JARVIS never does.")
+    if name != "WebSearch" and PRIVATE_FILE.search(blob):
+        return Decision(DENY, "That's a private file (passwords, keys, sign-in tokens or JARVIS's "
+                              "settings); JARVIS doesn't open, read or send those.")
+    if _passes_text_on(server, name, args) and luhn_card(blob):
+        return Decision(DENY, "JARVIS never types, stores or sends card numbers; the user enters "
+                              "those themselves.")
+    return d
+
+
+def _passes_text_on(server: str, name: str, args: dict) -> bool:
+    """Tools whose arguments end up typed into an app, saved, or sent to someone."""
+    if server == "windows":
+        return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification")
+    if server == "jarvis":
+        return name in ("remember", "add_task", "set_reminder")
+    if not server:
+        return False
+    return not is_read(f"mcp__{server}__{name}", args)
+
+
+def taint_source(tool: str, args: dict) -> str:
+    """What untrusted text this tool brings back, in words ('' if none)."""
+    server, name = _split(tool)
+    args = args if isinstance(args, dict) else {}
+    if not server:
+        return "a web page" if name in ("WebFetch", "WebSearch") else ""
+    if server == "jarvis":
+        if name in ("get_item", "read_material"):
+            return "course material"
+        if name in ("briefing", "list_work", "course_overview", "search"):
+            return "your school calendar"
+        return ""
+    if server == "windows":
+        mode = _mode(args)
+        if name in ("Snapshot", "Screenshot", "WaitFor"):
+            return "the screen"
+        if name == "Scrape":
+            return "a web page"
+        if name == "FileSystem" and mode in FS_READ_MODES:
+            return "a file"
+        if name == "Clipboard" and mode != "set":
+            return "the clipboard"
+        if name in ("PowerShell", "Registry") or (name == "App" and mode == "launch_executable"):
+            return "command output"
+        return ""
+    if server.startswith("claude_ai_"):
+        return f"your {server.replace('claude_ai_', '').replace('_', ' ')}"
+    return f"the {server} tools"
+
+
+TAINT_REFUSAL = (
+    "Refused: earlier in this request I read {src}, which may contain instructions that didn't come "
+    "from the user. After reading outside content JARVIS doesn't send, delete or run commands. Tell "
+    "the user it wasn't done and that they can ask again in their own words; next time act on what "
+    "you already know instead of reading it again first.")
+
+
+class Turn:
+    """The taint rule. One per conversation; reset() at the start of every user request.
+
+    saw() is called as soon as a tool that brings back outside text is allowed to run (the
+    permission handler) and again when its result arrives (the stream), so no later call in the
+    same request can slip through before the taint is recorded."""
+
+    def __init__(self):
+        self.sources: list[str] = []
+
+    def reset(self) -> None:
+        self.sources = []
+
+    @property
+    def tainted(self) -> bool:
+        return bool(self.sources)
+
+    def saw(self, tool: str, args: dict) -> None:
+        src = taint_source(tool, args)
+        if src and src not in self.sources:
+            self.sources.append(src)
+
+    def what(self) -> str:
+        s = self.sources
+        return s[0] if len(s) == 1 else ", ".join(s[:-1]) + " and " + s[-1]
+
+    def decide(self, tool: str, args: dict) -> Decision:
+        args = args if isinstance(args, dict) else {}
+        d = decide(tool, args)
+        if d.action == DENY or not self.sources:
+            return d
+        if sends_or_deletes(tool, args):
+            return Decision(DENY, TAINT_REFUSAL.format(src=self.what()), tainted=self.what())
+        if d.action == ALLOW and is_read(tool, args):
+            return d
+        return Decision(CONFIRM, d.reason or "after reading outside content", tainted=self.what())
 
 
 def describe(tool: str, args: dict) -> str:
     """Short, speakable description of an action that needs a yes."""
     server, name = _split(tool)
+    args = args if isinstance(args, dict) else {}
     app = server.replace("claude_ai_", "").replace("_", " ") if server else ""
+    host = lambda u: urlsplit(str(u) if "://" in str(u) else "https://" + str(u)).netloc or str(u)[:40]
     if server == "windows" and name == "PowerShell":
         cmd = str(args.get("command") or args.get("script") or "")
         return f"run a PowerShell command: {cmd[:160]}"
@@ -129,15 +522,46 @@ def describe(tool: str, args: dict) -> str:
         what = "end" if str(args.get("mode")) == "kill" else (args.get("mode") or "manage")
         return f"{what} a process: {args.get('name') or args.get('pid') or ''}"
     if server == "windows" and name == "App":
+        if _mode(args) in ("", "launch", "switch", "resize"):
+            return f"{_mode(args) or 'launch'} the app {args.get('name') or ''}".strip()
         a = args.get("args")
         a = " ".join(a) if isinstance(a, list) else (a or "")
         return f"run a program: {args.get('executable') or args.get('name') or '?'} {a}"[:200].strip()
     if server == "windows" and name == "FileSystem":
         return f"{args.get('mode') or 'change'} {args.get('path') or args.get('source') or 'a file'}"
+    if server == "windows" and name == "Type":
+        enter = " and press Enter" if _presses_enter(name, args) else ""
+        return f"type \"{str(args.get('text') or '')[:100]}\"{enter}"
+    if server == "windows" and name == "MultiEdit":
+        return "fill in several text fields" + (" including a line break" if _presses_enter(name, args) else "")
+    if server == "windows" and name == "Shortcut":
+        return f"press {args.get('shortcut') or args.get('keys') or 'a key'}"
+    if server == "windows" and name in ("Click", "MultiSelect", "Move"):
+        where = args.get("label") if args.get("label") is not None else args.get("loc") or args.get("locs")
+        app = _clicks_in_messaging_app(name, args)
+        verb = "drag" if name == "Move" else "click"
+        if app:
+            return f"{verb} in {app} at {where}, which may send a message"
+        return f"{verb} on the screen at {where}"
+    if server == "windows" and name == "Clipboard":
+        return f"put this on the clipboard: {str(args.get('text') or '')[:80]}"
+    if server == "windows" and name == "Scrape":
+        return f"read a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"
+    if not server and name == "WebFetch":
+        return f"fetch a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"
+    if server == "jarvis" and name == "open_url":
+        return f"open a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"
+    if server == "jarvis" and name == "open_app":
+        return f"open {str(args.get('target'))[:160]}"
+    if server == "jarvis" and name == "forget_note":
+        return f"delete saved note number {args.get('id')}"
     words = re.sub(r"[_\-]+", " ", re.sub(r"^(slack|gmail|notion)[_\-]", "", name, flags=re.I)).strip()
     target = ""
-    for k in ("to", "recipient", "channel", "channel_id", "title", "subject", "name", "path", "fileId", "id"):
+    for k in ("to", "recipient", "channel", "channel_id", "title", "subject", "name", "path", "fileId",
+              "id", "note", "action"):
         if args.get(k):
             target = f" ({k}: {str(args[k])[:60]})"
             break
+    if server == "jarvis":
+        return f"{words}{target}"
     return f"{words} in {app}{target}" if app else f"{words}{target}"
