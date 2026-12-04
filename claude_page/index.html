@@ -321,7 +321,8 @@ body.tdo .scrim{display:block}
         </div>
         <div class="sec">
           <h3>Phone</h3>
-          <form class="stack2" id="pForm"><input class="field" id="pTo" placeholder="To, for example Mum" aria-label="Who to text" maxlength="60" autocomplete="off"><textarea class="field" id="pMsg" placeholder="Message" aria-label="Text message" maxlength="400"></textarea><button class="go2" id="pGo" type="submit">Text with Phone Link</button></form>
+          <form class="stack2" id="pForm"><input class="field" id="pTo" placeholder="To: start typing a contact" aria-label="Who to text" maxlength="60" autocomplete="off" list="pContacts"><datalist id="pContacts"></datalist><textarea class="field" id="pMsg" placeholder="Message" aria-label="Text message" maxlength="400"></textarea><button class="go2" id="pGo" type="submit">Text with Phone Link</button></form>
+          <p class="hint" id="pNote">Your phone contacts appear here once the laptop link is on.</p>
           <p class="hint">JARVIS shows you the text on the laptop and sends it only after you say yes.</p>
         </div>
         <div class="sec"><h3>Recent laptop tasks</h3><ul class="lres" id="lRes"><li>None yet.</li></ul></div>
@@ -1041,11 +1042,20 @@ async function checkLaptop() {
   if (!m) { setLaptop(false, 'Laptop link unavailable', 'The laptop link works in the Claude desktop app on your laptop.'); return; }
   try {
     const p = unwrap(await m.callTool(LAPTOP, 'status', {}));
-    if (p.online) setLaptop(true, p.busy ? 'Laptop busy' : 'Laptop online', String(p.summary || 'JARVIS is running on the laptop.'));
+    if (p.online) { setLaptop(true, p.busy ? 'Laptop busy' : 'Laptop online', String(p.summary || 'JARVIS is running on the laptop.')); loadContacts(m); }
     else setLaptop(false, 'Laptop JARVIS offline', String(p.summary || 'Start JARVIS on the laptop, then open this tab again.'));
   } catch (e) {
     setLaptop(false, 'Laptop link not set up', e?.code === 'server_not_connected' ? "The JARVIS laptop bridge isn't connected to the Claude app yet. Once it's set up, this lights up." : why('the laptop', e));
   }
+}
+async function loadContacts(m) {
+  try {
+    const p = unwrap(await m.callTool(LAPTOP, 'list_contacts', {}));
+    const cs = (Array.isArray(p.contacts) ? p.contacts : []).map(c => String(c?.name ?? c ?? '').trim()).filter(Boolean).slice(0, 1000);
+    const dl = $('pContacts'); dl.textContent = '';
+    cs.forEach(n => { const o = document.createElement('option'); o.value = n; dl.append(o); });
+    $('pNote').textContent = cs.length ? `${cs.length} contacts from your phone. Start typing a name.` : String(p.note || 'No phone contacts found in Phone Link yet.');
+  } catch (e) { $('pNote').textContent = 'Phone contacts are not available from the laptop yet.'; }
 }
 function addRes(label, text, ok) {
   const ul = $('lRes');
