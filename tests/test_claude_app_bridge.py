@@ -192,6 +192,24 @@ def test_busy_jarvis_turns_the_page_away(host):
     assert r["ok"] is False and "busy" in r["summary"] and j.prompts == []
 
 
+def test_voice_request_that_starts_while_the_bridge_waits_is_not_tagged(host):
+    j = ScriptedJarvis(script=[(W + "PowerShell", {"command": "Get-Date"})])
+    j.client = None
+
+    async def reconnect():                                    # a voice request starts meanwhile
+        j.client, j.busy = object(), True
+        return True
+    j.reconnect = reconnect
+    host(j)
+    r = laptop_mcp.send_task("run Get-Date")
+    assert r["ok"] is False and "busy" in r["summary"] and j.prompts == []
+    assert "ask" not in vars(j.confirmer) and "decide" not in vars(j.turn)
+
+
+def test_offline_message_is_one_clean_sentence():
+    assert laptop_mcp.OFFLINE == "JARVIS isn't running on the laptop. Start it with Start JARVIS, then try again."
+
+
 def test_second_task_while_one_runs_is_turned_away(host):
     j = ScriptedJarvis()
     j.release = threading.Event()

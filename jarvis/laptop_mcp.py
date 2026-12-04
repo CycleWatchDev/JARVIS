@@ -31,8 +31,7 @@ except ImportError:  # mcp 1.x
 from mcp.types import ToolAnnotations
 
 NAME = "jarvis"
-OFFLINE = ("JARVIS isn't running on the laptop. Start it with Start JARVIS, then try again."
-           "for it to start with Windows), then try again.")
+OFFLINE = "JARVIS isn't running on the laptop. Start it with Start JARVIS, then try again."
 INSTRUCTIONS = (
     "Hands tasks to JARVIS, the voice assistant running on this Windows laptop. JARVIS can use the "
     "computer (open apps, click, type) and text through Phone Link. It asks the user on the laptop "

@@ -243,6 +243,11 @@ class BridgeHost:
             if getattr(j, "client", None) is None and not await j.reconnect():
                 return {"ok": False, "summary": "JARVIS can't reach Claude at the moment, so nothing was "
                                                 "done. Try again in a minute."}
+            # a voice request may have started during the awaits above; checked again here, with no
+            # await until ask() holds the lock, so its yes/no questions are never tagged as ours
+            if getattr(j, "busy", False):
+                return {"ok": False, "summary": "JARVIS is busy with another request on the laptop. "
+                                                "Try again in a moment."}
             before = j.client
             print(f"\nClaude app: {task}")
             self._hud("thinking", f"Claude app: {task}")
