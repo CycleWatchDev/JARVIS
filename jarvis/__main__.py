@@ -139,7 +139,7 @@ def run_voice(cfg, store, args) -> int:
                        on_activity=hud.activity if hud else None)
             async with j:
                 from .bridge import start_bridge     # the JARVIS page in the Claude app can hand over tasks
-                state["bridge"] = start_bridge(j, hud)
+                state["bridge"] = start_bridge(j, hud, ears)
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))

@@ -1,6 +1,7 @@
 """The `jarvis` server for the Claude desktop app: lets the JARVIS page hand tasks to the laptop JARVIS.
 
-  status    {}               -> {online, busy, summary}
+  status    {}               -> {online, busy, voice, summary}
+  listen    {}               -> {ok, summary}     JARVIS listens on the laptop, as after "Hey Jarvis"
   run_task  {task: string}   -> {ok, summary}     (task: plain English, up to 500 characters)
   list_contacts {}           -> {contacts: [{name}], note?}   names only, for the Phone panel
 
@@ -51,6 +52,7 @@ def task_timeout() -> float:
 class Status(TypedDict):
     online: bool
     busy: bool
+    voice: bool
     summary: str
 
 
@@ -72,12 +74,23 @@ def get_status() -> Status:
     try:
         r = bridge.call({"op": "status"}, timeout=5)
     except (TimeoutError, EOFError, OSError, ValueError):
-        return {"online": True, "busy": True,
+        return {"online": True, "busy": True, "voice": False,
                 "summary": "JARVIS is running on the laptop but isn't answering right now."}
     if r is None:
-        return {"online": False, "busy": False, "summary": OFFLINE}
+        return {"online": False, "busy": False, "voice": False, "summary": OFFLINE}
     return {"online": bool(r.get("online", True)), "busy": bool(r.get("busy")),
+            "voice": bool(r.get("voice")),
             "summary": str(r.get("summary") or "JARVIS is running on the laptop.")}
+
+
+def start_listening() -> TaskResult:
+    try:
+        r = bridge.call({"op": "listen"}, timeout=5)
+    except (TimeoutError, EOFError, OSError, ValueError):
+        return {"ok": False, "summary": "JARVIS is running on the laptop but isn't answering right now."}
+    if r is None:
+        return {"ok": False, "summary": OFFLINE}
+    return {"ok": bool(r.get("ok")), "summary": str(r.get("summary") or "")[:300]}
 
 
 def send_task(task: object, timeout: float | None = None) -> TaskResult:
@@ -100,11 +113,19 @@ def send_task(task: object, timeout: float | None = None) -> TaskResult:
 def build_server() -> _Server:
     srv = _Server(NAME, instructions=INSTRUCTIONS)
 
-    @srv.tool(name="status", description="Is JARVIS running on the laptop, and is it busy? Returns "
-              "{online, busy, summary}.",
+    @srv.tool(name="status", description="Is JARVIS running on the laptop, is it busy, and can it hear "
+              "(its microphone works)? Returns {online, busy, voice, summary}.",
               annotations=ToolAnnotations(title="JARVIS status", readOnlyHint=True, openWorldHint=False))
     async def status() -> Status:
         return await asyncio.to_thread(get_status)
+
+    @srv.tool(name="listen", description="The page's Talk button: the laptop JARVIS starts listening "
+              "with its own microphone, exactly as after 'Hey Jarvis', and answers out loud on the laptop. "
+              "Returns at once with {ok, summary}; nothing else is done.",
+              annotations=ToolAnnotations(title="Talk to JARVIS", readOnlyHint=False, destructiveHint=False,
+                                          idempotentHint=True, openWorldHint=False))
+    async def listen() -> TaskResult:
+        return await asyncio.to_thread(start_listening)
 
     @srv.tool(name="run_task", description="Ask the laptop JARVIS to do something on the computer, in "
               "plain English (up to 500 characters), e.g. 'open Spotify' or 'text Mum I'm on my way' "
@@ -140,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["--status"]:
         print(get_status()["summary"])
         return 0
+    if argv[:1] == ["--listen"]:
+        r = start_listening()
+        print(r["summary"])
+        return 0 if r["ok"] else 1
     if argv[:1] == ["--contacts"]:
         c = contacts.list_contacts()
         print(f"{len(c['contacts'])} contact names." + (f" {c['note']}" if c.get("note") else ""))

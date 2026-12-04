@@ -113,7 +113,8 @@ def test_plain_reply_has_no_markdown_or_links():
 
 def test_offline_when_jarvis_is_not_running(bridge_path):
     st = laptop_mcp.get_status()
-    assert st == {"online": False, "busy": False, "summary": laptop_mcp.OFFLINE}
+    assert st == {"online": False, "busy": False, "voice": False, "summary": laptop_mcp.OFFLINE}
+    assert laptop_mcp.start_listening() == {"ok": False, "summary": laptop_mcp.OFFLINE}
     r = laptop_mcp.send_task("open Notepad")
     assert r["ok"] is False and "isn't running" in r["summary"] and "Nothing was done" in r["summary"]
 
@@ -139,7 +140,7 @@ def test_status_and_a_simple_task(host, bridge_path):
     h = host(j)
     info = json.loads(bridge_path.read_text())
     assert set(info) == {"address", "key", "pid"}            # nothing from settings.cfg in it
-    assert laptop_mcp.get_status() == {"online": True, "busy": False,
+    assert laptop_mcp.get_status() == {"online": True, "busy": False, "voice": False,
                                        "summary": "JARVIS is running on the laptop."}
     r = laptop_mcp.send_task("open Notepad")
     assert r == {"ok": True, "summary": "Done, sir."}
@@ -299,7 +300,7 @@ def _payload(res):
 def test_server_tools(bridge_path, host):
     srv = laptop_mcp.build_server()
     tools = {t.name: t for t in asyncio.run(srv.list_tools())}
-    assert set(tools) == {"status", "run_task", "list_contacts"}
+    assert set(tools) == {"status", "run_task", "list_contacts", "listen"}
     assert _payload(asyncio.run(srv.call_tool("status", {})))["online"] is False
     off = _payload(asyncio.run(srv.call_tool("run_task", {"task": "open Notepad"})))
     assert off["ok"] is False
@@ -334,7 +335,7 @@ def test_server_starts_and_answers_over_stdio(bridge_path):
             st = _payload(await s.call_tool("status", {}))
             return names, st
     names, st = asyncio.run(asyncio.wait_for(go(), 60))
-    assert names == {"status", "run_task", "list_contacts"}
+    assert names == {"status", "run_task", "list_contacts", "listen"}
     assert st["online"] is False and "isn't running" in st["summary"]
 
 
@@ -424,3 +425,49 @@ def test_server_lists_contacts(contacts_path, bridge_path):
     full = _payload(asyncio.run(srv.call_tool("list_contacts", {})))
     assert [c["name"] for c in full["contacts"]][:2] == ["Alexandra VeryLong-Line", "Coach, Brown"]
     assert "note" not in full
+
+
+# --- the Talk button: the laptop JARVIS listens with its own mic ---------------------------
+
+class FakeEars:
+    def __init__(self, blocked=False):
+        self.wake, self.mic_blocked = threading.Event(), blocked
+
+
+def test_talk_button_wakes_jarvis_like_hey_jarvis(bridge_path, loop):
+    ears = FakeEars()
+    h = bridge.BridgeHost(ScriptedJarvis(), loop, ears=ears).start()
+    try:
+        assert laptop_mcp.get_status()["voice"] is True
+        r = laptop_mcp.start_listening()
+        assert r == {"ok": True, "summary": "JARVIS is listening on the laptop. Speak now."}
+        assert ears.wake.is_set()                             # the same switch "Hey Jarvis" flips
+    finally:
+        h.stop()
+
+
+def test_talk_button_explains_when_jarvis_cannot_listen(bridge_path, loop):
+    j = ScriptedJarvis()
+    for ears, word in ((None, "microphone"), (FakeEars(blocked=True), "Windows is blocking")):
+        h = bridge.BridgeHost(j, loop, ears=ears).start()
+        try:
+            assert laptop_mcp.get_status()["voice"] is False
+            r = laptop_mcp.start_listening()
+            assert r["ok"] is False and word in r["summary"]
+        finally:
+            h.stop()
+    ears = FakeEars()
+    j.busy = True                                             # in the middle of another request
+    h = bridge.BridgeHost(j, loop, ears=ears).start()
+    try:
+        r = laptop_mcp.start_listening()
+        assert r["ok"] is False and "busy" in r["summary"] and not ears.wake.is_set()
+    finally:
+        h.stop()
+
+
+def test_listen_tool_is_offered_to_the_page():
+    import asyncio as _a
+    tools = {t.name: t for t in _a.run(laptop_mcp.build_server().list_tools())}
+    assert {"status", "run_task", "list_contacts", "listen"} <= set(tools)
+    assert tools["listen"].annotations.destructive_hint is False

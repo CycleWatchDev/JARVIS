@@ -5,7 +5,7 @@ server (laptop_mcp.py). That server has no powers of its own: it passes the requ
 Windows pipe to the running JARVIS, which does it with its own agent, its own safety policy and its
 own yes/no on the laptop, exactly as if the user had typed it into the HUD.
 
-  BridgeHost   runs inside `python -m jarvis voice`; answers "status" and "run_task".
+  BridgeHost   runs inside `python -m jarvis voice`; answers "status", "run_task" and "listen".
   call()       used by laptop_mcp.py; returns None when JARVIS isn't running.
 
 The pipe needs a key that only the running JARVIS and this user's account can read (bridge.json in
@@ -136,8 +136,9 @@ class BridgeHost:
     """Inside the running JARVIS: listens on a private pipe for the Claude app's requests and runs
     them on JARVIS's own event loop, one at a time with voice and the HUD."""
 
-    def __init__(self, jarvis, loop: asyncio.AbstractEventLoop, hud=None, path: Path | None = None):
-        self.jarvis, self.loop, self.hud = jarvis, loop, hud
+    def __init__(self, jarvis, loop: asyncio.AbstractEventLoop, hud=None, path: Path | None = None,
+                 ears=None):
+        self.jarvis, self.loop, self.hud, self.ears = jarvis, loop, hud, ears
         self.path = path or bridge_file()
         self.address = getattr(jarvis, "address", "sir")
         self._key = secrets.token_bytes(32)
@@ -215,6 +216,8 @@ class BridgeHost:
         op = req.get("op")
         if op == "status":
             return self.status()
+        if op == "listen":
+            return self.listen()
         if op == "run_task":
             fut = asyncio.run_coroutine_threadsafe(self.run_task(req.get("task")), self.loop)
             return fut.result()
@@ -224,7 +227,26 @@ class BridgeHost:
         busy = self.busy
         summary = ("JARVIS is running on the laptop and is busy with another request." if busy
                    else "JARVIS is running on the laptop.")
-        return {"online": True, "busy": busy, "summary": summary}
+        return {"online": True, "busy": busy, "voice": self.can_hear, "summary": summary}
+
+    @property
+    def can_hear(self) -> bool:
+        return self.ears is not None and not getattr(self.ears, "mic_blocked", False)
+
+    def listen(self) -> dict:
+        """The page's Talk button: start listening exactly as "Hey Jarvis" or Ctrl+Alt+J would. The
+        words and the answer stay on the laptop (its own mic and voice); nothing else is done here."""
+        if self.ears is None:
+            return {"ok": False, "summary": "JARVIS can't hear on the laptop right now: its microphone "
+                                            "isn't working."}
+        if getattr(self.ears, "mic_blocked", False):
+            return {"ok": False, "summary": "Windows is blocking the microphone. Turn it on in Settings > "
+                                            "Privacy & security > Microphone."}
+        if self.busy:
+            return {"ok": False, "summary": "JARVIS is busy with another request on the laptop. "
+                                            "Try again in a moment."}
+        self.ears.wake.set()
+        return {"ok": True, "summary": "JARVIS is listening on the laptop. Speak now."}
 
     async def run_task(self, task: object) -> dict:
         task, problem = clean_task(task)
@@ -281,10 +303,10 @@ class BridgeHost:
                 pass
 
 
-def start_bridge(jarvis, hud=None) -> BridgeHost | None:
+def start_bridge(jarvis, hud=None, ears=None) -> BridgeHost | None:
     """Called from inside JARVIS's event loop. Never stops JARVIS from starting."""
     try:
-        return BridgeHost(jarvis, asyncio.get_running_loop(), hud=hud).start()
+        return BridgeHost(jarvis, asyncio.get_running_loop(), hud=hud, ears=ears).start()
     except Exception as exc:
         log.warning("Claude app link unavailable: %s", exc)
         return None
