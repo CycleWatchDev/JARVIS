@@ -107,6 +107,14 @@ Spotify control, phone push alerts (ntfy), Google Calendar events, weather in th
 "study mode" (quiz from course material), custom voice/persona tweaks, the Claude desktop app
 integration (`python -m jarvis mcp`, registered by setup), and a one-file installer.
 
+**Phone access (user asked 2026-12-03; only after Stage 8's fixes are in):**
+1. First try the Claude-app route: JARVIS's tools (Schoology, reminders, notes, open things) registered in
+   the Claude app via `python -m jarvis mcp`, so the user's phone Claude app can use them. No new server.
+2. Only if that isn't good enough: a JARVIS web page for the phone. Off by default; home network only
+   (or a private link such as Tailscale), never open on school Wi-Fi; a pairing code so only the
+   user's phone works; every "Allow?" shown on the phone; all policy.py rules and the taint rule apply.
+Also: Phone Link (texts/calls) via desktop control, with Send always needing a yes (Stage 8).
+
 ## Known risks to check early
 - Agent SDK on Windows: bundled CLI path, `permission_mode="default"` + `can_use_tool`,
   `include_partial_messages` stream event shapes (`jarvis.agent.Jarvis.stream`).
