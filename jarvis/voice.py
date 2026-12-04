@@ -28,6 +28,51 @@ VOICE_RATE = os.environ.get("JARVIS_VOICE_RATE", "+4%")
 VOICE_PITCH = os.environ.get("JARVIS_VOICE_PITCH", "-3Hz")
 YES = re.compile(r"\b(yes|yeah|yep|sure|go ahead|do it|proceed|confirm|affirmative|please do|ok(ay)?)\b", re.I)
 NO = re.compile(r"\b(no|nope|don't|do not|stop|cancel|wait|hold on|negative)\b", re.I)
+
+# ---------------------------------------------------------------------------
+# JARVIS is British: in every voice, online and offline
+# ---------------------------------------------------------------------------
+BRITISH_DEFAULT = "en-GB-RyanNeural"
+OFFLINE_NOTICE = "I've lost my connection to the voice service, sir. My replies will be on screen until it's back."
+OFFLINE_PHRASES = [
+    OFFLINE_NOTICE,
+    "Sorry, was that a yes?",
+    "Very well, I'll leave it.",
+    "Do I have your permission?",
+    "Very good, sir. I'll be here.",
+    "I've hit a problem and need restarting. The details are on screen.",
+    "Good morning, sir. All systems online.",
+    "Good afternoon, sir. All systems online.",
+    "Good evening, sir. All systems online.",
+]
+
+
+def british_voice(name: str | None) -> str:
+    """Only British (en-GB) neural voices; anything else falls back to Ryan, unless the user opts
+    out with JARVIS_ALLOW_NON_BRITISH=1."""
+    name = (name or "").strip()
+    if name.lower().startswith("en-gb-") or os.environ.get("JARVIS_ALLOW_NON_BRITISH") == "1":
+        return name or BRITISH_DEFAULT
+    if name:
+        log.warning("JARVIS_VOICE=%s isn't a British voice; using %s", name, BRITISH_DEFAULT)
+    return BRITISH_DEFAULT
+
+
+_UK = re.compile(r"united kingdom|en[-_]gb|\buk\b|\bgeorge\b|\bhazel\b|\bsusan\b|\bryan\b|\bsonia\b|\blibby\b", re.I)
+_NOT_UK = re.compile(r"united states|en[-_]us|\bdavid\b|\bzira\b|\bmark\b|australia|india|canada|ireland", re.I)
+
+
+def pick_british_windows_voice(voices, hint: str | None = None):
+    """The installed Windows voice to use offline: British only. ('English' alone matched
+    'Microsoft David Desktop - English (United States)' before.)"""
+    def label(v):
+        return f"{getattr(v, 'name', '') or ''} {getattr(v, 'id', '') or ''} {' '.join(map(str, getattr(v, 'languages', []) or []))}"
+    uk = [v for v in voices if _UK.search(label(v)) and not _NOT_UK.search(label(v))]
+    if hint:
+        uk = [v for v in uk if hint.lower() in label(v).lower()] or uk
+    return uk[0] if uk else None
+
+
 # "Hey Jarvis" scores 0.98-1.0; "Hey Travis" scored 0.47 in testing, so 0.5 was too close.
 WAKE_THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD") or 0.6)
 
@@ -97,9 +142,18 @@ def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: s
     print("To change: add JARVIS_MIC=<number or part of the name> / JARVIS_SPEAKER=... to settings.cfg")
     print(f"Wake word sensitivity: JARVIS_WAKE_THRESHOLD={WAKE_THRESHOLD} (higher = fewer false wakes)")
     print("Speech models:", "ready" if prefetch_models(whisper_model) else "NOT downloaded (check internet)")
+    sp = Speaker(device=spk)
+    print(f"Voice: {sp.voice} (British), rate {sp.rate}, pitch {sp.pitch}" + (", custom EQ" if sp.eq else ""))
+    try:
+        import pyttsx3
+        backup = pick_british_windows_voice(pyttsx3.init().getProperty("voices"))
+    except Exception:
+        backup = None
+    n = sp.prewarm()
+    print(f"Offline: {'British Windows voice ' + backup.name if backup else 'no British Windows voice installed'}; "
+          f"{n} stock phrases saved in the British voice; anything else is shown on screen, never in another accent.")
     ok = 0
     if speak:
-        sp = Speaker(device=spk)
         print("Speaking a test sentence...")
         sp.say("Testing, testing. If you can hear me, the speakers are working.")
         sp.wait(30)
@@ -202,9 +256,17 @@ class Speaker:
     """Queue of sentences -> synthesis thread -> playback thread. stop() cuts it off instantly."""
 
     def __init__(self, voice_hint: str | None = None, on_level: Callable[[float], None] | None = None,
-                 device: int | None = None):
-        self.voice = voice_hint if (voice_hint and "Neural" in voice_hint) else VOICE
+                 device: int | None = None, cache_dir=None):
+        self.voice = british_voice(voice_hint if (voice_hint and "Neural" in voice_hint)
+                                   else os.environ.get("JARVIS_VOICE", VOICE))
+        self.rate = os.environ.get("JARVIS_VOICE_RATE", VOICE_RATE)
+        self.pitch = os.environ.get("JARVIS_VOICE_PITCH", VOICE_PITCH)
+        self.eq = os.environ.get("JARVIS_VOICE_EQ") or ""
         self.local_hint = voice_hint if (voice_hint and "Neural" not in voice_hint) else None
+        from pathlib import Path
+        self.cache = Path(cache_dir or Path(os.environ.get("JARVIS_DATA_DIR") or Path.home() / ".jarvis")) / "voice_cache"
+        self._neural_retry_at = 0.0
+        self._offline_noted = False
         self.on_level = on_level
         self.device = device if device is not None else pick_device(os.environ.get("JARVIS_SPEAKER"), "output")
         self.echo = EchoFilter()
@@ -280,14 +342,32 @@ class Speaker:
                 if self._pending == 0:
                     self.idle.set()
 
+    def _cache_path(self, text: str):
+        import hashlib
+        key = "|".join([self.voice, self.rate, self.pitch, self.eq, text.strip()])
+        return self.cache / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".npy")
+
+    def _from_cache(self, text: str):
+        import numpy as np
+        p = self._cache_path(text)
+        try:
+            return (np.load(p), 24000) if p.exists() else None
+        except Exception:
+            return None
+
     def _synth_neural(self, text: str):
+        """British neural voice. Every sentence of up to 160 characters is kept on disk, so phrases
+        JARVIS has said before (and the prewarmed ones) still sound British with no internet."""
+        cached = self._from_cache(text)
+        if cached is not None:
+            return cached
         import edge_tts
         import miniaudio
         import numpy as np
 
         async def go():
             buf = bytearray()
-            async for chunk in edge_tts.Communicate(text, self.voice, rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
+            async for chunk in edge_tts.Communicate(text, self.voice, rate=self.rate, pitch=self.pitch).stream():
                 if chunk.get("type") == "audio":
                     buf.extend(chunk["data"])
             return bytes(buf)
@@ -295,41 +375,71 @@ class Speaker:
         mp3 = asyncio.run(go())
         dec = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         pcm = np.frombuffer(dec.samples, dtype=np.int16)
-        eq = os.environ.get("JARVIS_VOICE_EQ")          # tone colour from `python -m jarvis voice-match`
-        if eq:
+        if self.eq:                                      # tone colour from `python -m jarvis voice-match`
             from .voicematch import apply_eq
-            pcm = apply_eq(pcm, 24000, eq)
+            pcm = apply_eq(pcm, 24000, self.eq)
+        if len(text) <= 160:
+            try:
+                self.cache.mkdir(parents=True, exist_ok=True)
+                np.save(self._cache_path(text), pcm)
+            except Exception:
+                pass
         return pcm, 24000
 
-    def _speak_local(self, text: str) -> None:
+    def prewarm(self, phrases=None) -> int:
+        """Save JARVIS's stock phrases in the British voice ahead of time (runs in the background at
+        startup); returns how many are ready for offline use."""
+        ready = 0
+        for phrase in phrases or OFFLINE_PHRASES:
+            # cut exactly as say() will, so the saved pieces match what gets spoken
+            for s in SentenceSplitter(min_len=1).feed(self._addr(phrase) + " ") or [self._addr(phrase)]:
+                try:
+                    self._synth_neural(s)
+                    ready += 1
+                except Exception:
+                    return ready                         # offline right now: try again next start
+        return ready
+
+    def _addr(self, text: str) -> str:
+        return text.replace("sir", os.environ.get("JARVIS_ADDRESS", "sir"))
+
+    def _speak_local(self, text: str) -> bool:
+        """Offline: a British Windows voice if one is installed. Never an American one: returns False
+        (the text is still printed / shown on the HUD) rather than switching accent."""
         try:
             if self._local is None:
                 import pyttsx3
-                self._local = pyttsx3.init()
-                self._local.setProperty("rate", 185)
-                hint = (self.local_hint or "George Hazel Ryan UK English").lower().split()
-                for v in self._local.getProperty("voices"):
-                    if any(h in (v.name or "").lower() for h in hint):
-                        self._local.setProperty("voice", v.id)
-                        break
+                eng = pyttsx3.init()
+                v = pick_british_windows_voice(eng.getProperty("voices"), self.local_hint)
+                if v is None:
+                    self._local = False
+                    return False
+                eng.setProperty("voice", v.id)
+                eng.setProperty("rate", 185)
+                self._local = eng
+            if self._local is False:
+                return False
             self._local.say(text)
             self._local.runAndWait()
+            return True
         except Exception as exc:
-            log.warning("no voice available: %s", exc)
+            log.warning("no offline voice: %s", exc)
+            self._local = False
+            return False
 
     def _synth_loop(self):
-        neural_ok = True
         while True:
             gen, text = self.text_q.get()
             if gen != self._gen:
                 continue
-            pcm = None
-            if neural_ok:
+            pcm = self._from_cache(text)
+            if pcm is None and time.monotonic() >= self._neural_retry_at:
                 try:
                     pcm = self._synth_neural(text)
                 except Exception as exc:
-                    log.warning("neural voice unavailable (%s); using the Windows voice", exc)
-                    neural_ok = False
+                    # offline: use the Windows voice / cache for a minute, then try the neural voice again
+                    log.warning("neural voice unavailable (%s)", exc)
+                    self._neural_retry_at = time.monotonic() + 60
             if gen != self._gen:
                 continue
             self.pcm_q.put((gen, text, pcm))
@@ -342,8 +452,22 @@ class Speaker:
             try:
                 self.echo.spoke(text)
                 if pcm is None:
-                    self._speak_local(text)
-                else:
+                    if not self._speak_local(text):
+                        notice = None
+                        if not self._offline_noted:
+                            parts = [self._from_cache(s) for s in
+                                     SentenceSplitter(min_len=1).feed(self._addr(OFFLINE_NOTICE) + " ")]
+                            if parts and all(p is not None for p in parts):
+                                import numpy as np
+                                notice = (np.concatenate([p[0] for p in parts]), 24000)
+                        self._offline_noted = True
+                        print(f"JARVIS (offline, on screen only): {text}")
+                        if notice is None:
+                            continue
+                        pcm = notice
+                    else:
+                        continue
+                if pcm is not None:
                     import numpy as np
                     import sounddevice as sd
                     data, sr = pcm

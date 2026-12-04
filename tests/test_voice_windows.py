@@ -98,5 +98,64 @@ def test_windows_privacy_silence_detected():
     assert not ears.mic_blocked
 
 
+class V:
+    def __init__(self, name, id_=""):
+        self.name, self.id, self.languages = name, id_ or name, []
+
+
+def test_only_british_neural_voices(monkeypatch):
+    monkeypatch.delenv("JARVIS_ALLOW_NON_BRITISH", raising=False)
+    assert voice.british_voice("en-GB-ThomasNeural") == "en-GB-ThomasNeural"
+    assert voice.british_voice("en-US-AndrewNeural") == "en-GB-RyanNeural"
+    assert voice.british_voice("en-AU-WilliamMultilingualNeural") == "en-GB-RyanNeural"
+    assert voice.british_voice("") == "en-GB-RyanNeural"
+    monkeypatch.setenv("JARVIS_ALLOW_NON_BRITISH", "1")
+    assert voice.british_voice("en-US-AndrewNeural") == "en-US-AndrewNeural"
+
+
+def test_offline_voice_is_never_american():
+    """This laptop only has David, Zira and Mark; the old hint matched 'English' and picked David."""
+    us = [V("Microsoft David Desktop - English (United States)", r"HKEY\TTS_MS_EN-US_DAVID_11.0"),
+          V("Microsoft Zira Desktop - English (United States)"), V("Microsoft Mark - English (United States)")]
+    assert voice.pick_british_windows_voice(us) is None
+    george = V("Microsoft George - English (United Kingdom)", r"HKEY\MSTTS_V110_enGB_GeorgeM")
+    hazel = V("Microsoft Hazel Desktop - English (Great Britain)", r"HKEY\TTS_MS_EN-GB_HAZEL_11.0")
+    assert voice.pick_british_windows_voice(us + [george]) is george
+    assert voice.pick_british_windows_voice(us + [hazel, george], hint="george") is george
+
+
+def test_speaker_falls_silent_rather_than_american(tmp_path, monkeypatch):
+    import sys
+    import types
+    fake = types.SimpleNamespace(init=lambda: types.SimpleNamespace(
+        getProperty=lambda k: [V("Microsoft David Desktop - English (United States)")]))
+    monkeypatch.setitem(sys.modules, "pyttsx3", fake)
+    sp = voice.Speaker(cache_dir=tmp_path)
+    assert sp._speak_local("Hello") is False
+
+
+def test_british_phrases_saved_for_offline(tmp_path):
+    sp = voice.Speaker(cache_dir=tmp_path)
+    assert sp._from_cache("Very well, I'll leave it.") is None
+    sp.cache.mkdir(parents=True)
+    np.save(sp._cache_path("Very well, I'll leave it."), np.ones(10, dtype=np.int16))
+    pcm, sr = sp._from_cache("Very well, I'll leave it.")
+    assert sr == 24000 and len(pcm) == 10
+    sp.voice = "en-GB-ThomasNeural"                      # a different voice never reuses Ryan's audio
+    assert sp._from_cache("Very well, I'll leave it.") is None
+
+
+def test_voice_match_only_recommends_british(monkeypatch):
+    from jarvis import voicematch as vm
+    tried = []
+    monkeypatch.setattr(vm, "synthesize", lambda v, *a, **k: tried.append(v) or np.zeros(10))
+    monkeypatch.setattr(vm, "measure", lambda a, model=None: vm.Profile(120, 8, 400, [0] * 8, 10))
+    target = vm.Profile(110, 8, 380, [0] * 8, 30)
+    ranked = vm.best_match(target, voices=["en-US-AndrewNeural", "en-GB-ThomasNeural", "en-IE-ConnorNeural"],
+                           log=lambda *a: None)
+    assert tried == ["en-GB-ThomasNeural"] and [m.voice for m in ranked] == ["en-GB-ThomasNeural"]
+    assert all(v.startswith("en-GB-") for v in vm.CANDIDATES)
+
+
 def test_wake_threshold_above_near_miss():
     assert voice.WAKE_THRESHOLD > 0.47      # "Hey Travis" scored 0.47 with the real model

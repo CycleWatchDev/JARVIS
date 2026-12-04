@@ -114,7 +114,8 @@ def run_voice(cfg, store, args) -> int:
     def worker():
         level = hud.set_level if hud else None
         speaker = Speaker(voice_hint=args.voice_name, on_level=level)
-        report("VOICE SYNTHESIS", "ONLINE")
+        threading.Thread(target=speaker.prewarm, name="jarvis-voice-cache", daemon=True).start()
+        report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice.replace('Neural', '')})")
         Daemon(cfg, store, Notifier(cfg, speaker.say)).start_background()
         planner = Planner(store)
         report("SCHOOLOGY", f"{len(planner.named_range('week'))} ITEMS THIS WEEK")

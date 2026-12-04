@@ -15,7 +15,19 @@ from dataclasses import dataclass, field
 import numpy as np
 
 SR = 16000
-CANDIDATES = ["en-GB-RyanNeural", "en-GB-ThomasNeural", "en-IE-ConnorNeural", "en-AU-WilliamMultilingualNeural"]
+# JARVIS is British: only British (en-GB) male neural voices are considered.
+CANDIDATES = ["en-GB-RyanNeural", "en-GB-ThomasNeural"]
+
+
+def british_candidates() -> list[str]:
+    """Every British male neural voice the service offers today (falls back to the known two)."""
+    try:
+        import edge_tts
+        found = [v["ShortName"] for v in asyncio.run(edge_tts.list_voices())
+                 if v.get("Locale") == "en-GB" and v.get("Gender") == "Male"]
+        return found or CANDIDATES
+    except Exception:
+        return CANDIDATES
 # Band centres (Hz) for the tone-colour profile and EQ.
 BANDS = [125, 250, 500, 1000, 2000, 3000, 4000, 6000]
 SAMPLE_TEXT = ("Good evening, sir. I've finished reviewing your schedule for the week. You have a "
@@ -199,9 +211,11 @@ def plan(target: Profile, voice: str, base: Profile) -> Match:
     return Match(voice, rate, pitch, eq, round(d, 2), base)
 
 
-def best_match(target: Profile, voices=CANDIDATES, model=None, log=print) -> list[Match]:
+def best_match(target: Profile, voices=None, model=None, log=print) -> list[Match]:
     out = []
-    for v in voices:
+    for v in voices or british_candidates():
+        if not v.lower().startswith("en-gb-"):
+            continue                                    # never recommend a non-British voice
         try:
             base = measure(synthesize(v), model)
         except Exception as exc:
@@ -267,7 +281,7 @@ def run(clips: list[str], start: float | None, end: float | None, apply: bool, e
     print(f"Reference: {target.describe()}")
     if target.seconds < 20:
         print("  (tip: 30-120 s of the voice alone, without music or other people, gives the best match)")
-    print("Comparing the neural voices:")
+    print("Comparing the British neural voices:")
     ranked = best_match(target, model=model)
     if not ranked:
         print("Couldn't reach the voice service (internet needed).")
