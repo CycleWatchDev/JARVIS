@@ -191,6 +191,11 @@ def main(argv=None) -> int:
     sp.add_argument("--speak", action="store_true", help="say a test sentence")
     sp.add_argument("--listen", type=float, default=0, metavar="SECONDS", help="test the microphone")
     sp.add_argument("--whisper", default="base.en")
+    sp = sub.add_parser("voice-match", help="tune JARVIS's voice to the style of a clip you have")
+    sp.add_argument("clips", nargs="+", help="audio or video files (mp4, mkv, mp3, wav...)")
+    sp.add_argument("--start", type=float, default=None, help="seconds into each clip to start")
+    sp.add_argument("--end", type=float, default=None, help="seconds into each clip to stop")
+    sp.add_argument("--apply", action="store_true", help="save the result to settings.cfg")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("voice")
@@ -209,6 +214,9 @@ def main(argv=None) -> int:
     if args.cmd == "doctor":
         from .doctor import run as doctor_run
         return doctor_run(cfg, store)
+    if args.cmd == "voice-match":
+        from .voicematch import run as voicematch_run
+        return voicematch_run(args.clips, args.start, args.end, args.apply)
     if args.cmd == "audio":
         from .voice import audio_check
         return audio_check(listen_seconds=args.listen, speak=args.speak, whisper_model=args.whisper)

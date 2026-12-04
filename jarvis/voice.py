@@ -294,7 +294,12 @@ class Speaker:
 
         mp3 = asyncio.run(go())
         dec = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
-        return np.frombuffer(dec.samples, dtype=np.int16), 24000
+        pcm = np.frombuffer(dec.samples, dtype=np.int16)
+        eq = os.environ.get("JARVIS_VOICE_EQ")          # tone colour from `python -m jarvis voice-match`
+        if eq:
+            from .voicematch import apply_eq
+            pcm = apply_eq(pcm, 24000, eq)
+        return pcm, 24000
 
     def _speak_local(self, text: str) -> None:
         try:
