@@ -2,6 +2,7 @@
 
   status    {}               -> {online, busy, summary}
   run_task  {task: string}   -> {ok, summary}     (task: plain English, up to 500 characters)
+  list_contacts {}           -> {contacts: [{name}], note?}   names only, for the Phone panel
 
 It has no powers of its own. Every task goes to the JARVIS already running on this laptop (bridge.py),
 which uses its own safety policy and asks on the laptop, by voice or the HUD, before anything risky:
@@ -10,6 +11,7 @@ sending, deleting, buying. When JARVIS isn't running it says so and does nothing
 Run by the Claude app as:  python -m jarvis.laptop_mcp      (see CLAUDE_APP_SETUP.md)
 Check it by hand:          python -m jarvis.laptop_mcp --status
                            python -m jarvis.laptop_mcp --task "open Notepad"
+                           python -m jarvis.laptop_mcp --contacts      (how many names, not the names)
 
 Deliberately doesn't load settings.cfg or touch Schoology: it only needs the bridge.
 """
@@ -18,9 +20,9 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
-from . import bridge
+from . import bridge, contacts
 
 try:  # mcp 2.x
     from mcp.server.mcpserver import Context, MCPServer as _Server
@@ -56,6 +58,15 @@ class Status(TypedDict):
 class TaskResult(TypedDict):
     ok: bool
     summary: str
+
+
+class Contact(TypedDict):
+    name: str
+
+
+class Contacts(TypedDict):
+    contacts: list[Contact]
+    note: NotRequired[str]
 
 
 def get_status() -> Status:
@@ -115,6 +126,13 @@ def build_server() -> _Server:
             except Exception:
                 pass
 
+    @srv.tool(name="list_contacts", description="Contact names (names only, sorted, at most 1000) to "
+              "suggest in the Phone panel's To box. Never numbers or emails. Returns {contacts: [{name}]}, "
+              "plus a note when there are none.",
+              annotations=ToolAnnotations(title="Contact names", readOnlyHint=True, openWorldHint=False))
+    async def list_contacts() -> Contacts:
+        return await asyncio.to_thread(contacts.list_contacts)
+
     return srv
 
 
@@ -122,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--status"]:
         print(get_status()["summary"])
+        return 0
+    if argv[:1] == ["--contacts"]:
+        c = contacts.list_contacts()
+        print(f"{len(c['contacts'])} contact names." + (f" {c['note']}" if c.get("note") else ""))
         return 0
     if argv[:1] == ["--task"]:
         r = send_task(" ".join(argv[1:]))

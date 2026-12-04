@@ -14,6 +14,7 @@ if you'd typed it into the HUD:
   send or delete in that same task.
 - If JARVIS isn't running, `status` says so and `run_task` does nothing.
 - The server never reads `settings.cfg` and never touches Schoology.
+- `list_contacts` gives the page contact **names** only, never numbers or emails.
 
 ## Add it to the Claude app (one time)
 
@@ -60,12 +61,25 @@ From the JARVIS folder:
 It prints "JARVIS is running on the laptop." while JARVIS is up, and otherwise says it isn't running.
 `--task "open Notepad"` sends a real task the same way the page does.
 
+## Contact names in the Phone panel (optional)
+
+Phone Link keeps the contacts it syncs from your phone in an encrypted database that only Phone Link
+can open, and JARVIS doesn't break into it. To get name suggestions in the Phone panel's **To** box,
+export your contacts from your phone as a `.vcf` file (Android: Contacts > Settings > Export; iPhone:
+select contacts > Share). Then save it on the laptop as `C:\Users\you\.jarvis\contacts.vcf`.
+
+Only the names go to the page, never numbers or emails. Texts still go through `run_task`, and
+JARVIS asks on the laptop before sending. Without the file, the panel still works: type the name, and
+Phone Link finds the number. Check it with `.venv\Scripts\python.exe -m jarvis.laptop_mcp --contacts`
+(this prints how many names, not the names).
+
 ## The contract (for the page)
 
 | Tool | Input | Returns |
 |---|---|---|
 | `status` | `{}` | `{online: bool, busy: bool, summary: string}` |
 | `run_task` | `{task: string}` (plain English, up to 500 characters) | `{ok: bool, summary: string}` once the task is done, declined or refused |
+| `list_contacts` | `{}` | `{contacts: [{name: string}]}`: names only, sorted, at most 1000. When there are none it adds a plain `note` saying why |
 
 - `ok` is false when the task was declined on the laptop, refused by the safety rules, or couldn't run
   (JARVIS not running, no internet, already busy).

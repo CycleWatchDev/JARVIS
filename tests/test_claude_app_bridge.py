@@ -281,7 +281,7 @@ def _payload(res):
 def test_server_tools(bridge_path, host):
     srv = laptop_mcp.build_server()
     tools = {t.name: t for t in asyncio.run(srv.list_tools())}
-    assert set(tools) == {"status", "run_task"}
+    assert set(tools) == {"status", "run_task", "list_contacts"}
     assert _payload(asyncio.run(srv.call_tool("status", {})))["online"] is False
     off = _payload(asyncio.run(srv.call_tool("run_task", {"task": "open Notepad"})))
     assert off["ok"] is False
@@ -316,5 +316,93 @@ def test_server_starts_and_answers_over_stdio(bridge_path):
             st = _payload(await s.call_tool("status", {}))
             return names, st
     names, st = asyncio.run(asyncio.wait_for(go(), 60))
-    assert names == {"status", "run_task"}
+    assert names == {"status", "run_task", "list_contacts"}
     assert st["online"] is False and "isn't running" in st["summary"]
+
+
+# --- contact names for the Phone panel ---------------------------------------------------------
+
+VCF = "\r\n".join([
+    'BEGIN:VCARD',
+    'VERSION:2.1',
+    'N:Smith;Jane;;;',
+    'FN:Jane Smith',
+    'TEL;CELL:+1 555 555 0100',
+    'EMAIL;HOME:jane@example.com',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:2.1',
+    'N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Mu=C3=B1oz;Jos=C3=A9;;;',
+    'FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Jos=C3=A9 Mu=C3=B1oz=',
+    '=20Jr',
+    'TEL;CELL:5555550101',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'N:;Mum;;;',
+    'TEL:5555550102',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'FN:jane smith',
+    'TEL:5555550103',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'item1.FN:Coach\\, Brown',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'FN:Alexandra Very',
+    ' Long-Line',
+    'END:VCARD',
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'TEL:5555550104',
+    'END:VCARD',
+]) + "\r\n"
+
+
+@pytest.fixture
+def contacts_path(tmp_path, monkeypatch):
+    p = tmp_path / "contacts.vcf"
+    monkeypatch.setenv("JARVIS_CONTACTS_FILE", str(p))
+    return p
+
+
+def test_contact_names_only_sorted_and_deduplicated(contacts_path):
+    from jarvis.contacts import list_contacts
+    contacts_path.write_text(VCF, encoding="utf-8")
+    r = list_contacts()
+    assert r == {"contacts": [{"name": n} for n in
+                              ["Alexandra VeryLong-Line", "Coach, Brown", "Jane Smith", "José Muñoz Jr", "Mum"]]}
+    flat = json.dumps(r)
+    assert "555" not in flat and "@" not in flat                   # never numbers or emails
+
+
+def test_contacts_capped_at_1000(contacts_path):
+    from jarvis.contacts import list_contacts
+    contacts_path.write_text("".join(f"BEGIN:VCARD\nFN:Person {i:04d}\nTEL:{i}\nEND:VCARD\n"
+                                     for i in range(1500)), encoding="utf-8")
+    names = [c["name"] for c in list_contacts()["contacts"]]
+    assert len(names) == 1000 and names[0] == "Person 0000" and names == sorted(names)
+
+
+def test_no_contacts_file_gives_an_empty_list_and_a_note(contacts_path):
+    from jarvis.contacts import list_contacts
+    r = list_contacts()
+    assert r["contacts"] == [] and "encrypted" in r["note"] and str(contacts_path) in r["note"]
+    contacts_path.write_text("not a vcard", encoding="utf-8")
+    r = list_contacts()
+    assert r["contacts"] == [] and "no contact names" in r["note"]
+
+
+def test_server_lists_contacts(contacts_path, bridge_path):
+    srv = laptop_mcp.build_server()
+    assert "list_contacts" in {t.name for t in asyncio.run(srv.list_tools())}
+    empty = _payload(asyncio.run(srv.call_tool("list_contacts", {})))
+    assert empty["contacts"] == [] and empty["note"]
+    contacts_path.write_text(VCF, encoding="utf-8")
+    full = _payload(asyncio.run(srv.call_tool("list_contacts", {})))
+    assert [c["name"] for c in full["contacts"]][:2] == ["Alexandra VeryLong-Line", "Coach, Brown"]
+    assert "note" not in full
