@@ -685,14 +685,17 @@ function bootSVG() {
 }
 $('bring').innerHTML = bootSVG();
 const bootEl = $('boot');
+const has = cap => () => cap.then(v => (v ? 'ok' : 'off'));
+/* in the installed app window tts and dictation are missing: the laptop JARVIS's own voice and mic stand in */
+const viaLaptop = cap => async () => { if (await cap) return 'ok'; const st = await laptopStatus(); return st?.online && st?.voice ? 'laptop' : 'off'; };
 const STEPS = [
-  ['Holographic interface', Promise.resolve(true), 'Online', 'Offline'],
-  ['Claude core', CAP.sample, 'Online', 'Offline'],
-  ['Voice synthesis', CAP.tts, 'Ready', 'Unavailable'],
-  ['Gmail and Drive link', CAP.mcp, 'Linked', 'Unavailable'],
-  ['Microphone', CAP.dictation, 'Ready', 'Typing only'],
+  ['Holographic interface', () => Promise.resolve('ok'), 'Online', 'Offline'],
+  ['Claude core', has(CAP.sample), 'Online', 'Offline'],
+  ['Voice synthesis', viaLaptop(CAP.tts), 'Ready', 'Unavailable'],
+  ['Gmail and Drive link', has(CAP.mcp), 'Linked', 'Unavailable'],
+  ['Microphone', viaLaptop(CAP.dictation), 'Ready', 'Typing only'],
 ];
-const within = (p, ms) => Promise.race([p.then(v => (v ? 'ok' : 'off')), sleep(ms).then(() => 'wait')]);
+const within = (f, ms) => Promise.race([f(), sleep(ms).then(() => 'wait')]);
 let bootRun = 0;
 async function powerUp() {
   if (bootEl.classList.contains('run')) return;
@@ -712,9 +715,10 @@ async function powerUp() {
     requestAnimationFrame(() => li.classList.add('in'));
     const [r] = await Promise.all([within(p, 3000), sleep(RM ? 80 : 420)]);
     if (my !== bootRun) return;
-    const v = li.lastChild; v.textContent = r === 'ok' ? okT : r === 'wait' ? 'Standing by' : offT; v.className = 'v ' + (r === 'ok' ? 'ok' : 'off');
-    if (r !== 'ok') off++;
-    blip(r === 'ok' ? 'ok' : 'off');
+    const good = r === 'ok' || r === 'laptop';
+    const v = li.lastChild; v.textContent = r === 'ok' ? okT : r === 'laptop' ? 'Via JARVIS (laptop)' : r === 'wait' ? 'Standing by' : offT; v.className = 'v ' + (good ? 'ok' : 'off');
+    if (!good) off++;
+    blip(good ? 'ok' : 'off');
     $('bbar').firstChild.style.width = ((i + 1) / STEPS.length * 100) + '%';
   }
   $('bfinal').textContent = (off ? `Online, with ${off} system${off > 1 ? 's' : ''} unavailable. ` : 'All systems online. ') + `Good ${partOfDay()}, sir.`;
@@ -906,10 +910,43 @@ box.addEventListener('input', fit);
 box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(box.value); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); ask(box.value); });
 
+/* ---- the laptop JARVIS's voice and mic, used where this window has no tts or dictation ---- */
+let laptopVoice = false, lvT = null, lStatP = null;
+function laptopStatus(fresh) {
+  if (!lStatP || fresh) lStatP = CAP.mcp.then(m => (m ? m.callTool('host:jarvis', 'status', {}).then(r => unwrap(r), () => null) : null));
+  return lStatP;
+}
+function applyVoice(p) {
+  laptopVoice = !!(p && p.online && p.voice);
+  const mark = (id, label) => { const c = $(id); c.className = 'chip ' + (laptopVoice ? 'ok' : 'off'); c.lastChild.textContent = laptopVoice ? label + ' (laptop)' : label; };
+  CAP.tts.then(t => { if (!t) mark('c-tts', 'Voice'); });
+  CAP.dictation.then(d => {
+    if (d) return;
+    mark('c-dictation', 'Mic');
+    mic.hidden = !laptopVoice;
+    mic.setAttribute('aria-label', 'Talk to JARVIS on the laptop');
+    mic.title = 'JARVIS listens with the laptop microphone and answers out loud there';
+  });
+}
+async function laptopListen() {
+  const m = await CAP.mcp; if (!m) return;
+  stopMusic(800); blip('up'); clearTimeout(lvT);
+  mic.classList.add('on'); setState('listening', 'Listening on the laptop, sir. Speak to its microphone.');
+  const end = (msg, ok) => { mic.classList.remove('on'); setState('idle', msg); if (!ok) blip('off'); };
+  try {
+    const p = unwrap(await m.callTool(LAPTOP, 'listen', {}));
+    if (!p.ok) return end(String(p.summary || 'The laptop could not listen just now.'), false);
+    $('doing').textContent = String(p.summary || 'Listening on the laptop.');
+    lvT = setTimeout(() => { if (body.dataset.state === 'listening') end('JARVIS answers out loud on the laptop.', true); else mic.classList.remove('on'); }, 8000);
+  } catch (e) {
+    end(e?.code === 'server_not_connected' ? 'The laptop link is not set up.' : why('the laptop', e), false);
+  }
+}
+
 /* ---- voice in: dictation; the ring's level bars follow the words as they arrive ---- */
 let dict = null, heard = '', listening = false, partLen = 0;
 function micToggle() {
-  if (!dict) { $('doing').textContent = 'The microphone is not available here, sir; type instead.'; return; }
+  if (!dict) { if (laptopVoice) laptopListen(); else $('doing').textContent = 'The microphone is not available here, sir; type instead.'; return; }
   if (listening) { dict.stop().catch(() => {}); return; }
   heard = ''; partLen = 0; tts?.stop?.(); stopMusic(800);
   dict.start().catch(e => { if (e?.code === 'not_granted') { mic.hidden = true; $('c-dictation').className = 'chip off'; } setState('idle', 'Microphone not available; type instead.'); });
@@ -1042,12 +1079,15 @@ async function checkLaptop() {
   if (!m) { setLaptop(false, 'Laptop link unavailable', 'The laptop link works in the Claude desktop app on your laptop.'); return; }
   try {
     const p = unwrap(await m.callTool(LAPTOP, 'status', {}));
+    lStatP = Promise.resolve(p); applyVoice(p);
     if (p.online) { setLaptop(true, p.busy ? 'Laptop busy' : 'Laptop online', String(p.summary || 'JARVIS is running on the laptop.')); loadContacts(m); }
     else setLaptop(false, 'Laptop JARVIS offline', String(p.summary || 'Start JARVIS on the laptop, then open this tab again.'));
   } catch (e) {
+    applyVoice(null);
     setLaptop(false, 'Laptop link not set up', e?.code === 'server_not_connected' ? "The JARVIS laptop bridge isn't connected to the Claude app yet. Once it's set up, this lights up." : why('the laptop', e));
   }
 }
+setInterval(() => { if (document.visibilityState === 'visible') checkLaptop(); }, 60000);
 async function loadContacts(m) {
   try {
     const p = unwrap(await m.callTool(LAPTOP, 'list_contacts', {}));
