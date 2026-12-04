@@ -1,5 +1,7 @@
 """Stage 5: voice on Windows (no microphone, speakers or network needed)."""
 import subprocess
+import sys
+import types
 
 import numpy as np
 import pytest
@@ -159,3 +161,33 @@ def test_voice_match_only_recommends_british(monkeypatch):
 
 def test_wake_threshold_above_near_miss():
     assert voice.WAKE_THRESHOLD > 0.47      # "Hey Travis" scored 0.47 with the real model
+
+
+def test_voice_style_finishes_the_neural_voice_and_caches_separately(monkeypatch, tmp_path):
+    sr = 24000
+    raw = (0.3 * np.sin(2 * np.pi * 150 * np.arange(sr) / sr) * 32767).astype(np.int16)
+    pcm_raw = np.concatenate([np.zeros(sr // 2, np.int16), raw, np.zeros(sr // 2, np.int16)])
+
+    class Communicate:
+        def __init__(self, *a, **k):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"mp3"}
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=Communicate))
+    monkeypatch.setitem(sys.modules, "miniaudio", types.SimpleNamespace(
+        SampleFormat=types.SimpleNamespace(SIGNED16=1),
+        decode=lambda *a, **k: types.SimpleNamespace(samples=pcm_raw.tobytes())))
+    monkeypatch.delenv("JARVIS_VOICE_STYLE", raising=False)
+    plain = voice.Speaker(cache_dir=tmp_path)
+    assert plain.style == "" and np.array_equal(plain._synth_neural("Good evening, sir.")[0], pcm_raw)
+
+    monkeypatch.setenv("JARVIS_VOICE_STYLE", "Crisp")
+    styled = voice.Speaker(cache_dir=tmp_path)
+    assert styled._cache_path("Good evening, sir.") != plain._cache_path("Good evening, sir.")
+    out, _ = styled._synth_neural("Good evening, sir.")
+    assert len(out) < len(pcm_raw)                       # finished: the long silences were trimmed
+
+    monkeypatch.setenv("JARVIS_VOICE_STYLE", "robot")    # unknown style: the plain voice, not an error
+    assert np.array_equal(voice.Speaker(cache_dir=tmp_path / "x")._synth_neural("Hi.")[0], pcm_raw)

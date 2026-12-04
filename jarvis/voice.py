@@ -262,6 +262,8 @@ class Speaker:
         self.rate = os.environ.get("JARVIS_VOICE_RATE", VOICE_RATE)
         self.pitch = os.environ.get("JARVIS_VOICE_PITCH", VOICE_PITCH)
         self.eq = os.environ.get("JARVIS_VOICE_EQ") or ""
+        # finishing touch from voicematch.STYLES (natural / crisp / suit); empty = the raw voice
+        self.style = (os.environ.get("JARVIS_VOICE_STYLE") or "").strip().lower()
         self.local_hint = voice_hint if (voice_hint and "Neural" not in voice_hint) else None
         from pathlib import Path
         self.cache = Path(cache_dir or Path(os.environ.get("JARVIS_DATA_DIR") or Path.home() / ".jarvis")) / "voice_cache"
@@ -344,7 +346,7 @@ class Speaker:
 
     def _cache_path(self, text: str):
         import hashlib
-        key = "|".join([self.voice, self.rate, self.pitch, self.eq, text.strip()])
+        key = "|".join([self.voice, self.rate, self.pitch, self.eq, self.style, text.strip()])
         return self.cache / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".npy")
 
     def _from_cache(self, text: str):
@@ -378,6 +380,10 @@ class Speaker:
         if self.eq:                                      # tone colour from `python -m jarvis voice-match`
             from .voicematch import apply_eq
             pcm = apply_eq(pcm, 24000, self.eq)
+        if self.style:
+            from .voicematch import STYLES, natural_finish
+            if self.style in STYLES:
+                pcm = natural_finish(pcm, 24000, self.style)
         if len(text) <= 160:
             try:
                 self.cache.mkdir(parents=True, exist_ok=True)
