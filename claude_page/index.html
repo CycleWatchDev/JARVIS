@@ -1159,8 +1159,45 @@ document.addEventListener('keydown', e => {
   else if (k === '?') openSheet();
 });
 
+/* ICON START: the app icon, a reactor ring drawn with less detail at small sizes */
+function iconSVG(px) {
+  const big = px >= 48, mid = px >= 24;
+  const P = (r, a) => `${(128 + r * Math.cos(a * Math.PI / 180)).toFixed(2)} ${(128 + r * Math.sin(a * Math.PI / 180)).toFixed(2)}`;
+  const A = (r, a0, a1) => `M${P(r, a0)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${P(r, a1)}`;
+  const rx = big ? 56 : 44, orr = big ? 100 : 94, ow = big ? 12 : mid ? 22 : 28, cr = big ? 48 : mid ? 56 : 62;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 256 256"><defs>`
+    + `<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d2533"/><stop offset="1" stop-color="#03090e"/></linearGradient>`
+    + `<radialGradient id="gl" cx="128" cy="128" r="128" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7fe3ff" stop-opacity=".5"/><stop offset=".55" stop-color="#7fe3ff" stop-opacity=".1"/><stop offset="1" stop-color="#7fe3ff" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="co" cx="128" cy="128" r="${cr}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset=".42" stop-color="#dcf8ff"/><stop offset=".78" stop-color="#7fe3ff"/><stop offset="1" stop-color="#7fe3ff" stop-opacity="0"/></radialGradient></defs>`
+    + `<rect width="256" height="256" rx="${rx}" fill="url(#bg)"/><rect width="256" height="256" rx="${rx}" fill="url(#gl)"/>`;
+  const arcs = [[-78, 18], [42, 138], [162, 258]];
+  if (big) {
+    s += `<rect x="3" y="3" width="250" height="250" rx="53" fill="none" stroke="#7fe3ff" stroke-opacity=".25" stroke-width="3"/>`;
+    arcs.forEach(([a0, a1]) => { s += `<path d="${A(orr, a0, a1)}" fill="none" stroke="#7fe3ff" stroke-opacity=".16" stroke-width="30" stroke-linecap="round"/>`; });
+    for (let i = 0; i < 48; i++) s += `<path d="M${P(i % 4 ? 80 : 76, i * 7.5)}L${P(86, i * 7.5)}" stroke="#3ba3c2" stroke-width="${i % 4 ? 2.5 : 4}" stroke-linecap="round"/>`;
+    for (let i = 0; i < 12; i++) s += `<path d="${A(66, i * 30 + 4, i * 30 + 25)}" fill="none" stroke="#7fe3ff" stroke-opacity="${i % 3 ? .55 : 1}" stroke-width="13"/>`;
+  } else if (mid) {
+    for (let i = 0; i < 6; i++) s += `<path d="${A(64, i * 60 + 8, i * 60 + 50)}" fill="none" stroke="#7fe3ff" stroke-opacity=".6" stroke-width="16"/>`;
+  }
+  arcs.forEach(([a0, a1]) => { s += `<path d="${A(orr, a0, a1)}" fill="none" stroke="#7fe3ff" stroke-width="${ow}" stroke-linecap="round"/>`; });
+  s += `<circle cx="128" cy="128" r="${cr}" fill="url(#co)"/>`;
+  if (big) s += `<circle cx="128" cy="128" r="${cr + 4}" fill="none" stroke="#7fe3ff" stroke-width="3"/><circle cx="128" cy="128" r="22" fill="none" stroke="#ffffff" stroke-opacity=".75" stroke-width="2.5" stroke-dasharray="5 5"/>`;
+  return s + '</svg>';
+}
+function iconPNG(px) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = px; c.getContext('2d').drawImage(img, 0, 0, px, px); res(c.toDataURL('image/png')); };
+    img.onerror = rej;
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSVG(px));
+  });
+}
+/* ICON END */
+iconPNG(64).then(u => { const l = document.createElement('link'); l.rel = 'icon'; l.type = 'image/png'; l.href = u; document.head.append(l); }).catch(() => {});
+
 /* ---- desktop install ---- */
 CAP.desktop.then(async desk => {
+  if (desk?.app?.dock?.setIcon) iconPNG(256).then(u => desk.app.dock.setIcon(u)).catch(() => {});
   try {
     const st = await desk?.install?.state();
     if (st === 'available') { $('install').hidden = false; $('install').onclick = () => desk.install.request().catch(() => {}); }
