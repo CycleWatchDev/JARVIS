@@ -28,6 +28,121 @@ VOICE_RATE = os.environ.get("JARVIS_VOICE_RATE", "+4%")
 VOICE_PITCH = os.environ.get("JARVIS_VOICE_PITCH", "-3Hz")
 YES = re.compile(r"\b(yes|yeah|yep|sure|go ahead|do it|proceed|confirm|affirmative|please do|ok(ay)?)\b", re.I)
 NO = re.compile(r"\b(no|nope|don't|do not|stop|cancel|wait|hold on|negative)\b", re.I)
+# "Hey Jarvis" scores 0.98-1.0; "Hey Travis" scored 0.47 in testing, so 0.5 was too close.
+WAKE_THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD") or 0.6)
+
+
+# ---------------------------------------------------------------------------
+# Audio devices
+# ---------------------------------------------------------------------------
+
+def audio_devices() -> list[dict]:
+    import sounddevice as sd
+    apis = [h["name"] for h in sd.query_hostapis()]
+    return [{"index": i, "name": d["name"], "api": apis[d["hostapi"]],
+             "inputs": d["max_input_channels"], "outputs": d["max_output_channels"]}
+            for i, d in enumerate(sd.query_devices())]
+
+
+def pick_device(want: str | None, kind: str, devices: list[dict] | None = None) -> int | None:
+    """JARVIS_MIC / JARVIS_SPEAKER: a device number, or part of its name ('Headset', 'Cirrus').
+    None = Windows' default. Prefers the MME version of a device (it resamples to any rate)."""
+    want = (want or "").strip()
+    if not want:
+        return None
+    devices = devices if devices is not None else audio_devices()
+    key = "inputs" if kind == "input" else "outputs"
+    usable = [d for d in devices if d[key] > 0]
+    if want.isdigit():
+        return int(want) if any(d["index"] == int(want) for d in usable) else None
+    hits = [d for d in usable if want.lower() in d["name"].lower()]
+    hits.sort(key=lambda d: (d["api"] != "MME", d["index"]))
+    return hits[0]["index"] if hits else None
+
+
+def explain_audio_error(exc: Exception) -> str:
+    msg = str(exc)
+    if "Invalid device" in msg or "No Default" in msg or "-9996" in msg:
+        return "No microphone found. Plug one in, or set JARVIS_MIC (see: python -m jarvis audio)."
+    if "-9985" in msg or "unavailable" in msg.lower() or "-9999" in msg:
+        return ("The microphone is busy or unavailable (another app, or a Bluetooth headset in "
+                "call mode). Close other voice apps, or set JARVIS_MIC to the laptop's mic.")
+    return f"The microphone couldn't start: {msg[:120]}"
+
+
+MIC_BLOCKED_HINT = ("Windows is giving JARVIS silence from the microphone. Check Settings > Privacy & "
+                    "security > Microphone > 'Let desktop apps access your microphone'.")
+
+
+def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: str = "base.en") -> int:
+    """`python -m jarvis audio`: devices, chosen mic/speaker, models; optionally a spoken + mic test."""
+    import sounddevice as sd
+    devs = audio_devices()
+    mme = [d for d in devs if d["api"] == "MME" and "Mapper" not in d["name"]]
+    din, dout = sd.default.device
+    mic = pick_device(os.environ.get("JARVIS_MIC"), "input", devs)
+    spk = pick_device(os.environ.get("JARVIS_SPEAKER"), "output", devs)
+    print("Microphones:")
+    for d in mme:
+        if d["inputs"]:
+            print(f"  {d['index']:>3}  {d['name']}{'   <- JARVIS uses this' if d['index'] == (mic if mic is not None else din) else ''}")
+    print("Speakers:")
+    for d in mme:
+        if d["outputs"]:
+            print(f"  {d['index']:>3}  {d['name']}{'   <- JARVIS uses this' if d['index'] == (spk if spk is not None else dout) else ''}")
+    if os.environ.get("JARVIS_MIC") and mic is None:
+        print(f"  (JARVIS_MIC={os.environ['JARVIS_MIC']!r} matches no microphone; using the default)")
+    if os.environ.get("JARVIS_SPEAKER") and spk is None:
+        print(f"  (JARVIS_SPEAKER={os.environ['JARVIS_SPEAKER']!r} matches no speaker; using the default)")
+    print("To change: add JARVIS_MIC=<number or part of the name> / JARVIS_SPEAKER=... to settings.cfg")
+    print(f"Wake word sensitivity: JARVIS_WAKE_THRESHOLD={WAKE_THRESHOLD} (higher = fewer false wakes)")
+    print("Speech models:", "ready" if prefetch_models(whisper_model) else "NOT downloaded (check internet)")
+    ok = 0
+    if speak:
+        sp = Speaker(device=spk)
+        print("Speaking a test sentence...")
+        sp.say("Testing, testing. If you can hear me, the speakers are working.")
+        sp.wait(30)
+    if listen_seconds:
+        import numpy as np
+        print(f"Listening for {listen_seconds:.0f} s: say something (nothing is saved)...")
+        audio = sd.rec(int(RATE * listen_seconds), samplerate=RATE, channels=1, dtype="int16", device=mic)
+        sd.wait()
+        a = audio[:, 0].astype(np.float32) / 32768.0
+        peak, rms = float(np.abs(a).max()) if a.size else 0.0, float(np.sqrt(np.mean(a ** 2))) if a.size else 0.0
+        if peak == 0:
+            print("Mic: complete silence. " + MIC_BLOCKED_HINT)
+            ok = 1
+        else:
+            print(f"Mic: working (loudest {peak:.0%}, average {rms:.1%})" +
+                  ("; that's very quiet: speak up or move closer" if peak < 0.05 else ""))
+            text = load_whisper(whisper_model).transcribe(a, language="en", vad_filter=True)[0]
+            print("Heard:", " ".join(s.text for s in text).strip() or "(no words)")
+    return ok
+
+
+class EchoFilter:
+    """Ignore JARVIS hearing itself through the speakers (idea from ethanplusai / isair).
+    Drops a transcript that is mostly words JARVIS said in the last `window` seconds; short replies
+    ('yes', 'stop', 'no thanks') always get through."""
+
+    WORD = re.compile(r"[a-z0-9']+")
+
+    def __init__(self, window: float = 20.0, short: int = 3, overlap: float = 0.7, clock=time.monotonic):
+        self.window, self.short, self.overlap, self.clock = window, short, overlap, clock
+        self.recent: list[tuple[float, set[str]]] = []
+
+    def spoke(self, sentence: str) -> None:
+        self.recent.append((self.clock(), set(self.WORD.findall(sentence.lower()))))
+
+    def is_echo(self, heard: str) -> bool:
+        words = self.WORD.findall((heard or "").lower())
+        if len(words) <= self.short:
+            return False
+        now = self.clock()
+        self.recent = [(t, w) for t, w in self.recent if now - t <= self.window]
+        said = set().union(*[w for _, w in self.recent]) if self.recent else set()
+        return sum(w in said for w in words) / len(words) >= self.overlap
 
 
 # ---------------------------------------------------------------------------
@@ -86,10 +201,13 @@ class SentenceSplitter:
 class Speaker:
     """Queue of sentences -> synthesis thread -> playback thread. stop() cuts it off instantly."""
 
-    def __init__(self, voice_hint: str | None = None, on_level: Callable[[float], None] | None = None):
+    def __init__(self, voice_hint: str | None = None, on_level: Callable[[float], None] | None = None,
+                 device: int | None = None):
         self.voice = voice_hint if (voice_hint and "Neural" in voice_hint) else VOICE
         self.local_hint = voice_hint if (voice_hint and "Neural" not in voice_hint) else None
         self.on_level = on_level
+        self.device = device if device is not None else pick_device(os.environ.get("JARVIS_SPEAKER"), "output")
+        self.echo = EchoFilter()
         self.text_q: queue.Queue = queue.Queue()
         self.pcm_q: queue.Queue = queue.Queue(maxsize=4)
         self._gen = 0                    # bumps on stop(), so stale audio is dropped
@@ -217,13 +335,14 @@ class Speaker:
             if gen != self._gen:
                 continue
             try:
+                self.echo.spoke(text)
                 if pcm is None:
                     self._speak_local(text)
                 else:
                     import numpy as np
                     import sounddevice as sd
                     data, sr = pcm
-                    sd.play(data, sr)
+                    sd.play(data, sr, device=self.device)
                     step = int(sr * 0.05)
                     for i in range(0, len(data), step):
                         if gen != self._gen:
@@ -255,7 +374,8 @@ def chime(kind: str = "listen") -> None:
             t = np.arange(int(sr * 0.07)) / sr
             env = np.minimum(1, np.minimum(t / 0.01, (t[-1] - t) / 0.03))
             parts.append(0.18 * np.sin(2 * np.pi * f * t) * env)
-        sd.play(np.concatenate(parts).astype(np.float32), sr)
+        sd.play(np.concatenate(parts).astype(np.float32), sr,
+                device=pick_device(os.environ.get("JARVIS_SPEAKER"), "output"))
     except Exception:
         pass
 
@@ -264,29 +384,69 @@ def chime(kind: str = "listen") -> None:
 # Listening
 # ---------------------------------------------------------------------------
 
+_PREFETCH = """
+import sys
+from faster_whisper import download_model
+download_model(sys.argv[1])
+import openwakeword
+openwakeword.utils.download_models(["hey_jarvis"])
+"""
+
+
+def prefetch_models(whisper_model: str = "base.en", timeout: float = 300, log_=print) -> bool:
+    """Download the speech models in a separate process with a time limit and one retry, so a stuck
+    download can't freeze JARVIS's startup (idea from isair/jarvis). True when they're on disk."""
+    import subprocess
+    import sys
+    env = {**os.environ, "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1"}
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run([sys.executable, "-c", _PREFETCH, whisper_model], env=env, timeout=timeout,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode == 0:
+                return True
+            why = (r.stderr.strip().splitlines() or ["unknown error"])[-1][:160]
+        except subprocess.TimeoutExpired:
+            why = f"took over {int(timeout)} s"
+        log_(f"Speech model download attempt {attempt} failed: {why}")
+    return False
+
+
+def load_whisper(name: str):
+    """Load from disk without touching the network; download (in a separate process) only if missing."""
+    from faster_whisper import WhisperModel
+    try:
+        return WhisperModel(name, device="auto", compute_type="int8", local_files_only=True)
+    except Exception:
+        if not prefetch_models(name):
+            raise RuntimeError("the speech recognition model couldn't be downloaded (check the internet)")
+        return WhisperModel(name, device="auto", compute_type="int8", local_files_only=True)
+
+
 class Ears:
-    def __init__(self, whisper_model: str = "base.en", wake_threshold: float = 0.5,
-                 hotkey: str = "ctrl+alt+j", on_level: Callable[[float], None] | None = None):
+    def __init__(self, whisper_model: str = "base.en", wake_threshold: float | None = None,
+                 hotkey: str = "ctrl+alt+j", on_level: Callable[[float], None] | None = None,
+                 device: int | None = None):
         import numpy as np
         import sounddevice as sd
-        from faster_whisper import WhisperModel
 
         self.np = np
-        self.stt = WhisperModel(whisper_model, device="auto", compute_type="int8")
-        self.threshold = wake_threshold
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        self.stt = load_whisper(whisper_model)
+        self.threshold = wake_threshold if wake_threshold is not None else WAKE_THRESHOLD
         self.on_level = on_level
         self.wake = threading.Event()
         self.rec_q: queue.Queue | None = None
         self.wake_q: queue.Queue = queue.Queue(maxsize=50)
+        self.frames_seen, self.loudest = 0, 0
         self.oww = None
         try:
-            import openwakeword
             from openwakeword.model import Model
             try:
-                openwakeword.utils.download_models(["hey_jarvis"])
+                self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
             except Exception:
-                pass
-            self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+                prefetch_models(whisper_model)
+                self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         except Exception as exc:
             log.warning("wake word unavailable (%s); use %s or type in the HUD", exc, hotkey)
         try:
@@ -294,13 +454,25 @@ class Ears:
             keyboard.add_hotkey(hotkey, self.wake.set)
         except Exception as exc:
             log.warning("hotkey unavailable: %s", exc)
-        self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME,
-                                     callback=self._on_audio)
-        self.stream.start()
+        self.device = device if device is not None else pick_device(os.environ.get("JARVIS_MIC"), "input")
+        try:
+            self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME,
+                                         callback=self._on_audio, device=self.device)
+            self.stream.start()
+        except Exception as exc:
+            raise RuntimeError(explain_audio_error(exc)) from exc
         threading.Thread(target=self._wake_loop, name="jarvis-wake", daemon=True).start()
+
+    @property
+    def mic_blocked(self) -> bool:
+        """True after ~2 s of perfect digital silence: Windows' microphone privacy switch, not a quiet room."""
+        return self.frames_seen >= 25 and self.loudest == 0
 
     def _on_audio(self, indata, frames, t, status):
         frame = indata[:, 0].copy()
+        if self.frames_seen < 1000:
+            self.frames_seen += 1
+            self.loudest = max(self.loudest, int(self.np.abs(frame.astype(self.np.int32)).max()) if frame.size else 0)
         if self.rec_q is not None:
             self.rec_q.put(frame)
         try:
@@ -383,21 +555,38 @@ class VoiceConfirmer:
         if self.hud:
             self.hud.set("confirm", f"Allow: {description}?")
         print(f"\n  JARVIS wants to {description}")
-        self.speaker.say(f"Before I go ahead: I'm about to {speakable(description)}. Shall I proceed?")
+        # The question itself avoids yes-words, so an echo of it can never approve anything.
+        question = f"I'd like to {speakable(description)}. Do I have your permission?"
+        self.speaker.say(question)
         await asyncio.to_thread(self.speaker.wait)
         for _ in range(2):
             chime("listen")
             audio = await asyncio.to_thread(self.ears.record_utterance, 7.0)
             heard = await asyncio.to_thread(self.ears.transcribe, audio)
             print(f"  You: {heard}")
-            if YES.search(heard or "") and not NO.search(heard or ""):
-                return True
-            if NO.search(heard or ""):
+            answer = spoken_answer(heard, question, self.speaker.echo)
+            if answer is not None:
+                if answer:
+                    return True
                 break
             self.speaker.say("Sorry, was that a yes?")
             await asyncio.to_thread(self.speaker.wait)
         self.speaker.say("Very well, I'll leave it.")
         return False
+
+
+def spoken_answer(heard: str, question: str = "", echo: EchoFilter | None = None) -> bool | None:
+    """True = yes, False = no, None = unclear. 'No' always wins. A yes only counts if it isn't just an
+    echo of JARVIS's own words: yes-words that were part of the question itself are ignored."""
+    heard = heard or ""
+    if echo is not None and echo.is_echo(heard):
+        return None
+    if NO.search(heard):
+        return False
+    asked = set(EchoFilter.WORD.findall(question.lower()))
+    yes_words = [m.group(0).lower() for m in YES.finditer(heard)]
+    fresh = [w for w in yes_words if not set(EchoFilter.WORD.findall(w)) <= asked]
+    return True if fresh else None
 
 
 def greeting(planner, address: str = "sir") -> str:
@@ -453,6 +642,9 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
         set_hud("listening")
         audio = await asyncio.to_thread(ears.record_utterance, start_timeout)
         text = await asyncio.to_thread(ears.transcribe, audio)
+        if text and speaker.echo.is_echo(text):
+            print(f"(ignored: heard my own voice: {text[:60]})")
+            text = ""
         if not text:
             set_hud("idle")
             return False

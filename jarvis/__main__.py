@@ -122,9 +122,15 @@ def run_voice(cfg, store, args) -> int:
             ears = Ears(args.whisper, on_level=level)
             report("SPEECH RECOGNITION", "ONLINE")
             report("WAKE WORD", "ARMED" if ears.oww else "HOTKEY ONLY (CTRL+ALT+J)", bool(ears.oww))
+            import time as _t
+            _t.sleep(2.2)
+            if ears.mic_blocked:
+                from .voice import MIC_BLOCKED_HINT
+                report("MICROPHONE", "BLOCKED BY WINDOWS", False)
+                print(MIC_BLOCKED_HINT)
         except Exception as exc:
             report("MICROPHONE", "UNAVAILABLE", False)
-            print(f"Microphone/voice recognition isn't available ({exc}). Type in the HUD instead.")
+            print(f"{exc} Type in the HUD instead.")
             ears = None
 
         async def go():
@@ -181,6 +187,10 @@ def main(argv=None) -> int:
     sp = sub.add_parser("course"); sp.add_argument("name")
     sp = sub.add_parser("ask"); sp.add_argument("question", nargs="+")
     sp = sub.add_parser("done"); sp.add_argument("id")
+    sp = sub.add_parser("audio", help="microphones, speakers and speech models")
+    sp.add_argument("--speak", action="store_true", help="say a test sentence")
+    sp.add_argument("--listen", type=float, default=0, metavar="SECONDS", help="test the microphone")
+    sp.add_argument("--whisper", default="base.en")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("voice")
@@ -199,6 +209,9 @@ def main(argv=None) -> int:
     if args.cmd == "doctor":
         from .doctor import run as doctor_run
         return doctor_run(cfg, store)
+    if args.cmd == "audio":
+        from .voice import audio_check
+        return audio_check(listen_seconds=args.listen, speak=args.speak, whisper_model=args.whisper)
     if args.cmd == "desktop":
         from . import desktop
         exe = desktop.installed_exe(cfg.data_dir)
