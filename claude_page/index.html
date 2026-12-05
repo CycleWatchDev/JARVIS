@@ -321,7 +321,7 @@ body.tdo .scrim{display:block}
         </div>
         <div class="sec">
           <h3>Phone</h3>
-          <form class="stack2" id="pForm"><input class="field" id="pTo" placeholder="To: start typing a contact" aria-label="Who to text" maxlength="60" autocomplete="off" list="pContacts"><datalist id="pContacts"></datalist><textarea class="field" id="pMsg" placeholder="Message" aria-label="Text message" maxlength="400"></textarea><button class="go2" id="pGo" type="submit">Text with Phone Link</button></form>
+          <form class="stack2" id="pForm"><input class="field" id="pTo" placeholder="To: a contact name or phone number" aria-label="Who to text" maxlength="60" autocomplete="off" list="pContacts"><datalist id="pContacts"></datalist><textarea class="field" id="pMsg" placeholder="Message" aria-label="Text message" maxlength="400"></textarea><button class="go2" id="pGo" type="submit">Text with Phone Link</button></form>
           <p class="hint" id="pNote">Your phone contacts appear here once the laptop link is on.</p>
           <p class="hint">JARVIS shows you the text on the laptop and sends it only after you say yes.</p>
         </div>
@@ -1094,7 +1094,7 @@ async function loadContacts(m) {
     const cs = (Array.isArray(p.contacts) ? p.contacts : []).map(c => String(c?.name ?? c ?? '').trim()).filter(Boolean).slice(0, 1000);
     const dl = $('pContacts'); dl.textContent = '';
     cs.forEach(n => { const o = document.createElement('option'); o.value = n; dl.append(o); });
-    $('pNote').textContent = cs.length ? `${cs.length} contacts from your phone. Start typing a name.` : String(p.note || 'No phone contacts found in Phone Link yet.');
+    $('pNote').textContent = cs.length ? `${cs.length} contacts from your phone. Start typing a name.` : 'No contacts file yet, so type a phone number. To text by name, export your contacts from your phone as a .vcf file and save it as contacts.vcf in the .jarvis folder in your user folder.';
   } catch (e) { $('pNote').textContent = 'Phone contacts are not available from the laptop yet.'; }
 }
 function addRes(label, text, ok) {
@@ -1127,7 +1127,10 @@ $('cForm').addEventListener('submit', async e => {
 $('pForm').addEventListener('submit', async e => {
   e.preventDefault(); const to = $('pTo').value.trim(), msg = $('pMsg').value.trim();
   if (!to || !msg) { (to ? $('pMsg') : $('pTo')).focus(); return; }
-  if (await laptopTask(`Send a text message with the Phone Link app to ${to}. The message is exactly: "${msg}". Show me the text and ask me before sending.`, `Text to ${clip(to, 30)}`, $('pGo'))) $('pMsg').value = '';
+  const task = `Text ${to} with send_text. The exact message: "${msg}"`;
+  if (task.length > 500) { addRes(`Text to ${clip(to, 30)}`, 'That message is too long for one text from here. Please shorten it.', false); return; }
+  $('pNote').textContent = 'JARVIS reads the text back on the laptop. It sends only if you say yes.';
+  if (await laptopTask(task, `Text to ${clip(to, 30)}`, $('pGo'))) $('pMsg').value = '';
 });
 const openComputer = () => { showTab('laptop', true); $('cIn').focus(); };
 $('compBtn').addEventListener('click', openComputer);
