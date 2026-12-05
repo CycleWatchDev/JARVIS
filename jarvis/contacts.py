@@ -153,9 +153,9 @@ def list_contacts(path: Path | None = None) -> dict:
     p = path or contacts_file()
     if not p.exists():
         return {"contacts": [], "note": (
-            "Phone Link keeps your contacts encrypted, so JARVIS can't list them. To see names here, "
-            f"export your contacts from your phone as a .vcf file and save it as {p}. You can still "
-            "type a name: JARVIS finds the number in Phone Link when it texts.")}
+            "Phone Link keeps your contacts encrypted, so JARVIS can't read them. To text by name, "
+            f"export your contacts from your phone as a .vcf file and save it as {p}. Until then, "
+            "type the phone number instead of a name.")}
     try:
         names = names_from_vcard(p.read_text(encoding="utf-8-sig", errors="replace"))
     except OSError:

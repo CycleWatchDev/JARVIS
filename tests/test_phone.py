@@ -265,3 +265,9 @@ def test_contacts_page_still_gets_names_only(vcf, monkeypatch):
     from jarvis.contacts import list_contacts
     flat = json.dumps(list_contacts(vcf))
     assert "555" not in flat and "Mom" in flat
+
+
+def test_no_contacts_note_matches_what_send_text_can_do(tmp_path):
+    from jarvis import contacts
+    note = contacts.list_contacts(tmp_path / "missing.vcf")["note"]
+    assert "phone number" in note and "finds the number in Phone Link" not in note
