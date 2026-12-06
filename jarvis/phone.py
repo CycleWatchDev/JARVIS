@@ -269,6 +269,10 @@ def build_phone_tools(confirmer, phone=None, contacts_path=None):
         except Exception:
             return _err("Phone Link didn't respond the way I expected, so nothing was sent.")
         ok = bool(confirmer) and await confirmer.ask(f'text {who["label"]}: "{message}"')
+        audit = getattr(confirmer, "journal", None)
+        if audit:                                     # the wording stays out of the log
+            audit.record("approved" if ok else "declined", f'text {who["label"].split(" (")[0]}',
+                         "texts always need your yes")
         if not ok:
             return _text("The user didn't say yes, so the text wasn't sent; the draft is still in Phone "
                          "Link. Don't retry or send it another way.")

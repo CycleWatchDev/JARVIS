@@ -25,6 +25,7 @@
     x: '<path d="M7 7l10 10M17 7L7 17"/>',
     text: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
     play: '<path d="M8 5l11 7-11 7z"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
@@ -32,6 +33,7 @@
   const PANELS = [
     ["text", "Text someone", ""],
     ["memory", "Memory", "What JARVIS remembers about you"],
+    ["safety", "Safety", "What JARVIS refused or asked first"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
     ["downloads", "Downloads", ""],
@@ -224,7 +226,7 @@
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
         : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
-        : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : [];
+        : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
     if (panel === k) renderPanel();
     if (!quiet && ["apps", "files", "downloads", "windows"].includes(k)) $("dSearch").focus();
@@ -296,6 +298,48 @@
       await api().memory_clear(); toast("JARVIS's memory is empty."); reload();
     };
     body.append(all);
+  }
+
+  function renderSafety(body) {
+    const d = panelData || {};
+    const items = d.items || [], sum = d.summary || {};
+    body.append(el("div", "hint-text", "Every time JARVIS refused something or checked with you first, and why. Actions it's allowed to do on its own are only counted."));
+    if (d.error) { body.append(el("div", "empty", d.error)); return; }
+    const stats = el("div", "safety-stats");
+    [["checked", "Actions checked"], ["refused", "Refused"], ["approved", "You said yes"], ["declined", "You said no"]].forEach(([k, label]) => {
+      const c = el("div", "safety-stat " + k);
+      c.append(el("div", "n", String(sum[k] || 0)), el("div", "l", label));
+      stats.append(c);
+    });
+    body.append(stats);
+    if (sum.after_outside) body.append(el("div", "hint-text", `${sum.after_outside} of these happened after JARVIS had read outside content (a page, an email, the screen), when the rules get stricter.`));
+    if (!items.length) { body.append(el("div", "empty", "Nothing yet. When JARVIS refuses something or asks before doing it, it shows up here.")); return; }
+    const find = el("label", "field"); find.style.margin = "0 4px 8px";
+    const fi = el("input"); fi.placeholder = "Find in the log"; find.append(fi);
+    if (items.length > 8) body.append(find);
+    const list = el("div"); body.append(list);
+    const TAG = { refused: ["Refused", "bad"], approved: ["You said yes", "ok"], declined: ["You said no", "warn"] };
+    const draw = () => {
+      list.textContent = "";
+      const q = fi.value.trim().toLowerCase();
+      items.filter((it) => !q || [it.what, it.why, it.request, it.tainted].join(" ").toLowerCase().includes(q)).forEach((it) => {
+        const r = el("div", "row safety-row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+        const tx = el("div", "txt");
+        const [tagText, tagCls] = TAG[it.kind] || [it.kind, ""];
+        const head = el("div", "t1"); head.style.whiteSpace = "normal";
+        head.append(el("span", "safety-tag " + tagCls, tagText), document.createTextNode(" " + it.what));
+        tx.append(head);
+        const chain = [];
+        if (it.request) chain.push("You asked: “" + it.request + "”");
+        if (it.tainted) chain.push("It had read " + it.tainted);
+        if (it.why) chain.push("Why: " + it.why);
+        chain.forEach((c) => { const t = el("div", "t2", c); t.style.whiteSpace = "normal"; tx.append(t); });
+        r.append(tx, el("div", "meta", it.t ? ago(Date.parse(it.t) / 1000) : ""));
+        list.append(r);
+      });
+    };
+    fi.oninput = draw;
+    draw();
   }
 
   function renderPanel() {
@@ -374,6 +418,8 @@
       renderText(body);
     } else if (k === "memory") {
       renderMemory(body);
+    } else if (k === "safety") {
+      renderSafety(body);
     } else if (k === "settings") {
       const s = panelData || {};
       const toggle = (key, label, sub) => {

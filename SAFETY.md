@@ -119,6 +119,20 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
   reading the screen; the video's title is never passed to Claude.
 - A web search followed by reading the article is automatic; opening a page with a query in its
   address after reading something needs a yes.
+- The orb's Screen button and "where do I click?" use `look_at_screen` (a picture of the screen the
+  mouse is on, sent only to Claude, never saved; it taints the request) and `point_on_screen`, which
+  draws rings and short labels over the screen. Pointing stays automatic after looking: the marks
+  never click or type, clicks pass straight through them, and they fade on their own
+  (`tests/test_pointer_and_safety_log.py`).
+
+## The safety log
+
+Every refusal and every "Shall I proceed?" (with your answer) is written to the laptop's database
+and shown on the app's Safety page: what JARVIS wanted to do, why the rule applied, what outside
+content it had read, and what you asked. Actions it may do by itself are only counted. Web
+addresses are cut to their site name, known secret values and long numbers are hidden, and texts are
+logged as "text Mom", never their wording (`jarvis/safety_log.py`,
+`tests/test_pointer_and_safety_log.py`).
 
 ## Known limits (not fixable in the policy alone)
 

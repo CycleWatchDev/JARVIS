@@ -573,7 +573,8 @@ def fresh_pages(storage: Path) -> bool:
 
 
 SCREEN_HELP = ("Look at my screen with look_at_screen and help me with what's on it. Say briefly what "
-               "it is, then explain it or tell me the next step. If it's schoolwork, walk me through how "
+               "it is, then explain it or tell me the next step, and point at the right spot with "
+               "point_on_screen when that's clearer than words. If it's schoolwork, walk me through how "
                "to do it instead of just giving the answers. Don't click or type anything.")
 
 GMAIL_TASK = ("Using my Gmail connection, list my 8 most recent unread emails in the inbox. Read only: "
@@ -799,6 +800,15 @@ class Api:
             return {"ok": True, "items": self._memory().items()}
         except Exception:
             return {"ok": False, "items": [], "error": "JARVIS's memory isn't available right now."}
+
+    def safety_log(self) -> dict:
+        """The Safety page: what JARVIS refused or asked about, newest first, with totals."""
+        planner = self._ui.planner
+        if planner is None:
+            return {"ok": False, "items": [], "summary": {}, "error": "The safety log isn't available right now."}
+        from ..safety_log import SafetyLog
+        log_ = SafetyLog(planner.s)
+        return {"ok": True, "items": log_.items(), "summary": log_.summary()}
 
     def memory_add(self, text: str) -> dict:
         return self._memory().add(text, source="you")

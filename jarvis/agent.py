@@ -271,11 +271,15 @@ def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
     reset by Jarvis.stream at each new request (a handler without one never forgets a taint)."""
     from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
     from .policy import ALLOW, CONFIRM, Turn, describe
+    from .safety_log import journal
 
     turn = turn if turn is not None else Turn()
 
     async def can_use_tool(tool_name: str, tool_input: dict, context):
         d = turn.decide(tool_name, tool_input)
+        audit = journal(confirmer)                   # the app's Safety page
+        if audit:
+            audit.checked()
         if d.action == ALLOW:
             turn.saw(tool_name, tool_input)          # before it runs: no later call can race ahead
             return PermissionResultAllow()
@@ -285,6 +289,9 @@ def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
                 desc += f" (I've read {d.tainted} while doing this, so I'm checking with you)"
             ok = await confirmer.ask(desc)
             log(f"[{'approved' if ok else 'declined'}] {desc}")
+            if audit:
+                audit.record("approved" if ok else "declined", describe(tool_name, tool_input),
+                             d.reason, d.tainted)
             if ok:
                 turn.saw(tool_name, tool_input)
                 return PermissionResultAllow()
@@ -292,6 +299,8 @@ def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
                                                 "way; say it wasn't done.")
         if d.tainted:
             log(f"[refused after reading {d.tainted}] {desc}")
+        if audit:
+            audit.record("refused", desc, d.reason, d.tainted)
         return PermissionResultDeny(message=d.reason or "Not permitted.")
 
     return can_use_tool
@@ -324,6 +333,9 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     from .phone import build_phone_tools
     from .systools import build_system_tools
     confirmer = confirmer or Confirmer()       # one object: the permission handler and send_text ask alike
+    from .safety_log import SafetyLog
+    if getattr(confirmer, "journal", None) is None:
+        confirmer.journal = SafetyLog(store)   # what it refused or asked about: the app's Safety page
     tools = build_tools(cfg, store, client) + build_system_tools(store) + build_phone_tools(confirmer) + [
         connections_tool(status if status is not None else {})]
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
@@ -558,6 +570,8 @@ class Jarvis:
         await self.revive_desktop()
         now_local = utcnow().astimezone(self.store.tz)
         self.turn.reset()               # a new request in the user's own words starts untainted
+        if getattr(self.confirmer, "journal", None) is not None:
+            self.confirmer.journal.request = text
         calls: dict[str, tuple[str, dict]] = {}
         if self._unfinished:
             await self._drain()

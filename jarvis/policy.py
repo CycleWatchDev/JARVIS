@@ -30,7 +30,7 @@ SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
     "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
-    "look_at_screen",
+    "look_at_screen", "point_on_screen",
 }
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
@@ -41,7 +41,8 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
 # every click made "play a YouTube video" a string of yes/no questions.
 OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
-                "add_task", "snooze", "mark_done", "reopen"}
+                "add_task", "snooze", "mark_done", "reopen",
+                "point_on_screen"}   # only draws marks that clicks pass through: fine after looking
 
 # JARVIS's own tools that send, but ask the user themselves after preparing the draft, so the user
 # hears exactly what will go out (send_text: Phone Link). Allowed to start untainted; refused outright
