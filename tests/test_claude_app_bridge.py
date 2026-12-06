@@ -488,3 +488,16 @@ def test_the_apps_own_quiet_task_keeps_its_format(host, loop):
     assert r["ok"] and r["summary"].count("\n") == 1
     assert j.prompts == ["list my unread email"]
     assert ("thinking", "") in hud.seen and not any("Claude app" in line for _, line in hud.seen)
+
+
+def test_stopping_never_hangs_even_right_after_starting(bridge_path, loop):
+    """stop() used to wait forever for a handshake when the accept thread had already ended."""
+    import threading as _t
+
+    def churn():
+        for _ in range(30):
+            bridge.BridgeHost(ScriptedJarvis(), loop).start().stop()
+    th = _t.Thread(target=churn, daemon=True)
+    th.start()
+    th.join(20)
+    assert not th.is_alive(), "BridgeHost.stop() hung"

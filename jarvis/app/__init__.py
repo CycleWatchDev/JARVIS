@@ -186,7 +186,7 @@ class AppUI:
             "J.A.R.V.I.S. orb", url=str(WEB / "orb.html"), js_api=self.api, frameless=True, easy_drag=False,
             on_top=True, transparent=True, width=ORB_W, height=ORB_H, hidden=True,
             background_color="#020508")
-        self.main.events.loaded += lambda: self._ready["main"].set()
+        self.main.events.loaded += self._main_loaded
         self.orb.events.loaded += self._orb_loaded
         self.orb.events.shown += self._orb_loaded
         self.main.events.closed += self._closed
@@ -293,6 +293,11 @@ class AppUI:
 
     def _push(self, msg: dict) -> None:
         self._out.put(msg)
+
+    def _main_loaded(self) -> None:
+        self._ready["main"].set()
+        from . import splash
+        splash.close()                               # the app's own launch screen takes over
 
     def _orb_loaded(self) -> None:
         self._ready["orb"].set()
@@ -783,8 +788,8 @@ class Api:
         except Exception:
             info["quiet_now"] = False
         try:
-            startup = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/JARVIS.bat"
-            info["starts_with_windows"] = startup.exists()
+            startup = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup"
+            info["starts_with_windows"] = (startup / "JARVIS.lnk").exists() or (startup / "JARVIS.bat").exists()
         except Exception:
             info["starts_with_windows"] = False
         return info

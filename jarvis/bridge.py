@@ -170,8 +170,11 @@ class BridgeHost:
                 self.path.unlink()
         except (OSError, ValueError):
             pass
-        try:                             # wake the accept() so the thread can end
-            Client(self._listener.address, authkey=self._key).close()
+        # Wake the accept() so its thread can end. No authkey here: with one, Client waits for the
+        # server's challenge, and if the accept thread has already left its loop nobody sends it,
+        # so stop() (and JARVIS's shutdown) hung forever. A plain connect never waits for a reply.
+        try:
+            Client(self._listener.address).close()
         except Exception:
             pass
         try:
@@ -184,6 +187,8 @@ class BridgeHost:
             try:
                 conn = self._listener.accept()
             except AuthenticationError:
+                if self._stopping.is_set():
+                    return                # stop()'s own wake-up call
                 log.warning("bridge: refused a connection with the wrong key")
                 continue
             except (OSError, EOFError):

@@ -1,40 +1,49 @@
-"""Stage 7: the Startup-folder launcher really starts JARVIS (the old one never did)."""
-import subprocess
-import sys
-import time
-
+"""Starting with Windows: a Startup-folder shortcut to the JARVIS app (no console window)."""
 import pytest
 
 from jarvis import setup_wizard as sw
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows launcher")
-def test_launcher_runs_start_jarvis_even_with_spaces_in_the_path(tmp_path):
-    root = tmp_path / "My Projects" / "JARVIS"
-    root.mkdir(parents=True)
-    marker = root / "started.txt"
-    (root / "Start JARVIS.bat").write_bytes(f'@echo off\r\necho ok> "{marker}"\r\nexit\r\n'.encode())
-    launcher = tmp_path / "JARVIS.bat"
-    launcher.write_bytes(sw.startup_script(root).encode())
-    subprocess.run(["cmd", "/c", str(launcher)], timeout=30, capture_output=True)
-    for _ in range(50):
-        if marker.exists():
-            break
-        time.sleep(0.1)
-    assert marker.exists(), "the launcher did not start Start JARVIS.bat"
-
-
-def test_on_off_status_and_the_old_broken_launcher(tmp_path, monkeypatch):
+@pytest.fixture
+def fake_shortcuts(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    from jarvis.app import icon
+    made = []
+
+    def make_shortcut(lnk, ico):
+        lnk.parent.mkdir(parents=True, exist_ok=True)
+        lnk.write_text("shortcut")
+        made.append(lnk)
+    monkeypatch.setattr(icon, "make_shortcut", make_shortcut)
+    monkeypatch.setattr(icon, "ensure_icon", lambda data_dir=None: tmp_path / "jarvis.ico")
+    return made
+
+
+def test_on_off_and_status(fake_shortcuts):
     assert sw.startup_status() == "off"
     sf = sw.set_startup(True)
-    assert sf.name == "JARVIS.bat" and "Startup" in str(sf.parent)
+    assert sf.name == "JARVIS.lnk" and sf.parent.name == "Startup" and fake_shortcuts == [sf]
     assert sw.startup_status() == "on"
-    assert b"\\\"" not in sf.read_bytes()              # no backslash-quotes: cmd can't read them
-    sf.write_bytes(b'@echo off\r\nstart "JARVIS" /min cmd /c "\\"C:\\JARVIS\\Start JARVIS.bat\\""\r\n')
-    assert sw.startup_status() == "outdated"
     sw.set_startup(False)
     assert sw.startup_status() == "off" and not sf.exists()
+
+
+def test_the_old_console_launcher_is_replaced(fake_shortcuts):
+    old = sw.old_startup_file()
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b'@echo off\r\nstart "JARVIS" /min "C:\\JARVIS\\Start JARVIS.bat"\r\n')
+    assert sw.startup_status() == "outdated"
+    sw.set_startup(True)
+    assert not old.exists() and sw.startup_status() == "on"
+
+
+def test_the_startup_shortcut_opens_the_app_without_a_console(tmp_path, monkeypatch):
+    from jarvis.app import icon
+    ran = []
+    monkeypatch.setattr(icon.subprocess, "run", lambda cmd, **k: ran.append(cmd[-1]))
+    monkeypatch.setattr(icon, "_set_app_id", lambda lnk: None)
+    icon.make_shortcut(tmp_path / "Startup" / "JARVIS.lnk", tmp_path / "jarvis.ico")
+    assert "pythonw.exe" in ran[0] and "'-m jarvis voice'" in ran[0]
 
 
 def test_start_jarvis_does_not_pause_when_already_running():

@@ -191,32 +191,35 @@ def add_to_claude_desktop(cfg_path: Path, python: str, env_file: Path) -> None:
     cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def startup_folder() -> Path:
+    return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup"
+
+
 def startup_file() -> Path:
-    return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup" / "JARVIS.bat"
+    """A shortcut to the JARVIS app (pythonw, the arc-reactor icon): no console window at sign-in."""
+    return startup_folder() / "JARVIS.lnk"
 
 
-def startup_script(project_root: Path = PROJECT_ROOT) -> str:
-    """Runs Start JARVIS minimized at sign-in. The old line, cmd /c "\"...\"", used backslash
-    quotes, which cmd doesn't understand, so it never started anything."""
-    target = Path(project_root) / "Start JARVIS.bat"
-    return f'@echo off\r\ncd /d "{project_root}"\r\nstart "JARVIS" /min "{target}"\r\n'
+def old_startup_file() -> Path:
+    """The old launcher: a .bat that ran Start JARVIS.bat, leaving a console window on the taskbar."""
+    return startup_folder() / "JARVIS.bat"
 
 
 def set_startup(on: bool) -> Path:
     sf = startup_file()
     if on:
-        sf.parent.mkdir(parents=True, exist_ok=True)
-        sf.write_bytes(startup_script().encode("utf-8"))
+        from .app.icon import ensure_icon, make_shortcut
+        make_shortcut(sf, ensure_icon())
     elif sf.exists():
         sf.unlink()
+    old_startup_file().unlink(missing_ok=True)
     return sf
 
 
 def startup_status() -> str:
-    sf = startup_file()
-    if not sf.exists():
-        return "off"
-    return "on" if sf.read_bytes().decode("utf-8", "replace") == startup_script() else "outdated"
+    if startup_file().exists():
+        return "on"
+    return "outdated" if old_startup_file().exists() else "off"
 
 
 def make_shortcuts(startup: bool, desktop: bool) -> None:

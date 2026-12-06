@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 
 from .config import Config
@@ -96,6 +97,8 @@ def run_voice(cfg, store, args) -> int:
                                        boot=play, music=play, on_boot_done=booted.set)
                 boot = hud
         except Exception as exc:
+            from .app import splash
+            splash.close()
             logging.getLogger("jarvis").warning("JARVIS app unavailable, using the small HUD: %s: %s", type(exc).__name__, exc)
             print(f"(JARVIS app unavailable, using the small HUD: {exc})")
             hud = boot = None
@@ -239,6 +242,8 @@ def run_voice(cfg, store, args) -> int:
 
 def main(argv=None) -> int:
     utf8_console()
+    from .windowless import hide_child_consoles
+    hide_child_consoles()          # started from the icon: no "claude" console window to close by mistake
     p = argparse.ArgumentParser(prog="jarvis")
     p.add_argument("--env", default=None, help="path to .env")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -311,8 +316,8 @@ def main(argv=None) -> int:
             set_startup(args.action == "on")
         print({"on": "JARVIS starts by itself when you sign in to Windows.",
                "off": "JARVIS does not start with Windows (turn on: python -m jarvis startup on).",
-               "outdated": "The startup launcher is an old, broken one: run python -m jarvis startup on "
-                           "to replace it."}[startup_status()])
+               "outdated": "JARVIS starts with Windows through the old launcher, which leaves a console "
+                           "window open: run python -m jarvis startup on to switch to the app."}[startup_status()])
         return 0
     if args.cmd == "shortcuts":
         from .app.icon import install
@@ -401,9 +406,15 @@ def main(argv=None) -> int:
                     pass
             print(f"{exc} Say \"Hey Jarvis\" to it, or close it before starting another.")
             return 2
+        splash = None
+        if args.cmd == "voice" and not getattr(args, "no_hud", False) and os.environ.get("JARVIS_APP", "1") != "0":
+            from .app import splash                  # something on screen at once, so nobody clicks twice
+            splash.show()
         try:
             return run_voice(cfg, store, args) if args.cmd == "voice" else run_daemon(cfg, store)
         finally:
+            if splash:
+                splash.close()
             lock.release()
     return 1
 
