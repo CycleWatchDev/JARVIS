@@ -243,6 +243,7 @@ def main(argv=None) -> int:
     sp = sub.add_parser("voice-enroll", help="teach JARVIS your voice so it ignores other people")
     sp.add_argument("--forget", action="store_true", help="delete the voiceprint")
     sp.add_argument("--status", action="store_true", help="is a voiceprint saved?")
+    sp.add_argument("--test", action="store_true", help="score a few clips against the voiceprint")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("startup", help="start JARVIS when you sign in to Windows")
@@ -268,7 +269,7 @@ def main(argv=None) -> int:
         return voicematch_run(args.clips, args.start, args.end, args.apply)
     if args.cmd == "voice-enroll":
         from .voiceid import enroll_cli
-        return enroll_cli(cfg.data_dir, forget=args.forget, status=args.status)
+        return enroll_cli(cfg.data_dir, forget=args.forget, status=args.status, test=args.test)
     if args.cmd == "audio":
         from .voice import audio_check
         return audio_check(listen_seconds=args.listen, speak=args.speak, whisper_model=args.whisper)

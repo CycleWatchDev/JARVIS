@@ -122,6 +122,16 @@ class VoiceID:
         with self._lock:
             return self._load() is not None
 
+    def details(self) -> dict:
+        """What the saved voiceprint says about itself (numbers only)."""
+        import numpy as np
+        try:
+            with np.load(self.file) as z:
+                return {"clips": int(z["clips"]), "threshold": float(z["threshold"]),
+                        "consistency": float(z["consistency"]) if "consistency" in z else None}
+        except Exception:
+            return {}
+
     @property
     def threshold(self) -> float:
         with self._lock:
@@ -160,7 +170,10 @@ class VoiceID:
             return "unknown"
         if s is None:
             return "unknown"
-        return "you" if s >= self.threshold else "someone else"
+        t = self.threshold
+        v = "you" if s >= t else "someone else"
+        log.info("voice check: score %.2f, needs %.2f -> %s", s, t, v)   # numbers only, never audio
+        return v
 
     # --- enrolling ------------------------------------------------------------------------
     def enroll(self, clips) -> dict:
@@ -185,7 +198,7 @@ class VoiceID:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_name(self.file.stem + ".tmp.npz")
         np.savez(tmp, vector=vector, threshold=np.float32(threshold), clips=np.int32(len(vecs)),
-                 created=np.float64(time.time()))
+                 consistency=np.float32(min(loo)), created=np.float64(time.time()))
         os.replace(tmp, self.file)
         with self._lock:
             self._mtime = None
@@ -242,15 +255,47 @@ def trim(audio, frame: int = 320):
     return audio[a * frame: b * frame]
 
 
-def enroll_cli(data_dir: Path, forget: bool = False, status: bool = False) -> int:
+def test_cli(vid: "VoiceID", tries: int = 6, record=None) -> int:
+    """Records a few clips and prints how each one scores, so the user can check it on themselves and
+    on someone else. Nothing is saved."""
+    if not vid.enrolled:
+        print("No voiceprint yet. Run: python -m jarvis voice-enroll")
+        return 1
+    if record is None:
+        from .voice import pick_device
+        device = pick_device(os.environ.get("JARVIS_MIC"), "input")
+        record = lambda: record_clip(device=device)
+    print("\nVoice check: say anything when it says GO (then let someone else try).\n"
+          f"A score of {vid.threshold:.2f} or more counts as you. Nothing is saved.\n")
+    for i in range(1, tries + 1):
+        input(f"  {i}/{tries}  press Enter, then talk... ")
+        print("        GO", flush=True)
+        clip = record()
+        s = vid.score(clip)
+        if s is None:
+            print("        too short or too quiet to judge")
+        else:
+            print(f"        score {s:.2f} -> {'YOU' if s >= vid.threshold else 'someone else'}")
+    return 0
+
+
+def enroll_cli(data_dir: Path, forget: bool = False, status: bool = False, test: bool = False) -> int:
     vid = VoiceID(data_dir)
     if forget:
         print("Voiceprint deleted. JARVIS will listen to anyone again." if vid.forget()
               else "There was no voiceprint to delete.")
         return 0
     if status:
-        print(f"Voiceprint: {'saved' if vid.enrolled else 'none'} (match level {vid.threshold:.2f}).")
+        if not vid.enrolled:
+            print("Voiceprint: none. JARVIS listens to anyone.")
+            return 0
+        d = vid.details()
+        c = d.get("consistency")
+        print(f"Voiceprint: saved, {d.get('clips', '?')} clips, match level {vid.threshold:.2f}"
+              + (f", recordings matched each other at {c:.2f}" if c is not None else "") + ".")
         return 0
+    if test:
+        return test_cli(vid)
     try:
         ensure_model(data_dir)
     except VoiceIDError as exc:

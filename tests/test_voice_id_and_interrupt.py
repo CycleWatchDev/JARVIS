@@ -67,6 +67,33 @@ def test_forget_and_reenroll_take_effect_while_running(vid, tmp_path):
     assert other_instance.verdict(clip("other")) == "unknown"     # notices the file is gone
 
 
+def test_voice_checks_are_logged_as_numbers_and_status_shows_the_fit(vid, caplog, capsys, monkeypatch):
+    import logging
+    from jarvis.voiceid import enroll_cli
+    vid.enroll([clip("me"), clip("me2"), clip("me"), clip("me2"), clip("me")])
+    with caplog.at_level(logging.INFO, logger="jarvis.voiceid"):
+        vid.verdict(clip("other"))
+    line = [r.getMessage() for r in caplog.records if "voice check" in r.getMessage()][0]
+    assert line.startswith("voice check: score 0.") and line.endswith("someone else")
+    d = vid.details()
+    assert d["clips"] == 5 and 0 < d["consistency"] <= 1
+    monkeypatch.setattr("jarvis.voiceid.VoiceID", lambda data_dir: vid)
+    enroll_cli(vid.data_dir, status=True)
+    assert "matched each other at" in capsys.readouterr().out
+
+
+def test_voice_test_mode_scores_clips_without_saving(vid, capsys, monkeypatch):
+    from jarvis.voiceid import test_cli
+    vid.enroll([clip("me")] * 5)
+    before = vid.file.stat().st_mtime
+    clips = iter([clip("me"), clip("other"), clip("me", 0.2)])
+    monkeypatch.setattr("builtins.input", lambda *a: "")
+    assert test_cli(vid, tries=3, record=lambda: next(clips)) == 0
+    out = capsys.readouterr().out
+    assert "-> YOU" in out and "-> someone else" in out and "too short" in out
+    assert vid.file.stat().st_mtime == before
+
+
 def test_voice_check_trouble_never_blocks_anyone(tmp_path):
     def broken(audio):
         raise RuntimeError("model missing")
