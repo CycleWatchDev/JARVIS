@@ -96,6 +96,7 @@ def run_voice(cfg, store, args) -> int:
                                        boot=play, music=play, on_boot_done=booted.set)
                 boot = hud
         except Exception as exc:
+            logging.getLogger("jarvis").warning("JARVIS app unavailable, using the small HUD: %s: %s", type(exc).__name__, exc)
             print(f"(JARVIS app unavailable, using the small HUD: {exc})")
             hud = boot = None
     if not args.no_hud and hud is None:

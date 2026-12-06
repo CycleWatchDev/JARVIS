@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import queue
+import sys
 import threading
 import time
 from collections import deque
@@ -318,6 +319,44 @@ class AppUI:
             pass
         threading.Thread(target=self._sender, name="jarvis-app-push", daemon=True).start()
         threading.Thread(target=self._follower, name="jarvis-app-follow", daemon=True).start()
+        threading.Thread(target=self._watchdog, name="jarvis-app-watchdog", daemon=True).start()
+
+    def _watchdog(self) -> None:
+        """If the window stops responding ("Python is not responding"), writes where every thread
+        was to logs/app-hang.txt. faulthandler's own thread does the writing, so it works even when
+        Python itself is stuck. Code locations only: no messages, no settings."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        import faulthandler
+        try:
+            folder = self.data_dir / "logs"
+            folder.mkdir(parents=True, exist_ok=True)
+            fh = open(folder / "app-hang.txt", "a", encoding="utf-8")
+        except OSError:
+            return
+        self._ready["main"].wait(60)
+        try:
+            hwnd = int(self.main.native.Handle.ToInt64())
+        except Exception:
+            return
+        hung_since = None
+        while not self.closed:
+            if ctypes.windll.user32.IsHungAppWindow(hwnd):
+                if hung_since is None:
+                    hung_since = time.time()
+                    fh.write(f"\n=== window not responding at {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+                    fh.flush()
+                    faulthandler.dump_traceback(file=fh, all_threads=True)
+                    fh.flush()
+            elif hung_since is not None:
+                fh.write(f"=== responding again after {time.time() - hung_since:.0f} s ===\n")
+                fh.flush()
+                hung_since = None
+            # a backstop if Python itself is stuck and this loop can't run: dump after 20 s of silence
+            faulthandler.dump_traceback_later(20, repeat=False, file=fh)
+            time.sleep(1)
+        faulthandler.cancel_dump_traceback_later()
 
     def _sender(self) -> None:
         """Batches updates to the page ~20 times a second, so the brain thread never waits on the UI."""
