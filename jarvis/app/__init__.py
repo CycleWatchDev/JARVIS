@@ -263,6 +263,7 @@ class AppUI:
 
     def run(self) -> None:
         storage = self.data_dir / "webview"
+        fresh_pages(storage)
         self.webview.start(self._started, gui="edgechromium", http_server=True, private_mode=False,
                            storage_path=str(storage))
         self.closed = True
@@ -520,6 +521,39 @@ class AppUI:
         if r.get("ok"):
             self._gmail = (time.time(), out)
         return out
+
+
+def pages_version() -> str:
+    """A fingerprint of the app's own page files (web/)."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(WEB.rglob("*")):
+        if f.is_file():
+            h.update(f.relative_to(WEB).as_posix().encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def fresh_pages(storage: Path) -> bool:
+    """The app window caches its page files, so after an update it could keep showing the old
+    page. When the files changed, empty that file cache (settings and sign-ins are kept)."""
+    import shutil
+    stamp = storage / "pages.version"
+    now = pages_version()
+    try:
+        if stamp.read_text(encoding="utf-8").strip() == now:
+            return False
+    except OSError:
+        pass
+    profile = storage / "EBWebView" / "Default"
+    for name in ("Cache", "Code Cache", "Service Worker"):
+        shutil.rmtree(profile / name, ignore_errors=True)
+    try:
+        storage.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(now, encoding="utf-8")
+    except OSError:
+        pass
+    return True
 
 
 SCREEN_HELP = ("Look at my screen with look_at_screen and help me with what's on it. Say briefly what "

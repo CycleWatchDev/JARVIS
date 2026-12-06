@@ -405,3 +405,16 @@ def test_clicking_the_icon_again_brings_the_app_up(ui):
     ui.closed = True
     assert not ui.hidden and not icon.show_request_file(ui.data_dir).exists()
     assert "show" in ui.main.calls
+
+
+def test_an_update_empties_the_window_page_cache_but_keeps_settings(tmp_path):
+    from jarvis.app import fresh_pages
+    profile = tmp_path / "EBWebView" / "Default"
+    for name in ("Cache", "Code Cache", "Local Storage"):
+        (profile / name).mkdir(parents=True)
+        (profile / name / "f").write_text("x")
+    assert fresh_pages(tmp_path)                       # new page files: old copies are dropped
+    assert not (profile / "Cache").exists() and not (profile / "Code Cache").exists()
+    assert (profile / "Local Storage" / "f").exists()   # settings and sign-ins stay
+    (profile / "Cache").mkdir()
+    assert not fresh_pages(tmp_path) and (profile / "Cache").exists()   # same files: cache kept
