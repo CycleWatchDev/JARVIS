@@ -402,10 +402,26 @@ class AppUI:
             if self._orb_pos is None:
                 self._place_orb(force=True)
             self.orb.show()
-            self.orb.on_top = True
+            self._keep_orb_on_top()
             self._pin_everywhere()
         except Exception:
             pass
+
+    def _keep_orb_on_top(self) -> None:
+        """The orb is created always-on-top; this only re-asserts it. Never `orb.on_top = True`:
+        pywebview sets that property from this (non-window) thread while holding Python's lock, and
+        if the window thread needs the lock at that moment both wait forever ("Python is not
+        responding" after shrinking to the orb). ctypes lets go of the lock while Windows works."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        try:
+            hwnd = int(self.orb.native.Handle.ToInt64())
+        except Exception:
+            return
+        HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = -1, 0x1, 0x2, 0x10
+        ctypes.windll.user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                                          SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
 
     def _place_orb(self, force: bool = False) -> None:
         from .system import cursor_monitor

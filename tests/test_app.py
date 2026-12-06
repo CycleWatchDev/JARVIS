@@ -231,6 +231,22 @@ def test_shrink_and_expand_swap_the_windows(ui):
     assert not ui.hidden and "show" in ui.main.calls and "hide" in ui.orb.calls
 
 
+def test_shrinking_never_sets_on_top_from_a_background_thread(ui):
+    # pywebview sets on_top from the calling thread while holding Python's lock: a deadlock with the
+    # window thread ("Python is not responding" after shrinking). The orb is created on top instead.
+    class Watch(type(ui.orb)):
+        def __setattr__(self, name, value):
+            if name == "on_top":
+                set_later.append(value)
+            object.__setattr__(self, name, value)
+    set_later = []
+    ui.orb.__class__ = Watch
+    for _ in range(3):
+        ui.shrink()
+        ui.expand()
+    assert ui.orb.calls.count("show") == 3 and set_later == []
+
+
 def test_orb_window_floats_and_main_is_frameless(ui):
     assert ui.orb.kw["on_top"] and ui.orb.kw["hidden"] and ui.orb.kw["frameless"]
     assert ui.main.kw["frameless"] and ui.main.kw["url"].endswith("index.html")
