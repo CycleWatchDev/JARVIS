@@ -265,6 +265,7 @@ def main(argv=None) -> int:
     sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("startup", help="start JARVIS when you sign in to Windows")
     sp.add_argument("action", choices=["on", "off", "status"])
+    sub.add_parser("shortcuts", help="put a JARVIS icon on the Desktop and in the Start menu")
     sp = sub.add_parser("voice")
     sp.add_argument("--whisper", default="base.en")
     sp.add_argument("--voice-name", default=None,
@@ -311,6 +312,11 @@ def main(argv=None) -> int:
                "off": "JARVIS does not start with Windows (turn on: python -m jarvis startup on).",
                "outdated": "The startup launcher is an old, broken one: run python -m jarvis startup on "
                            "to replace it."}[startup_status()])
+        return 0
+    if args.cmd == "shortcuts":
+        from .app.icon import install
+        for lnk in install(cfg.data_dir):
+            print(f"Added {lnk}")
         return 0
     if args.cmd == "setup":
         from .setup_wizard import run
@@ -385,6 +391,13 @@ def main(argv=None) -> int:
         try:
             lock = SingleInstance(cfg.data_dir).acquire()
         except AlreadyRunning as exc:
+            if args.cmd == "voice":              # the icon was clicked again: bring the running app up
+                try:
+                    from .app.icon import allow_focus, show_request_file
+                    allow_focus()
+                    show_request_file(cfg.data_dir).write_text("show", encoding="utf-8")
+                except OSError:
+                    pass
             print(f"{exc} Say \"Hey Jarvis\" to it, or close it before starting another.")
             return 2
         try:

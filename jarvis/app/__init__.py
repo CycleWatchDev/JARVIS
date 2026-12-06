@@ -159,6 +159,17 @@ class AppUI:
         self._orb_monitor = None
         self._last_reply = ""
         self.api = Api(self)
+        from . import icon as app_icon
+        self._icon = app_icon
+        app_icon.claim_app_id()
+        try:
+            self.icon_file = app_icon.ensure_icon(self.data_dir)
+        except Exception:
+            self.icon_file = None
+        try:
+            app_icon.show_request_file(self.data_dir).unlink(missing_ok=True)
+        except OSError:
+            pass
         intro = None
         if boot and music:
             try:
@@ -376,10 +387,38 @@ class AppUI:
         except Exception:
             pass
 
+    def _set_icon(self) -> None:
+        if not self.icon_file:
+            return
+        try:
+            self._icon.set_window_icon(int(self.main.native.Handle.ToInt64()), self.icon_file)
+        except Exception:
+            pass
+
+    def _bring_up(self) -> None:
+        """The JARVIS icon was clicked while JARVIS was running: show the full app in front."""
+        self.expand()                                # the same steps as the orb's Open button
+        try:
+            import ctypes
+            if ctypes.windll.user32.IsIconic(int(self.main.native.Handle.ToInt64())):
+                self.main.restore()                  # it was minimized
+        except Exception:
+            pass
+
     def _follower(self) -> None:
-        """Moves the orb to whichever screen the mouse is on (when 'follow' is on)."""
+        """Moves the orb to whichever screen the mouse is on (when 'follow' is on), and answers a
+        second click on the JARVIS icon."""
+        request = self._icon.show_request_file(self.data_dir)
+        self._ready["main"].wait(30)
+        self._set_icon()
         while not self.closed:
             time.sleep(0.6)
+            if request.exists():
+                try:
+                    request.unlink()
+                except OSError:
+                    pass
+                self._bring_up()
             if self.hidden and self.prefs.values.get("follow", True):
                 try:
                     self._place_orb()

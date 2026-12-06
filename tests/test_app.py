@@ -365,3 +365,43 @@ def test_reactor_ignition_follows_the_spec():
     assert songs.RI_BPM == 152 and abs(7 * songs.RI_BAR - 11.05) < 0.01
     assert abs(songs.note_freq("A4") - 440) < 1e-9 and abs(songs.note_freq("D2") - 73.42) < 0.01
     assert songs.TIMING["reactor_ignition"]["hit"] == round(4 * songs.RI_BAR * 1000)     # the bar-5 crash
+
+
+# --- the app icon and shortcuts ---------------------------------------------------------------------
+
+def test_the_icon_is_drawn_at_every_size(tmp_path):
+    from PIL import Image
+    from jarvis.app import icon
+    assert icon.draw(64).size == (64, 64) and icon.draw(64).mode == "RGBA"
+    p = icon.ensure_icon(tmp_path)
+    assert p.parent == tmp_path and p.suffix == ".ico"
+    with Image.open(p) as im:
+        assert {(16, 16), (32, 32), (256, 256)} <= set(im.info["sizes"])
+
+
+def test_shortcuts_open_the_app_without_a_console(tmp_path, monkeypatch):
+    from jarvis.app import icon
+    ran = []
+    monkeypatch.setattr(icon.subprocess, "run", lambda cmd, **k: ran.append(cmd[-1]))
+    monkeypatch.setattr(icon, "_set_app_id", lambda lnk: None)
+    icon.make_shortcut(tmp_path / "it's here" / "JARVIS.lnk", tmp_path / "jarvis.ico")
+    ps = ran[0]
+    assert "pythonw.exe" in ps and "'-m jarvis voice'" in ps and "it''s here" in ps   # quotes escaped
+    assert "jarvis.ico,0" in ps
+
+
+def test_clicking_the_icon_again_brings_the_app_up(ui):
+    from jarvis.app import icon
+    ui.shrink()
+    assert ui.hidden
+    ui._ready["main"].set()
+    icon.show_request_file(ui.data_dir).write_text("show")
+    import threading, time
+    threading.Thread(target=ui._follower, daemon=True).start()
+    for _ in range(40):
+        if not ui.hidden:
+            break
+        time.sleep(0.05)
+    ui.closed = True
+    assert not ui.hidden and not icon.show_request_file(ui.data_dir).exists()
+    assert "show" in ui.main.calls

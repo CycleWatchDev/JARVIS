@@ -17,3 +17,4 @@ miniaudio>=1.59
 numpy
 sounddevice
 uv
+pillow>=10.0                  # draws the app icon
