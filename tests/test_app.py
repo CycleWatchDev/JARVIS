@@ -155,6 +155,25 @@ def test_intro_is_built_once_and_cached(tmp_path):
     p = score.ensure_intro(tmp_path)
     t = p.stat().st_mtime_ns
     assert score.ensure_intro(tmp_path).stat().st_mtime_ns == t and p.read_bytes()[:4] == b"RIFF"
+    assert score.ensure_intro(tmp_path, "no such song").name == p.name      # unknown -> the default
+
+
+@pytest.mark.parametrize("song", ["thunderstrike", "iron_anthem", "overdrive", "trailer"])
+def test_every_launch_song_hits_on_the_ignition_mark(song):
+    import numpy as np
+    from jarvis.app import score
+    from jarvis.app.songs import compose_song
+    mix = compose_song(song)
+    assert mix.shape == (int(score.LENGTH * score.SR), 2) and np.isfinite(mix).all()
+    hit = int(score.IGNITION * score.SR)
+    assert np.abs(mix[hit:hit + 4000]).mean() > np.abs(mix[hit - 4000:hit]).mean()
+
+
+def test_song_pref_only_takes_known_songs(tmp_path):
+    p = Prefs(tmp_path)
+    assert p.set("song", "trailer")["song"] == "trailer"
+    with pytest.raises(ValueError):
+        p.set("song", "../../evil")
 
 
 # --- the window logic, with a fake window ------------------------------------------------------------

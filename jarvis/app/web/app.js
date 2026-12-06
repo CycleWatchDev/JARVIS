@@ -24,6 +24,7 @@
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     x: '<path d="M7 7l10 10M17 7L7 17"/>',
     text: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+    play: '<path d="M8 5l11 7-11 7z"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
@@ -220,7 +221,7 @@
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "activity" ? (await a.hello()).activity : k === "settings" ? await a.about()
+        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
         : k === "text" ? await a.text_contacts() : [];
     } catch (e) { panelData = []; }
     if (panel === k) renderPanel();
@@ -316,8 +317,19 @@
         t.onclick = async () => { prefs = await api().set_pref(key, !prefs[key]); t.classList.toggle("on", !!prefs[key]); };
         r.append(tx, t); body.append(r);
       };
-      toggle("music", "Launch music", "The hard-rock intro when JARVIS starts. Always silent during school hours.");
+      toggle("music", "Launch music", "The hard-rock intro every time JARVIS starts.");
       toggle("follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
+      body.append(el("div", "group-label", "Launch song"));
+      (s.songs || []).forEach((song) => {
+        const r = el("div", "row" + (song.on ? " sel" : ""));
+        const play = el("button", "mini"); play.innerHTML = icon("play"); play.title = "Play it";
+        play.onclick = (e) => { e.stopPropagation(); api().preview_song(song.key); };
+        const tx = el("div", "txt"); tx.append(el("div", "t1", song.title), el("div", "t2", song.desc));
+        const mark = el("span", "chip" + (song.on ? " done" : ""), song.on ? "Selected" : "Use");
+        r.append(play, tx, mark);
+        r.onclick = async () => { prefs = await api().set_pref("song", song.key); openPanel("settings", true); toast(song.title + " will play at launch"); };
+        body.append(r);
+      });
       const info = (k1, v) => { const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t2", k1), el("div", "t1", v)); r.append(tx); body.append(r); };
       info("Voice", s.voice || "");
       info("Wake", s.wake || "");

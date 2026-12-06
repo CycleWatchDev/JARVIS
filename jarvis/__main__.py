@@ -89,10 +89,11 @@ def run_voice(cfg, store, args) -> int:
         try:                                  # the JARVIS app: full window + the orb that follows you
             from . import app as jarvis_app
             if jarvis_app.available():
-                from .quiet import quiet_now
                 play = os.environ.get("JARVIS_BOOT", "1") != "0"
+                # the launch music plays even in quiet hours (the user's choice, 2026-12-06);
+                # Settings > Launch music turns it off
                 hud = jarvis_app.AppUI(on_submit=typed.put, on_stop=stop_task.set, cfg=cfg, planner=Planner(store),
-                                       boot=play, music=play and not quiet_now(cfg), on_boot_done=booted.set)
+                                       boot=play, music=play, on_boot_done=booted.set)
                 boot = hud
         except Exception as exc:
             print(f"(JARVIS app unavailable, using the small HUD: {exc})")

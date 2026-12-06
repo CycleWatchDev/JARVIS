@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 WEB = Path(__file__).with_name("web")
 WAKES = ("listening", "thinking", "speaking", "confirm")
-PREF_DEFAULTS = {"music": True, "sounds": True, "follow": True, "volume": 0.8}
+PREF_DEFAULTS = {"music": True, "sounds": True, "follow": True, "volume": 0.8, "song": "ignition"}
 ORB_W, ORB_H = 360, 84
 
 
@@ -50,7 +50,12 @@ class Prefs:
         if key not in PREF_DEFAULTS:
             raise KeyError(key)
         kind = type(PREF_DEFAULTS[key])
-        value = max(0.0, min(1.0, float(value))) if kind is float else bool(value)
+        if kind is str:
+            from .songs import SONGS
+            if value not in SONGS:
+                raise ValueError(value)
+        else:
+            value = max(0.0, min(1.0, float(value))) if kind is float else bool(value)
         self.values[key] = value
         try:
             self.file.parent.mkdir(parents=True, exist_ok=True)
@@ -158,7 +163,7 @@ class AppUI:
         if boot and music:
             try:
                 from .score import ensure_intro
-                intro = ensure_intro(WEB / "audio").name
+                intro = ensure_intro(WEB / "audio", self.prefs.values.get("song", "ignition")).name
             except Exception as exc:
                 log.warning("launch music unavailable: %s", type(exc).__name__)
         self.intro = intro
@@ -509,20 +514,42 @@ class Api:
         if not u.intro:
             return False
         try:
-            import wave
-            import numpy as np
-            import sounddevice as sd
-            from ..voice import pick_device
-            with wave.open(str(WEB / "audio" / u.intro), "rb") as w:
-                rate = w.getframerate()
-                pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
-            vol = float(u.prefs.values.get("volume", 0.8))
-            sd.play((pcm.astype(np.float32) / 32768.0) * vol, rate,
-                    device=pick_device(os.environ.get("JARVIS_SPEAKER"), "output"))
+            self._play(WEB / "audio" / u.intro)
             return True
         except Exception as exc:
             log.warning("launch music didn't play: %s", type(exc).__name__)
             return False
+
+    def songs(self) -> list[dict]:
+        from .songs import SONGS
+        cur = self._ui.prefs.values.get("song", "ignition")
+        return [{"key": k, "title": t, "desc": d, "on": k == cur} for k, (t, d) in SONGS.items()]
+
+    def preview_song(self, key: str) -> bool:
+        """Plays a launch song now (the Settings preview)."""
+        from .songs import SONGS
+        if key not in SONGS:
+            return False
+        try:
+            from .score import ensure_intro
+            path = ensure_intro(WEB / "audio", key)
+            self._play(path)
+            return True
+        except Exception as exc:
+            log.warning("preview didn't play: %s", type(exc).__name__)
+            return False
+
+    def _play(self, path) -> None:
+        import wave
+        import numpy as np
+        import sounddevice as sd
+        from ..voice import pick_device
+        with wave.open(str(path), "rb") as w:
+            rate = w.getframerate()
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
+        vol = float(self._ui.prefs.values.get("volume", 0.8))
+        sd.play((pcm.astype(np.float32) / 32768.0) * vol, rate,
+                device=pick_device(os.environ.get("JARVIS_SPEAKER"), "output"))
 
     def stop_intro(self) -> None:
         try:

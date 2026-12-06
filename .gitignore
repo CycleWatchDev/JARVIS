@@ -19,3 +19,4 @@ logs/
 
 # Built on first launch (jarvis/app/score.py)
 jarvis/app/web/audio/
+music_drafts/

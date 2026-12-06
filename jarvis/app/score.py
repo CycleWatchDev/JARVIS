@@ -202,9 +202,10 @@ def compose(seed: int = 7):
     return mix / (np.max(np.abs(mix)) + 1e-9) * 0.9
 
 
-def wav_bytes(seed: int = 7) -> bytes:
+def wav_bytes(mix=None) -> bytes:
+    """A stereo float mix (default: this file's song) as 16-bit WAV bytes."""
     np = _np()
-    pcm = (compose(seed) * 32767).astype("<i2")
+    pcm = ((compose() if mix is None else mix) * 32767).astype("<i2")
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(2)
@@ -214,14 +215,16 @@ def wav_bytes(seed: int = 7) -> bytes:
     return buf.getvalue()
 
 
-def ensure_intro(folder: Path) -> Path:
-    """The intro as a WAV in `folder`, built once per VERSION."""
-    p = Path(folder) / f"intro-v{VERSION}.wav"
+def ensure_intro(folder: Path, song: str = "ignition") -> Path:
+    """The launch song as a WAV in `folder`, built once per song and VERSION."""
+    from .songs import SONGS, compose_song
+    song = song if song in SONGS else "ignition"
+    p = Path(folder) / f"intro-{song}-v{VERSION}.wav"
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        for old in p.parent.glob("intro-v*.wav"):
+        for old in list(p.parent.glob(f"intro-{song}-v*.wav")) + list(p.parent.glob("intro-v*.wav")):
             old.unlink(missing_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_bytes(wav_bytes())
+        tmp.write_bytes(wav_bytes(compose_song(song)))
         tmp.replace(p)
     return p
