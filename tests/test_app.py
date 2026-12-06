@@ -328,10 +328,36 @@ def test_importing_a_phone_export(texting, tmp_path):
     exp = tmp_path / "export.vcf"
     exp.write_text("BEGIN:VCARD\nFN:Ann Lee\nTEL;TYPE=CELL:+1 555 555 0101\nEND:VCARD\n"
                    "BEGIN:VCARD\nFN:No Number\nEND:VCARD\n", encoding="utf-8")
-    assert texting.import_file(str(exp)) == {"ok": True, "count": 1}
+    assert texting.import_file(str(exp)) == {"ok": True, "count": 1, "replaced": False}
     texting.add_contact("Mum", "5555550142")
     assert [c["name"] for c in texting.contacts()["contacts"]] == ["Ann Lee", "Mum"]
+    assert texting.import_file(str(exp))["count"] == 0                  # adding twice doesn't duplicate
     assert not texting.import_file(str(tmp_path / "notes.txt"))["ok"]
+
+
+def test_replacing_all_contacts_keeps_a_backup(texting, tmp_path):
+    texting.add_contact("Mum", "5555550142")
+    exp = tmp_path / "export.vcf"
+    exp.write_text("BEGIN:VCARD\nFN:Ann Lee\nTEL;TYPE=CELL:+1 555 555 0101\nEND:VCARD\n", encoding="utf-8")
+    assert texting.import_file(str(exp), replace=True) == {"ok": True, "count": 1, "replaced": True}
+    assert [c["name"] for c in texting.contacts()["contacts"]] == ["Ann Lee"]
+    assert "Mum" in texting.path.with_suffix(".vcf.bak").read_text(encoding="utf-8")
+
+
+def test_removing_and_editing_contacts(texting):
+    texting.add_contact("Mum", "5555550142")
+    texting.add_contact("Bob", "5555550177")
+    assert not texting.edit_contact("Bob", "mum")["ok"]                 # name taken
+    assert not texting.edit_contact("Bob", "Bob", "nope")["ok"]
+    assert texting.edit_contact("Bob", "Robert", "") == {"ok": True, "name": "Robert"}
+    assert texting.edit_contact("robert", "Robert", "555-555-0188")["ok"]
+    assert {"name": "Robert", "ending": "0188"} in texting.contacts()["contacts"]
+    from jarvis.contacts import find_contact
+    assert find_contact("robert", texting.path)["name"] == "Robert"
+    assert texting.remove_contact("MUM") == {"ok": True}
+    assert not texting.remove_contact("Mum")["ok"]
+    assert [c["name"] for c in texting.contacts()["contacts"]] == ["Robert"]
+    assert texting.phone.drafts == [] and texting.phone.sent == 0
 
 
 def test_reactor_ignition_follows_the_spec():

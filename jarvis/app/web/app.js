@@ -84,7 +84,7 @@
   }
   function addMsg(who, text) {
     const box = $("chat");
-    if (chatEmpty) { box.textContent = ""; chatEmpty = false; }
+    if (chatEmpty) { box.textContent = ""; chatEmpty = false; document.querySelector(".stage").classList.add("talking"); }
     const m = el("div", "msg " + who, text);
     box.append(m);
     while (box.children.length > 60) box.firstChild.remove();
@@ -414,13 +414,18 @@
       panelData = await api().text_contacts(); renderPanel();
     };
     addBox.append(addName, addNum, addBtn); body.append(addBox);
-    const imp = el("button", "mini", "Import contacts file (.vcf)…"); imp.style.margin = "0 4px 10px";
-    imp.onclick = async () => {
-      const r = await api().text_import();
-      if (r && r.ok) { toast(`Imported ${r.count} contacts.`); panelData = await api().text_contacts(); renderPanel(); }
+    const impRow = el("div"); impRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 10px";
+    const doImport = async (replace) => {
+      if (replace && contacts.length && !(await confirmBox("Replace all contacts?",
+        `Your ${contacts.length} saved contacts will be swapped for the ones in the file you pick. A backup of the old list is kept on the laptop.`, "Pick a file"))) return;
+      const r = await api().text_import(replace);
+      if (r && r.ok) { toast(replace ? `Replaced: ${r.count} contacts.` : `Added ${r.count} new contacts.`); panelData = await api().text_contacts(); renderPanel(); }
       else if (r && r.error) toast(r.error);
     };
-    body.append(imp);
+    const impAdd = el("button", "mini", "Import .vcf: add to my contacts"); impAdd.onclick = () => doImport(false);
+    const impRep = el("button", "mini danger", "Import .vcf: replace all"); impRep.onclick = () => doImport(true);
+    impRow.append(impAdd, impRep);
+    body.append(impRow);
     if (!contacts.length) {
       const how = el("div", "t2", "No contacts on this laptop yet. Phone Link keeps your phone's contacts locked, so "
         + "JARVIS can't read them. Save people above, or export your contacts as a .vcf file "
@@ -428,9 +433,45 @@
       how.style.cssText = "padding:4px 8px;white-space:normal;color:var(--faint);font-size:12px";
       body.append(how);
     }
-    contacts.slice(0, 300).forEach((c) => {
-      body.append(rowEl(glyph(c.name), c.name, "Mobile ending " + c.ending, "", () => { textDraft.to = c.name; renderPanel(); }));
-    });
+    const cf = el("label", "field"); cf.style.margin = "0 4px 6px";
+    const cfi = el("input"); cfi.placeholder = "Find a contact"; cf.append(cfi);
+    if (contacts.length > 8) body.append(cf);
+    const list = el("div"); body.append(list);
+    const drawContacts = () => {
+      list.textContent = "";
+      const q = cfi.value.trim().toLowerCase();
+      contacts.filter((c) => !q || c.name.toLowerCase().includes(q)).slice(0, 400).forEach((c) => {
+        const r = rowEl(glyph(c.name), c.name, "Mobile ending " + c.ending, "", () => { textDraft.to = c.name; renderPanel(); });
+        const ed = el("button", "mini act", "Edit");
+        ed.onclick = (e) => { e.stopPropagation(); editRow(r, c); };
+        const rm = el("button", "mini danger act", "Remove");
+        rm.onclick = async (e) => {
+          e.stopPropagation();
+          if (!(await confirmBox(`Remove ${c.name}?`, "They'll be taken off JARVIS's contacts on this laptop (not off your phone).", "Remove"))) return;
+          const res = await api().text_remove_contact(c.name);
+          if (!res.ok) { toast(res.error); return; }
+          toast(`Removed ${c.name}`); panelData = await api().text_contacts(); renderPanel();
+        };
+        r.append(ed, rm);
+        list.append(r);
+      });
+    };
+    const editRow = (r, c) => {
+      const f = el("div"); f.style.cssText = "display:flex;gap:6px;padding:6px 4px 10px";
+      const n = el("input", "slim"); n.value = c.name;
+      const num = el("input", "slim"); num.placeholder = `New number (now …${c.ending})`;
+      const ok = el("button", "mini", "Save"), no = el("button", "mini", "Cancel");
+      ok.onclick = async () => {
+        const res = await api().text_edit_contact(c.name, n.value, num.value);
+        if (!res.ok) { toast(res.error); return; }
+        toast(`Saved ${res.name}`); panelData = await api().text_contacts(); renderPanel();
+      };
+      no.onclick = () => f.remove();
+      f.append(n, num, ok, no);
+      r.after(f); n.focus();
+    };
+    cfi.oninput = drawContacts;
+    drawContacts();
     if (textDraft.to) showSug(); else to.focus();
   }
 

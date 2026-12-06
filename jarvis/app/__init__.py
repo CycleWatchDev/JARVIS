@@ -656,7 +656,13 @@ class Api:
     def text_add_contact(self, name: str, number: str) -> dict:
         return self._ui.texting.add_contact(name, number)
 
-    def text_import(self) -> dict:
+    def text_remove_contact(self, name: str) -> dict:
+        return self._ui.texting.remove_contact(name)
+
+    def text_edit_contact(self, name: str, new_name: str, new_number: str = "") -> dict:
+        return self._ui.texting.edit_contact(name, new_name, new_number)
+
+    def text_import(self, replace: bool = False) -> dict:
         try:
             picked = self._ui.main.create_file_dialog(self._ui.webview.OPEN_DIALOG, allow_multiple=False,
                                                       file_types=("Contacts (*.vcf)",))
@@ -664,7 +670,8 @@ class Api:
             return {"ok": False, "error": "Couldn't open the file picker."}
         if not picked:
             return {"ok": False}
-        return self._ui.texting.import_file(picked[0] if isinstance(picked, (list, tuple)) else picked)
+        return self._ui.texting.import_file(picked[0] if isinstance(picked, (list, tuple)) else picked,
+                                            replace=bool(replace))
 
     # queue
     def queue_add(self, text: str) -> list[dict]:

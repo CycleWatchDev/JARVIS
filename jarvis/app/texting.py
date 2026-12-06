@@ -80,25 +80,82 @@ class Texting:
             f.write(_vcard(name, num))
         return {"ok": True, "name": name}
 
-    def import_file(self, source: str) -> dict:
-        """Adds the contacts in a .vcf the user picked (their phone's export) to JARVIS's contacts."""
+    def _cards(self) -> list[dict]:
         from ..contacts import cards_from_vcard
-        src = Path(source)
-        if src.suffix.lower() != ".vcf" or not src.is_file():
-            return {"ok": False, "error": "Pick a contacts file that ends in .vcf."}
-        text = src.read_text(encoding="utf-8-sig", errors="replace")
-        n = len([c for c in cards_from_vcard(text) if c["numbers"]])
-        if not n:
-            return {"ok": False, "error": "That file has no contacts with phone numbers."}
+        p = self.path
+        if not p.exists():
+            return []
+        return [c for c in cards_from_vcard(p.read_text(encoding="utf-8-sig", errors="replace")) if c["numbers"]]
+
+    def _write(self, cards: list[dict]) -> None:
+        """Rewrites the contacts file (a backup of the old one is kept as contacts.vcf.bak)."""
         p = self.path
         p.parent.mkdir(parents=True, exist_ok=True)
         if p.exists():
             shutil.copyfile(p, p.with_suffix(".vcf.bak"))
-            with open(p, "a", encoding="utf-8", newline="") as f:
-                f.write("\r\n" + text)
-        else:
-            p.write_text(text, encoding="utf-8")
-        return {"ok": True, "count": n}
+        out = []
+        for c in cards:
+            safe = re.sub(r"[\r\n;,\\]", " ", c["name"]).strip()
+            tels = "".join(f"TEL;TYPE={'CELL' if k == 'cell' else 'VOICE'}:{n}\r\n" for k, n in c["numbers"])
+            out.append(f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{safe}\r\n{tels}END:VCARD\r\n")
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text("".join(out), encoding="utf-8", newline="")
+        tmp.replace(p)
+
+    def remove_contact(self, name: str) -> dict:
+        key = " ".join(str(name or "").split()).casefold()
+        cards = self._cards()
+        keep = [c for c in cards if c["name"].casefold() != key]
+        if len(keep) == len(cards):
+            return {"ok": False, "error": "That contact isn't there any more."}
+        self._write(keep)
+        return {"ok": True}
+
+    def edit_contact(self, name: str, new_name: str, new_number: str = "") -> dict:
+        """Renames a contact and/or gives it a new mobile number (blank keeps the old number)."""
+        from ..phone import normalize_number
+        key = " ".join(str(name or "").split()).casefold()
+        new_name = " ".join(str(new_name or "").split())[:80] or None
+        num = None
+        if str(new_number or "").strip():
+            num = normalize_number(new_number)
+            if not num:
+                return {"ok": False, "error": "That doesn't look like a phone number."}
+        cards = self._cards()
+        hits = [c for c in cards if c["name"].casefold() == key]
+        if not hits:
+            return {"ok": False, "error": "That contact isn't there any more."}
+        if new_name and new_name.casefold() != key and any(c["name"].casefold() == new_name.casefold() for c in cards):
+            return {"ok": False, "error": f"You already have a contact called {new_name}."}
+        first = hits[0]
+        merged = {"name": new_name or first["name"],
+                  "numbers": [("cell", num)] if num else [n for c in hits for n in c["numbers"]]}
+        out, placed = [], False
+        for c in cards:
+            if c["name"].casefold() == key:
+                if not placed:
+                    out.append(merged)
+                    placed = True
+            else:
+                out.append(c)
+        self._write(out)
+        return {"ok": True, "name": merged["name"]}
+
+    def import_file(self, source: str, replace: bool = False) -> dict:
+        """Adds the contacts in a .vcf the user picked (their phone's export) to JARVIS's contacts,
+        or, with replace, makes them JARVIS's only contacts (the old file is kept as a backup)."""
+        from ..contacts import cards_from_vcard
+        src = Path(source)
+        if src.suffix.lower() != ".vcf" or not src.is_file():
+            return {"ok": False, "error": "Pick a contacts file that ends in .vcf."}
+        new = [c for c in cards_from_vcard(src.read_text(encoding="utf-8-sig", errors="replace")) if c["numbers"]]
+        if not new:
+            return {"ok": False, "error": "That file has no contacts with phone numbers."}
+        have = [] if replace else self._cards()
+        names = {c["name"].casefold() for c in have}
+        added = [c for c in new if c["name"].casefold() not in names and not names.add(c["name"].casefold())]
+        self._write(have + added)
+        return {"ok": True, "count": len(added), "replaced": bool(replace)}
 
     # --- sending ------------------------------------------------------------------------------
     def prepare(self, to: str, message: str) -> dict:
