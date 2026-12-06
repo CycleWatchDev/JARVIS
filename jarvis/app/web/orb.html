@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>J.A.R.V.I.S. orb</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none;
+    font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #d9f5ff; -webkit-font-smoothing: antialiased; }
+  .pill { position: absolute; inset: 6px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 6px; border-radius: 40px;
+    background: rgba(3, 11, 17, .86); border: 1px solid rgba(110, 220, 255, .22);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .04); }
+  .pill::after { content: ""; position: absolute; left: 70px; right: 30px; top: -1px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(79, 209, 255, .8), transparent); }
+  #orb { width: 66px; height: 66px; flex: none; cursor: pointer; border-radius: 50%; }
+  .txt { flex: 1; min-width: 0; }
+  .k { font: 600 9px "Cascadia Mono", Consolas, monospace; letter-spacing: .3em; color: #4fd1ff; text-transform: uppercase; }
+  .k.thinking { color: #ffb85c; } .k.confirm { color: #ff626e; }
+  #line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e8faff; margin-top: 2px; }
+  .btns { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; padding: 6px 6px 6px 28px;
+    border-radius: 0 40px 40px 0; background: linear-gradient(90deg, transparent, rgba(3, 11, 17, .96) 30%); opacity: 0; transition: opacity .2s; }
+  .pill:hover .btns { opacity: 1; }
+  .btns button { width: 28px; height: 28px; border-radius: 8px; border: 0; background: rgba(110, 220, 255, .08); color: #9fdcf0; cursor: pointer; display: grid; place-items: center; }
+  .btns button:hover { background: rgba(110, 220, 255, .18); color: #fff; }
+  .btns button.stop { background: rgba(255, 98, 110, .16); color: #ffc9ce; }
+  svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+  <div class="pill pywebview-drag-region">
+    <canvas id="orb" title="Open JARVIS"></canvas>
+    <div class="txt pywebview-drag-region"><div class="k pywebview-drag-region" id="k">Standing by</div><div id="line" class="pywebview-drag-region">Say “Hey Jarvis”</div></div>
+    <div class="btns">
+      <button id="stop" class="stop" title="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      <button id="talk" title="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button id="open" title="Open JARVIS"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M10 20H4v-6"/></svg></button>
+    </div>
+  </div>
+  <script src="core.js"></script>
+  <script src="orb.js"></script>
+</body>
+</html>

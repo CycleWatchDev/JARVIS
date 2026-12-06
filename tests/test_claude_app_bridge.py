@@ -471,3 +471,20 @@ def test_listen_tool_is_offered_to_the_page():
     tools = {t.name: t for t in _a.run(laptop_mcp.build_server().list_tools())}
     assert {"status", "run_task", "list_contacts", "listen"} <= set(tools)
     assert tools["listen"].annotations.destructive_hint is False
+
+
+def test_the_apps_own_quiet_task_keeps_its_format(host, loop):
+    """The JARVIS app's Gmail summary: no Claude-app note, lines kept, not shown as a chat line."""
+    class Hud:
+        def __init__(self):
+            self.seen = []
+
+        def set(self, state, line=""):
+            self.seen.append((state, line))
+    hud = Hud()
+    j = ScriptedJarvis(reply="Ann | Lunch | About lunch\nBob | Test | About Friday's test")
+    h = host(j, hud=hud)
+    r = asyncio.run_coroutine_threadsafe(h.run_task("list my unread email", quiet=True), loop).result(10)
+    assert r["ok"] and r["summary"].count("\n") == 1
+    assert j.prompts == ["list my unread email"]
+    assert ("thinking", "") in hud.seen and not any("Claude app" in line for _, line in hud.seen)

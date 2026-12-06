@@ -16,3 +16,6 @@ __pycache__/
 *.db-shm
 *.log
 logs/
+
+# Built on first launch (jarvis/app/score.py)
+jarvis/app/web/audio/

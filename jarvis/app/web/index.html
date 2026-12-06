@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>J.A.R.V.I.S.</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="backdrop"></div>
+
+<!-- ======================= launch sequence ======================= -->
+<div id="boot">
+  <canvas id="bootfx"></canvas>
+  <div class="b-head" id="bHead">J.A.R.V.I.S.<small>SUIT INTERFACE &nbsp;//&nbsp; COLD START</small></div>
+  <svg id="helmet" viewBox="0 0 400 400" aria-hidden="true">
+    <g class="glow">
+      <path class="hp" d="M200 40 C270 40 318 88 324 158 L328 228 C328 280 300 320 262 346 L230 364 L170 364 L138 346 C100 320 72 280 72 228 L76 158 C82 88 130 40 200 40 Z"/>
+      <path class="hp" d="M200 96 L268 120 L282 200 L262 290 L228 332 L172 332 L138 290 L118 200 L132 120 Z"/>
+      <path class="hp" d="M142 186 L186 178 L200 191 L214 178 L258 186 L251 207 L214 211 L200 201 L186 211 L149 207 Z"/>
+      <path class="hp" d="M200 40 L200 96 M132 120 L96 112 M268 120 L304 112 M118 200 L78 206 M282 200 L322 206"/>
+      <path class="hp" d="M170 296 L230 296 M176 308 L224 308 M182 320 L218 320 M138 290 L104 300 M262 290 L296 300"/>
+      <circle class="hp" cx="80" cy="236" r="15"/><circle class="hp" cx="320" cy="236" r="15"/>
+      <path class="hp" d="M160 140 L200 128 L240 140 M150 240 L172 262 M250 240 L228 262"/>
+    </g>
+    <g id="callouts" opacity="0">
+      <polyline class="callout" points="258,192 330,150 392,150"/><text x="336" y="144">OPTICS</text>
+      <polyline class="callout" points="320,236 372,286 440,286"/><text x="380" y="280">COMMS</text>
+      <polyline class="callout" points="200,46 250,4 330,4"/><text x="256" y="-2">NEURAL LINK</text>
+      <polyline class="callout" points="200,312 140,384 60,384"/><text x="60" y="378">VOCAL</text>
+    </g>
+  </svg>
+  <canvas id="bootCore" class="b-core"></canvas>
+  <div class="b-checks" id="bChecks"></div>
+  <div class="b-side" id="bSide"></div>
+  <div class="b-power" id="bPower"><div class="lab"><span>POWER</span><span id="bPct">0%</span></div><div class="track"><div class="fill" id="bFill"></div></div></div>
+  <div class="b-final" id="bFinal">ALL SYSTEMS ONLINE<small id="bFinalSub">GOOD EVENING, SIR</small></div>
+  <div class="b-skip">ESC TO SKIP</div>
+</div>
+
+<!-- ======================= the app ======================= -->
+<div id="app">
+  <header class="titlebar pywebview-drag-region">
+    <div class="brand pywebview-drag-region">J.A.R.V.I.S.<small>MK&nbsp;II</small></div>
+    <div class="status-pill pywebview-drag-region" id="pill"><i></i><span id="pillText">Standing by</span></div>
+    <button class="kbd-btn" id="openPal" title="Command bar"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search or ask<kbd>Ctrl K</kbd></button>
+    <div class="winbtns">
+      <button id="bShrink" title="Shrink to the orb (JARVIS keeps running)"><svg class="ic" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
+      <button id="bMin" title="Minimize"><svg class="ic" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button id="bMax" title="Full screen"><svg class="ic" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+      <button id="bClose" class="close" title="Close to the orb (JARVIS keeps running)"><svg class="ic" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
+  </header>
+
+  <nav class="rail" id="rail"></nav>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-in">
+      <div class="drawer-head"><h2 id="dTitle"></h2><span class="sp"></span>
+        <button id="dRefresh" title="Refresh"><svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+        <button id="dClose" title="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button></div>
+      <div class="drawer-search" id="dSearchWrap"><label class="field"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="dSearch" placeholder="Filter" spellcheck="false"></label></div>
+      <div class="drawer-body" id="dBody"></div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="core-wrap" id="coreWrap" title="Click to talk"><canvas id="core"></canvas></div>
+    <div class="core-label" id="coreLabel">Standing by</div>
+    <div id="chat"></div>
+    <div class="hint" id="hint"></div>
+    <form class="askbar" id="ask" autocomplete="off">
+      <input id="askIn" placeholder="Ask JARVIS anything, or say “Hey Jarvis”" spellcheck="true">
+      <button type="button" class="round" id="mic" title="Talk (Ctrl+Alt+J)"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="submit" class="round primary" id="send" title="Send"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </main>
+
+  <section class="side">
+    <div class="card" id="dueCard">
+      <div class="card-head"><h3>Due</h3><span class="sp"></span>
+        <div class="tabs" id="dueTabs"><button data-k="today" class="on">Today</button><button data-k="tomorrow">Tomorrow</button><button data-k="overdue">Late</button></div></div>
+      <div id="dueList"></div>
+    </div>
+    <div class="card" id="pcCard">
+      <div class="card-head"><h3>Computer</h3><span class="sp"></span><span class="chip" id="upChip">—</span></div>
+      <div class="gauges" id="gauges"></div>
+      <div class="netline" id="net"></div>
+      <div class="actions">
+        <button data-act="apps"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>Open an app</button>
+        <button data-act="screen"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>What's on screen</button>
+        <button data-act="text"><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Text someone</button>
+        <button data-act="lock"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Lock laptop</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="palette"><div class="pal">
+  <div class="pal-in"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="palIn" placeholder="Ask JARVIS, open an app, find a file…" spellcheck="false"></div>
+  <div class="pal-list" id="palList"></div>
+  <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Tab</kbd> add to queue</span><span><kbd>Esc</kbd> close</span></div>
+</div></div>
+
+<div id="modal"><div class="dialog"><h3 id="mTitle"></h3><p id="mText"></p><div class="btns"><button class="btn" id="mNo">Cancel</button><button class="btn danger" id="mYes">OK</button></div></div></div>
+<div id="toasts"></div>
+
+<script src="core.js"></script>
+<script src="boot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

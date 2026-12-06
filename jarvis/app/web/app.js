@@ -1,0 +1,576 @@
+/* The JARVIS app. Everything on screen that came from outside (emails, file names, replies) is set
+   with textContent, never as HTML. */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const api = () => window.pywebview.api;
+  let reactor, state = "idle", lastJarvis = null, chatEmpty = true, panel = null, panelData = [], prefs = {};
+  let pal = { items: [], sel: 0, apps: [], files: [], windows: [] };
+  const seen = new Set();                 // chat ids already on screen
+
+  const ICONS = {
+    apps: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+    files: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    downloads: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    windows: '<rect x="3" y="5" width="13" height="10" rx="2"/><path d="M8 19h11a2 2 0 0 0 2-2V9"/>',
+    gmail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    queue: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    power: '<path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+    ask: '<path d="M4 5h16v11H9l-5 4z"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+    send: '<path d="M5 12h13M13 6l6 6-6 6"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    x: '<path d="M7 7l10 10M17 7L7 17"/>',
+    text: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+  };
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
+
+  const PANELS = [
+    ["text", "Text someone", ""],
+    ["apps", "Apps", "Every app on this laptop"],
+    ["files", "Recent files", ""],
+    ["downloads", "Downloads", ""],
+    ["windows", "Open windows", ""],
+    ["gmail", "Gmail", ""],
+    ["queue", "Task queue", ""],
+    ["activity", "Activity", ""],
+  ];
+  const STATE_TEXT = { idle: "Standing by", listening: "Listening", thinking: "Working", speaking: "Speaking", confirm: "Needs your yes", offline: "Offline" };
+
+  // ------------------------------------------------------------------ helpers
+  function toast(text) {
+    const t = el("div", "toast", text);
+    $("toasts").append(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+  function confirmBox(title, text, yes = "OK") {
+    return new Promise((res) => {
+      $("mTitle").textContent = title; $("mText").textContent = text; $("mYes").textContent = yes;
+      $("modal").classList.add("open");
+      const close = (v) => { $("modal").classList.remove("open"); $("mYes").onclick = $("mNo").onclick = null; res(v); };
+      $("mYes").onclick = () => close(true); $("mNo").onclick = () => close(false);
+    });
+  }
+  function ago(sec) {
+    const d = Date.now() / 1000 - sec;
+    if (d < 60) return "now";
+    if (d < 3600) return Math.floor(d / 60) + "m";
+    if (d < 86400) return Math.floor(d / 3600) + "h";
+    return Math.floor(d / 86400) + "d";
+  }
+  function glyph(name) { const m = (name || "?").replace(/[^A-Za-z0-9]/g, ""); return (m[0] || "?").toUpperCase(); }
+  function greeting() {
+    const h = new Date().getHours();
+    return h < 12 ? "Good morning, sir" : h < 18 ? "Good afternoon, sir" : "Good evening, sir";
+  }
+
+  // ------------------------------------------------------------------ conversation
+  function chatHello() {
+    const box = $("chat"); box.textContent = "";
+    const hello = el("div", "hello");
+    hello.append(el("h1", null, greeting() + "."), el("p", null, "Ask me anything, give me a job, or say “Hey Jarvis”."));
+    const sug = el("div", "suggest");
+    ["What's due this week?", "Open my history notes", "Summarize my unread email", "Plan my week"].forEach((s) => {
+      const b = el("button", null, s);
+      b.onclick = () => { $("askIn").value = s; $("askIn").focus(); };
+      sug.append(b);
+    });
+    hello.append(sug);
+    box.append(hello);
+    chatEmpty = true;
+  }
+  function addMsg(who, text) {
+    const box = $("chat");
+    if (chatEmpty) { box.textContent = ""; chatEmpty = false; }
+    const m = el("div", "msg " + who, text);
+    box.append(m);
+    while (box.children.length > 60) box.firstChild.remove();
+    box.scrollTop = box.scrollHeight;
+    return m;
+  }
+  function setState(s, line, id) {
+    if (s === "thinking") {
+      lastJarvis = null;
+      if (line && line.trim() && !(id && seen.has(id))) { addMsg("you", line.trim()); if (id) seen.add(id); }
+    }
+    state = s;
+    reactor.setState(s);
+    $("pill").className = "status-pill " + s;
+    $("pillText").textContent = STATE_TEXT[s] || s;
+    const lab = $("coreLabel");
+    lab.textContent = "";
+    lab.append(STATE_TEXT[s] || "");
+    if (s === "confirm" && line) { lab.textContent = ""; const b = el("b", null, line); lab.append(b); }
+    const busy = s !== "idle" && s !== "offline";
+    const send = $("send");
+    send.className = "round " + (busy ? "stop" : "primary");
+    send.title = busy ? "Stop (Esc)" : "Send";
+    send.innerHTML = icon(busy ? "stop" : "send");
+    $("mic").classList.toggle("live", s === "listening");
+    if (s === "idle") { $("hint").textContent = ""; }
+  }
+  function say(text, id) {
+    if (id && seen.has(id) && !lastJarvis) return;        // already shown in full by hello()
+    if (id) seen.add(id);
+    if (!lastJarvis) lastJarvis = addMsg("jarvis", "");
+    lastJarvis.textContent += text;
+    $("chat").scrollTop = $("chat").scrollHeight;
+  }
+
+  // ------------------------------------------------------------------ messages from Python
+  window.J = {
+    batch(msgs) {
+      for (const m of msgs) {
+        switch (m.type) {
+          case "state": setState(m.state, m.line, m.id); break;
+          case "say": say(m.text, m.id); break;
+          case "level": reactor.level = m.level; break;
+          case "activity": if (m.text) $("hint").textContent = "› " + m.text; if (panel === "activity") openPanel("activity", true); break;
+          case "boot": window.Boot.report(m.label, m.value, m.ok); break;
+          case "ready": window.Boot.ready(); break;
+          case "expanded": refreshCards(); break;
+          case "queue": if (panel === "queue") renderPanel(); break;
+        }
+      }
+    },
+  };
+
+  // ------------------------------------------------------------------ cards
+  let dueData = null, dueTab = "today";
+  async function loadDue() {
+    try { dueData = await api().due(); } catch (e) { dueData = null; }
+    renderDue();
+  }
+  function renderDue() {
+    const list = $("dueList"); list.textContent = "";
+    const items = (dueData && dueData[dueTab]) || [];
+    const late = (dueData && dueData.overdue) || [];
+    const lateBtn = document.querySelector('#dueTabs [data-k="overdue"]');
+    lateBtn.textContent = late.length ? `Late ${late.length}` : "Late";
+    if (!items.length) { list.append(el("div", "empty", dueTab === "overdue" ? "Nothing late. Well done." : "Nothing due. Enjoy it.")); return; }
+    items.forEach((it) => {
+      const row = el("div", "due-item" + (dueTab === "overdue" ? " overdue" : ""));
+      row.append(el("div", "bar"));
+      const tx = el("div");
+      tx.append(el("div", "t1", it.title));
+      let when = "";
+      if (it.due && !it.all_day) { const d = new Date(it.due.replace(" ", "T")); if (!isNaN(d)) when = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
+      tx.append(el("div", "t2", [it.course, when].filter(Boolean).join(" · ")));
+      row.append(tx);
+      row.onclick = () => api().open_due(it.id);
+      list.append(row);
+    });
+  }
+  function ringSvg(pct, color) {
+    const r = 26, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, pct || 0));
+    return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="${r}" stroke="rgba(110,220,255,.12)" stroke-width="4" fill="none"/>
+      <circle cx="32" cy="32" r="${r}" stroke="${color}" stroke-width="4" fill="none" stroke-linecap="round"
+      stroke-dasharray="${(c * v) / 100} ${c}" transform="rotate(-90 32 32)" style="filter:drop-shadow(0 0 4px ${color})"/></svg>`;
+  }
+  async function loadSystem() {
+    let s;
+    try { s = await api().system(); } catch (e) { return; }
+    const g = $("gauges"); g.textContent = "";
+    const add = (k, pct, val, color) => {
+      const box = el("div", "gauge"); box.innerHTML = ringSvg(pct, color);
+      box.append(el("div", "v", val), el("div", "k", k)); g.append(box);
+    };
+    const bat = s.battery;
+    add("Battery", bat ? bat.percent : 0, bat ? bat.percent + "%" : "—", bat && bat.percent < 20 && !bat.plugged ? "#ff626e" : "#5effc4");
+    add("CPU", s.cpu, s.cpu + "%", s.cpu > 85 ? "#ffb85c" : "#4fd1ff");
+    add("Memory", s.memory, s.memory + "%", s.memory > 85 ? "#ffb85c" : "#4fd1ff");
+    add("Wi-Fi", s.wifi && s.wifi.connected ? s.wifi.signal : 0, s.wifi && s.wifi.connected ? s.wifi.signal + "%" : "Off", "#bff4ff");
+    const net = $("net"); net.textContent = "";
+    net.append(s.wifi && s.wifi.connected ? "Connected to " : "No Wi-Fi", el("b", null, s.wifi && s.wifi.connected ? s.wifi.name : ""));
+    if (s.disk_free_gb != null) net.append(el("span", null, ` · ${s.disk_free_gb} GB free`));
+    $("upChip").textContent = bat && bat.plugged ? "Charging" : `Up ${s.uptime_h}h`;
+  }
+  function refreshCards() { loadDue(); loadSystem(); }
+
+  // ------------------------------------------------------------------ the rail and the drawer
+  function buildRail() {
+    const rail = $("rail");
+    PANELS.forEach(([k, label]) => {
+      const b = el("button"); b.dataset.panel = k; b.dataset.tip = label; b.innerHTML = icon(k);
+      b.onclick = () => (panel === k ? closePanel() : openPanel(k));
+      rail.append(b);
+    });
+    rail.append(el("div", "grow"));
+    const s = el("button"); s.dataset.panel = "settings"; s.dataset.tip = "Settings"; s.innerHTML = icon("settings");
+    s.onclick = () => (panel === "settings" ? closePanel() : openPanel("settings"));
+    const p = el("button"); p.dataset.tip = "Shut down JARVIS"; p.innerHTML = icon("power");
+    p.onclick = askShutdown;
+    rail.append(s, p);
+  }
+  function closePanel() {
+    panel = null; $("drawer").classList.remove("open");
+    document.querySelectorAll(".rail button").forEach((b) => b.classList.remove("on"));
+  }
+  async function openPanel(k, quiet) {
+    panel = k;
+    document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.panel === k));
+    $("drawer").classList.add("open");
+    const title = (PANELS.find((p) => p[0] === k) || [k, k === "settings" ? "Settings" : k])[1];
+    $("dTitle").textContent = title;
+    $("dSearchWrap").style.display = ["apps", "files", "downloads", "windows"].includes(k) ? "" : "none";
+    if (!quiet) { $("dSearch").value = ""; $("dBody").textContent = ""; $("dBody").append(el("div", "empty", "Loading…")); }
+    try {
+      const a = api();
+      panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
+        : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
+        : k === "activity" ? (await a.hello()).activity : k === "settings" ? await a.about()
+        : k === "text" ? await a.text_contacts() : [];
+    } catch (e) { panelData = []; }
+    if (panel === k) renderPanel();
+    if (!quiet && ["apps", "files", "downloads", "windows"].includes(k)) $("dSearch").focus();
+  }
+  function rowEl(g, t1, t2, meta, onClick) {
+    const r = el("div", "row");
+    const gl = el("div", "glyph", g); r.append(gl);
+    const tx = el("div", "txt"); tx.append(el("div", "t1", t1)); if (t2) tx.append(el("div", "t2", t2)); r.append(tx);
+    if (meta) r.append(el("div", "meta", meta));
+    if (onClick) r.onclick = onClick;
+    return r;
+  }
+  function renderPanel() {
+    const body = $("dBody"); body.textContent = "";
+    const q = $("dSearch").value.trim().toLowerCase();
+    const match = (s) => !q || (s || "").toLowerCase().includes(q);
+    const k = panel;
+    if (k === "apps") {
+      let lastGroup = null;
+      const apps = panelData.filter((a) => match(a.name) || match(a.group));
+      if (!apps.length) body.append(el("div", "empty", "No apps match."));
+      apps.forEach((a) => {
+        const letter = glyph(a.name);
+        if (!q && letter !== lastGroup) { body.append(el("div", "group-label", letter)); lastGroup = letter; }
+        body.append(rowEl(letter, a.name, a.group, "", async () => { await api().launch_app(a.id); toast("Opening " + a.name); }));
+      });
+    } else if (k === "files" || k === "downloads") {
+      const items = panelData.filter((f) => match(f.name));
+      if (!items.length) body.append(el("div", "empty", "Nothing here yet."));
+      items.forEach((f) => {
+        const ext = (f.name.split(".").pop() || "").slice(0, 4).toUpperCase();
+        const size = f.size != null ? (f.size > 1e6 ? (f.size / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1e3)) + " KB") : "";
+        const r = rowEl(ext || "•", f.name, size, ago(f.when), () => (k === "files" ? api().open_file(f.id) : api().open_download(f.id, false)));
+        if (k === "downloads") {
+          const b = el("button", "mini act"); b.innerHTML = icon("folder"); b.title = "Show in folder";
+          b.onclick = (e) => { e.stopPropagation(); api().open_download(f.id, true); };
+          r.append(b);
+        }
+        body.append(r);
+      });
+    } else if (k === "windows") {
+      const items = panelData.filter((w) => match(w.title));
+      if (!items.length) body.append(el("div", "empty", "No other windows open."));
+      items.forEach((w) => body.append(rowEl(glyph(w.title), w.title, "", "", () => api().focus_window(w.id))));
+    } else if (k === "gmail") {
+      const head = el("div", "setting");
+      const b1 = el("button", "mini", "Open Gmail"); b1.onclick = () => api().open_gmail();
+      const b2 = el("button", "mini", "Refresh"); b2.onclick = async () => { body.textContent = ""; body.append(el("div", "empty", "Asking JARVIS to check your inbox…")); panelData = await api().gmail(true); renderPanel(); };
+      const tx = el("div", "txt", "Unread, read-only"); tx.style.color = "var(--muted)"; tx.style.fontSize = "12px";
+      head.append(tx, b2, b1); body.append(head);
+      const d = panelData || {};
+      if (d.items && d.items.length) {
+        d.items.forEach((m) => body.append(rowEl(glyph(m.from), m.subject, m.from + " — " + m.gist, "", null)));
+      } else {
+        body.append(el("div", "empty", d.summary || "No unread email."));
+      }
+    } else if (k === "queue") {
+      const add = el("label", "field"); add.style.margin = "0 4px 12px";
+      const inp = el("input"); inp.placeholder = "Add a job for JARVIS, then Enter";
+      inp.onkeydown = async (e) => { if (e.key === "Enter" && inp.value.trim()) { panelData = await api().queue_add(inp.value); inp.value = ""; renderPanel(); } };
+      add.append(inp); body.append(add);
+      const jobs = (panelData || []).slice().reverse();
+      if (!jobs.length) body.append(el("div", "empty", "No jobs. Add several and JARVIS works through them one by one."));
+      jobs.forEach((j) => {
+        const r = el("div", "row"); r.style.alignItems = "flex-start";
+        const tx = el("div", "txt"); tx.append(el("div", "t1", j.text));
+        if (j.result) { const t2 = el("div", "t2", j.result); t2.style.whiteSpace = "normal"; tx.append(t2); }
+        r.append(tx, el("span", "chip " + j.status, j.status));
+        if (j.status === "queued" || j.status === "running") {
+          const b = el("button", "mini danger", j.status === "running" ? "Stop" : "Remove");
+          b.onclick = async () => { panelData = await api().queue_cancel(j.id); renderPanel(); };
+          r.append(b);
+        }
+        body.append(r);
+      });
+      if (jobs.some((j) => !["queued", "running"].includes(j.status))) {
+        const c = el("button", "mini", "Clear finished"); c.style.margin = "12px 10px";
+        c.onclick = async () => { panelData = await api().queue_clear(); renderPanel(); };
+        body.append(c);
+      }
+    } else if (k === "activity") {
+      const items = (panelData || []).slice().reverse();
+      if (!items.length) body.append(el("div", "empty", "JARVIS hasn't done anything on the laptop yet."));
+      items.forEach((a) => { const r = rowEl("›", a.text, "", ago(a.t)); r.style.cursor = "default"; body.append(r); });
+    } else if (k === "text") {
+      renderText(body);
+    } else if (k === "settings") {
+      const s = panelData || {};
+      const toggle = (key, label, sub) => {
+        const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t1", label));
+        if (sub) tx.append(el("div", "t2", sub)); const t = el("button", "toggle" + (prefs[key] ? " on" : ""));
+        t.onclick = async () => { prefs = await api().set_pref(key, !prefs[key]); t.classList.toggle("on", !!prefs[key]); };
+        r.append(tx, t); body.append(r);
+      };
+      toggle("music", "Launch music", "The hard-rock intro when JARVIS starts. Always silent during school hours.");
+      toggle("follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
+      const info = (k1, v) => { const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t2", k1), el("div", "t1", v)); r.append(tx); body.append(r); };
+      info("Voice", s.voice || "");
+      info("Wake", s.wake || "");
+      info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
+      info("Starts with Windows", s.starts_with_windows ? "Yes" : "No");
+      info("Keys", "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
+    }
+  }
+
+
+  // ------------------------------------------------------------------ texting
+  const textDraft = { to: "", msg: "" };
+  function renderText(body) {
+    const d = panelData || { contacts: [] };
+    const contacts = d.contacts || [];
+    const help = el("div", "t2", "Texts go from your phone through Phone Link. Pick a contact or type a number; "
+      + "you'll see exactly who and what before anything is sent.");
+    help.style.cssText = "padding:0 6px 12px;white-space:normal;color:var(--muted);font-size:12px";
+    body.append(help);
+
+    // To
+    body.append(el("div", "group-label", "To"));
+    const toWrap = el("label", "field"); toWrap.style.margin = "0 4px";
+    const to = el("input"); to.placeholder = contacts.length ? "Name or phone number" : "Phone number (or a saved name)";
+    to.value = textDraft.to; toWrap.append(to); body.append(toWrap);
+    const sug = el("div"); sug.style.margin = "4px 0 0"; body.append(sug);
+    const showSug = () => {
+      sug.textContent = "";
+      const q = to.value.trim().toLowerCase();
+      if (!q || /^[+\d(]/.test(q)) return;
+      contacts.filter((c) => c.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || c.name.toLowerCase().startsWith(q))
+        .slice(0, 5).forEach((c) => {
+          const r = rowEl(glyph(c.name), c.name, "Mobile ending " + c.ending, "", () => { to.value = c.name; textDraft.to = c.name; sug.textContent = ""; msg.focus(); });
+          sug.append(r);
+        });
+      if (!sug.children.length) {
+        const r = el("div", "t2", `“${to.value.trim()}” isn't in your contacts yet. Type their number, or save them below.`);
+        r.style.cssText = "padding:6px 10px;white-space:normal;color:var(--amber);font-size:12px";
+        sug.append(r);
+      }
+    };
+    to.oninput = () => { textDraft.to = to.value; showSug(); };
+
+    // Message
+    body.append(el("div", "group-label", "Message"));
+    const msg = el("textarea", "msgbox"); msg.placeholder = "What should it say?"; msg.value = textDraft.msg; msg.maxLength = 1000;
+    const count = el("div", "meta", ""); count.style.cssText = "text-align:right;padding:4px 8px 0";
+    const upd = () => { textDraft.msg = msg.value; count.textContent = msg.value.length ? `${msg.value.length} / 1000` : ""; };
+    msg.oninput = upd; upd();
+    body.append(msg, count);
+    const err = el("div", "t2"); err.style.cssText = "padding:6px 8px;white-space:normal;color:var(--amber);font-size:12px;min-height:8px";
+    const go = el("button", "btn primary-btn", "Review and send");
+    go.onclick = async () => {
+      err.textContent = ""; go.disabled = true; go.textContent = "Opening Phone Link…";
+      let r;
+      try { r = await api().text_prepare(to.value, msg.value); } catch (e) { r = { ok: false, error: "Something went wrong. Try again." }; }
+      go.disabled = false; go.textContent = "Review and send";
+      if (!r.ok) {
+        err.textContent = r.error;
+        if (r.unknown) { addName.value = to.value.trim(); addNum.focus(); }
+        return;
+      }
+      const yes = await confirmBox("Send this text?", `To: ${r.label}\n\n“${r.message}”`, "Send");
+      const done = await api().text_confirm(r.token, yes);
+      if (done.ok && done.sent) { toast(done.summary); textDraft.to = textDraft.msg = ""; to.value = msg.value = ""; upd(); }
+      else if (done.ok) toast(done.summary);
+      else err.textContent = done.error;
+    };
+    const row = el("div"); row.style.cssText = "display:flex;justify-content:flex-end;padding:4px 4px 0"; row.append(go);
+    body.append(err, row);
+
+    // Contacts
+    const head = el("div", "group-label", `Contacts · ${contacts.length}`); head.style.marginTop = "22px"; body.append(head);
+    const addBox = el("div"); addBox.style.cssText = "display:flex;gap:6px;margin:0 4px 8px";
+    const addName = el("input", "slim"); addName.placeholder = "Name";
+    const addNum = el("input", "slim"); addNum.placeholder = "Mobile number";
+    const addBtn = el("button", "mini", "Save");
+    addBtn.onclick = async () => {
+      const r = await api().text_add_contact(addName.value, addNum.value);
+      if (!r.ok) { toast(r.error); return; }
+      toast(`Saved ${r.name}. You can now text them by name, by voice too.`);
+      panelData = await api().text_contacts(); renderPanel();
+    };
+    addBox.append(addName, addNum, addBtn); body.append(addBox);
+    const imp = el("button", "mini", "Import contacts file (.vcf)…"); imp.style.margin = "0 4px 10px";
+    imp.onclick = async () => {
+      const r = await api().text_import();
+      if (r && r.ok) { toast(`Imported ${r.count} contacts.`); panelData = await api().text_contacts(); renderPanel(); }
+      else if (r && r.error) toast(r.error);
+    };
+    body.append(imp);
+    if (!contacts.length) {
+      const how = el("div", "t2", "No contacts on this laptop yet. Phone Link keeps your phone's contacts locked, so "
+        + "JARVIS can't read them. Save people above, or export your contacts as a .vcf file "
+        + "(iPhone: iCloud.com › Contacts › Export vCard; Android: Contacts › Settings › Export) and import it.");
+      how.style.cssText = "padding:4px 8px;white-space:normal;color:var(--faint);font-size:12px";
+      body.append(how);
+    }
+    contacts.slice(0, 300).forEach((c) => {
+      body.append(rowEl(glyph(c.name), c.name, "Mobile ending " + c.ending, "", () => { textDraft.to = c.name; renderPanel(); }));
+    });
+    if (textDraft.to) showSug(); else to.focus();
+  }
+
+  // ------------------------------------------------------------------ the command bar
+  const COMMANDS = [
+    { name: "Ask JARVIS", sub: "Send what you typed", run: (q) => q && api().submit(q), needs: true },
+    { name: "Add to task queue", sub: "Do it after the current job", run: async (q) => { if (q) { await api().queue_add(q); toast("Added to the queue"); } }, needs: true },
+    { name: "Text someone", sub: "Through Phone Link. You see exactly what's sent first.", run: () => openPanel("text"), prefix: "text" },
+    { name: "What's due this week?", run: () => api().submit("What's due this week?") },
+    { name: "What's on my screen?", run: () => api().submit("What's on my screen?") },
+    { name: "Summarize my unread email", run: () => openPanel("gmail") },
+    { name: "Talk", sub: "Same as “Hey Jarvis”", run: () => api().listen() },
+    { name: "Stop", sub: "Stop what JARVIS is doing", run: () => api().stop() },
+    { name: "Shrink to the orb", run: () => api().shrink() },
+    { name: "Lock the laptop", run: () => askLock() },
+    { name: "Settings", run: () => openPanel("settings") },
+    { name: "Shut down JARVIS…", run: () => askShutdown() },
+  ];
+  async function openPalette(prefill = "") {
+    $("palette").classList.add("open");
+    $("palIn").value = prefill;
+    $("palIn").focus();
+    renderPal();
+    try {
+      const a = api();
+      [pal.apps, pal.files, pal.windows] = await Promise.all([a.apps(), a.files(), a.windows()]);
+    } catch (e) { /* lists stay empty */ }
+    renderPal();
+  }
+  function closePalette() { $("palette").classList.remove("open"); }
+  function score(name, q) {
+    const n = name.toLowerCase();
+    if (!q) return 1;
+    if (n.startsWith(q)) return 3;
+    if (n.split(/[\s._-]+/).some((w) => w.startsWith(q))) return 2;
+    return n.includes(q) ? 1 : 0;
+  }
+  function renderPal() {
+    const raw = $("palIn").value.trim(), q = raw.toLowerCase();
+    const list = $("palList"); list.textContent = "";
+    const items = [];
+    COMMANDS.forEach((c) => {
+      const s = c.needs ? (raw ? 2.5 : 0) : c.prefix && q.startsWith(c.prefix) ? 4 : score(c.name, q);
+      if (s) items.push({ group: "JARVIS", g: "J", name: c.needs && raw ? `${c.name}: “${raw}”` : c.name, sub: c.sub || "", s, run: () => c.run(raw) });
+    });
+    pal.apps.forEach((a) => { const s = score(a.name, q); if (s && q) items.push({ group: "Apps", g: glyph(a.name), name: a.name, sub: a.group, s, run: () => api().launch_app(a.id) }); });
+    pal.files.forEach((f) => { const s = score(f.name, q); if (s && q) items.push({ group: "Files", g: (f.name.split(".").pop() || "").slice(0, 3).toUpperCase(), name: f.name, sub: ago(f.when) + " ago", s, run: () => api().open_file(f.id) }); });
+    pal.windows.forEach((w) => { const s = score(w.title, q); if (s && q) items.push({ group: "Windows", g: glyph(w.title), name: w.title, sub: "Switch to it", s, run: () => api().focus_window(w.id) }); });
+    const order = { JARVIS: 0, Apps: 1, Windows: 2, Files: 3 };
+    items.sort((a, b) => order[a.group] - order[b.group] || b.s - a.s);
+    const shown = [], per = {};
+    for (const it of items) { per[it.group] = (per[it.group] || 0) + 1; if (per[it.group] <= (q ? 6 : 12)) shown.push(it); }
+    pal.items = shown; pal.sel = Math.min(pal.sel, Math.max(0, shown.length - 1));
+    let last = null;
+    shown.forEach((it, i) => {
+      if (it.group !== last) { list.append(el("div", "group-label", it.group)); last = it.group; }
+      const r = rowEl(it.g, it.name, it.sub, "", () => { closePalette(); it.run(); });
+      if (i === pal.sel) r.classList.add("sel");
+      r.onmouseenter = () => { pal.sel = i; list.querySelectorAll(".row").forEach((x, j) => x.classList.toggle("sel", j === i)); };
+      list.append(r);
+    });
+    if (!shown.length) list.append(el("div", "empty", "Nothing found. Press Enter to ask JARVIS."));
+  }
+  $("palIn").addEventListener("input", () => { pal.sel = 0; renderPal(); });
+  $("palIn").addEventListener("keydown", async (e) => {
+    const raw = $("palIn").value.trim();
+    if (e.key === "ArrowDown") { pal.sel = Math.min(pal.items.length - 1, pal.sel + 1); renderPal(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { pal.sel = Math.max(0, pal.sel - 1); renderPal(); e.preventDefault(); }
+    else if (e.key === "Enter") { const it = pal.items[pal.sel]; closePalette(); if (it) it.run(); else if (raw) api().submit(raw); }
+    else if (e.key === "Tab" && raw) { e.preventDefault(); closePalette(); await api().queue_add(raw); toast("Added to the queue"); }
+    else if (e.key === "Escape") closePalette();
+  });
+  $("palette").addEventListener("mousedown", (e) => { if (e.target.id === "palette") closePalette(); });
+
+  // ------------------------------------------------------------------ actions
+  async function askShutdown() {
+    if (await confirmBox("Shut down JARVIS?", "It won't listen or remind you until you start it again with Start JARVIS.", "Shut down")) api().shutdown();
+  }
+  async function askLock() {
+    if (await confirmBox("Lock the laptop?", "You'll need your PIN or password to get back in.", "Lock")) api().lock();
+  }
+  function wire() {
+    $("ask").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { api().stop(); return; }
+      const v = $("askIn").value.trim();
+      if (!v) return;
+      if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); }
+      else api().submit(v);
+      $("askIn").value = "";
+    });
+    $("send").addEventListener("click", (e) => {
+      if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { e.preventDefault(); api().stop(); }
+    });
+    $("mic").onclick = () => api().listen();
+    $("coreWrap").onclick = () => api().listen();
+    $("bShrink").onclick = () => api().shrink();
+    $("bClose").onclick = () => api().shrink();
+    $("bMin").onclick = () => api().minimize();
+    $("bMax").onclick = () => api().toggle_max();
+    $("openPal").onclick = () => openPalette();
+    $("dClose").onclick = closePanel;
+    $("dRefresh").onclick = () => openPanel(panel, true);
+    $("dSearch").addEventListener("input", renderPanel);
+    document.querySelectorAll("#dueTabs button").forEach((b) => b.onclick = () => {
+      dueTab = b.dataset.k; document.querySelectorAll("#dueTabs button").forEach((x) => x.classList.toggle("on", x === b)); renderDue();
+    });
+    document.querySelectorAll(".actions button").forEach((b) => b.onclick = () => {
+      const a = b.dataset.act;
+      if (a === "apps") openPanel("apps");
+      else if (a === "screen") api().submit("What's on my screen?");
+      else if (a === "text") openPanel("text");
+      else if (a === "lock") askLock();
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+      else if (e.key === "Escape") {
+        if ($("palette").classList.contains("open")) closePalette();
+        else if ($("modal").classList.contains("open")) $("mNo").click();
+        else if (state !== "idle" && state !== "offline") api().stop();
+        else if (panel) closePanel();
+      } else if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("askIn").focus(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ start
+  function loop() { reactor.draw(); requestAnimationFrame(loop); }
+
+  async function start() {
+    reactor = new Reactor($("core"));
+    buildRail(); wire(); loop();
+    let hello;
+    try { hello = await api().hello(); } catch (e) { hello = { chat: [], prefs: {}, state: "idle", boot: false }; }
+    prefs = hello.prefs || {};
+    if (hello.chat && hello.chat.length) hello.chat.forEach((m) => { seen.add(m.id); if (m.text) addMsg(m.who, m.text); });
+    else chatHello();
+    setState(hello.state || "idle", "");
+    lastJarvis = null;
+    const showApp = () => { $("app").classList.add("on"); refreshCards(); };
+    if (hello.boot) {
+      let side = {};
+      try { side = await api().system(); } catch (e) { /* no side stats */ }
+      window.Boot.run({ intro: !!hello.intro, side, greeting: greeting().toUpperCase(), onDone: () => { showApp(); api().boot_done(); } });
+    } else {
+      $("boot").style.display = "none";
+      showApp();
+      api().boot_done();
+    }
+    setInterval(() => { if (!document.hidden) loadSystem(); }, 5000);
+    setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
+  }
+
+  if (window.pywebview && window.pywebview.api) start();
+  else window.addEventListener("pywebviewready", start, { once: true });
+})();

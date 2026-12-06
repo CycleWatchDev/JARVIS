@@ -70,8 +70,8 @@ def cmd_check(cfg: Config, store: Store) -> int:
 
 
 def run_voice(cfg, store, args) -> int:
-    """JARVIS: startup sequence -> voice + HUD + reminders.
-    Tk runs on the main thread; startup checks and the conversation run on a worker thread."""
+    """JARVIS: startup sequence -> voice + the app (or the small HUD) + reminders.
+    The window runs on the main thread; startup checks and the conversation run on a worker thread."""
     import os
     import queue as _q
     import threading
@@ -85,7 +85,19 @@ def run_voice(cfg, store, args) -> int:
     stop_task = threading.Event()          # the HUD's Stop: end the current request
     hud = boot = None
     booted = threading.Event()
-    if not args.no_hud:
+    if not args.no_hud and os.environ.get("JARVIS_APP", "1") != "0":
+        try:                                  # the JARVIS app: full window + the orb that follows you
+            from . import app as jarvis_app
+            if jarvis_app.available():
+                from .quiet import quiet_now
+                play = os.environ.get("JARVIS_BOOT", "1") != "0"
+                hud = jarvis_app.AppUI(on_submit=typed.put, on_stop=stop_task.set, cfg=cfg, planner=Planner(store),
+                                       boot=play, music=play and not quiet_now(cfg), on_boot_done=booted.set)
+                boot = hud
+        except Exception as exc:
+            print(f"(JARVIS app unavailable, using the small HUD: {exc})")
+            hud = boot = None
+    if not args.no_hud and hud is None:
         try:
             from .hud import HUD
             hud = HUD(on_submit=typed.put, on_stop=stop_task.set)
@@ -142,14 +154,15 @@ def run_voice(cfg, store, args) -> int:
         async def go():
             from .voiceid import VoiceID
             voiceid = VoiceID(cfg.data_dir) if ears else None
-            if voiceid is not None:
-                report("VOICE ID", "YOUR VOICE ONLY" if voiceid.enrolled
-                       else "ANYONE (python -m jarvis voice-enroll)", True)
+            if voiceid is not None and voiceid.enrolled:
+                report("VOICE ID", "YOUR VOICE ONLY", True)
             j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud, voiceid) if ears else None,
                        on_activity=hud.activity if hud else None)
             async with j:
                 from .bridge import start_bridge     # the JARVIS page in the Claude app can hand over tasks
                 state["bridge"] = start_bridge(j, hud, ears)
+                if hasattr(hud, "attach"):
+                    hud.attach(state["bridge"], asyncio.get_running_loop())
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
@@ -205,7 +218,10 @@ def run_voice(cfg, store, args) -> int:
             if state.get("bridge"):
                 state["bridge"].stop()
             if hud:
-                hud.root.after(0, hud.close)
+                if hasattr(hud, "root"):
+                    hud.root.after(0, hud.close)
+                else:
+                    hud.close()
 
     t = threading.Thread(target=worker, name="jarvis-brain", daemon=True)
     t.start()

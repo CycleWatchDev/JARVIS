@@ -248,7 +248,9 @@ class BridgeHost:
         self.ears.wake.set()
         return {"ok": True, "summary": "JARVIS is listening on the laptop. Speak now."}
 
-    async def run_task(self, task: object) -> dict:
+    async def run_task(self, task: object, quiet: bool = False) -> dict:
+        """quiet: asked by the JARVIS app itself (the Gmail summary). Same checks and confirmations;
+        the reply keeps the task's own format and the request isn't shown as a conversation line."""
         task, problem = clean_task(task)
         if problem:
             return {"ok": False, "summary": problem}
@@ -271,12 +273,16 @@ class BridgeHost:
                 return {"ok": False, "summary": "JARVIS is busy with another request on the laptop. "
                                                 "Try again in a moment."}
             before = j.client
-            print(f"\nClaude app: {task}")
-            self._hud("thinking", f"Claude app: {task}")
+            if quiet:
+                self._hud("thinking", "")
+            else:
+                print(f"\nClaude app: {task}")
+                self._hud("thinking", f"Claude app: {task}")
             with _Watch(j) as watch:
-                reply = await j.ask(task + CLAUDE_APP_NOTE)
-            print(f"JARVIS: {reply}")
-            summary = plain(reply)
+                reply = await j.ask(task if quiet else task + CLAUDE_APP_NOTE)
+            if not quiet:
+                print(f"JARVIS: {reply}")
+            summary = reply.strip() if quiet else plain(reply)
             if j.client is not before:   # the brain failed mid-request and was restarted
                 return {"ok": False, "summary": summary or "JARVIS lost its connection to Claude "
                                                            "part-way, so it may not be finished."}
