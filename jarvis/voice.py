@@ -520,6 +520,15 @@ class Speaker:
                 self._done_one(gen)
 
 
+CUE_SKIP = 0.45   # the chime reaches the mic about 0.3 s late and lasts 0.14 s
+
+
+def after_cue(audio):
+    """The part of a recording after the listening chime. The microphone hears the chime and it can
+    start the recording, so the voice check must not score JARVIS's own beep as the speaker."""
+    return audio[int(CUE_SKIP * RATE):]
+
+
 def chime(kind: str = "listen") -> None:
     """Short two-note cue: rising = listening, falling = done/cancelled."""
     try:
@@ -725,7 +734,8 @@ class VoiceConfirmer:
         for _ in range(2):
             chime("listen")
             audio = await asyncio.to_thread(self.ears.record_utterance, 7.0)
-            if self.voiceid is not None and await asyncio.to_thread(self.voiceid.verdict, audio) == "someone else":
+            if self.voiceid is not None and await asyncio.to_thread(
+                    self.voiceid.verdict, after_cue(audio)) == "someone else":
                 print("  (ignored an answer in someone else's voice)")
                 self.speaker.say("I need that from you, I'm afraid. Was that a yes?")
                 await asyncio.to_thread(self.speaker.wait)
@@ -932,7 +942,8 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             chime("listen")
         set_hud("listening")
         audio = await asyncio.to_thread(ears.record_utterance, start_timeout)
-        if voiceid is not None and audio.size and await asyncio.to_thread(voiceid.verdict, audio) == "someone else":
+        if voiceid is not None and audio.size and await asyncio.to_thread(
+                voiceid.verdict, after_cue(audio) if cue else audio) == "someone else":
             print("(ignored: not your voice)")       # never transcribed, never sent to Claude
             set_hud("idle")
             return ""

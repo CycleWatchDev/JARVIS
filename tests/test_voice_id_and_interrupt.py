@@ -17,17 +17,15 @@ RATE = voiceid.RATE
 # --- voice ID ------------------------------------------------------------------------------
 
 def clip(who: str, seconds: float = 1.5):
-    """Fake audio: the first sample says whose voice it is (the fake embedder reads it)."""
-    a = np.zeros(int(seconds * RATE), dtype=np.float32)
-    a[0] = {"me": 0.1, "other": 0.2, "me2": 0.3}[who]
-    return a
+    """Fake audio: its level says whose voice it is (the fake embedder reads the loudest)."""
+    return np.full(int(seconds * RATE), {"me": 0.1, "other": 0.2, "me2": 0.3}[who], dtype=np.float32)
 
 
 ME, OTHER = np.array([1.0, 0.0, 0.0]), np.array([0.2, 0.98, 0.0])
 
 
 def fake_embedder(audio):
-    tag = round(float(audio[0]), 1)
+    tag = round(float(np.max(np.abs(audio))), 1)    # the loudest voice in the clip
     return {0.1: ME, 0.2: OTHER, 0.3: np.array([0.95, 0.05, 0.3])}[tag]
 
 
@@ -92,6 +90,25 @@ def test_voice_test_mode_scores_clips_without_saving(vid, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "-> YOU" in out and "-> someone else" in out and "too short" in out
     assert vid.file.stat().st_mtime == before
+
+
+def test_the_listening_chime_is_not_scored_as_the_speaker(vid):
+    """Found live (2026-12-05): the mic hears JARVIS's chime and it starts the recording, so the
+    user's own answers scored 0.03-0.14 and were ignored."""
+    from jarvis.voice import after_cue
+    vid.enroll([clip("me")] * 5)
+    chime_then_me = np.concatenate([clip("other", 0.4), clip("me", 1.2)])   # "other" stands in for the beep
+    assert vid.verdict(chime_then_me) == "someone else"                     # what used to happen
+    assert vid.verdict(after_cue(chime_then_me)) == "you"
+
+
+def test_quiet_around_the_voice_is_trimmed_before_scoring(vid):
+    from jarvis.voiceid import trim
+    vid.enroll([clip("me")] * 5)
+    padded = np.concatenate([np.zeros(8000, np.float32), clip("me", 1.0), np.zeros(8000, np.float32)])
+    assert vid.verdict(padded) == "you" and 0.9 <= vid._last_seconds <= 1.3
+    assert vid.score(np.zeros(32000, np.float32)) is None                     # silence: can't judge
+    assert trim(clip("me", 2.0)).size == clip("me", 2.0).size                 # nonstop talking is kept
 
 
 def test_voice_check_trouble_never_blocks_anyone(tmp_path):

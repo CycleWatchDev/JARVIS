@@ -98,6 +98,7 @@ class VoiceID:
         self._lock = threading.Lock()
         self._print = None
         self._mtime = None
+        self._last_seconds = 0.0
 
     # --- the voiceprint -------------------------------------------------------------------
     def _load(self):
@@ -157,8 +158,12 @@ class VoiceID:
         """Similarity to the voiceprint, or None (no voiceprint, or too short to judge)."""
         with self._lock:
             p = self._load()
-        if p is None or audio is None or len(audio) < MIN_SECONDS * RATE:
+        if p is None or audio is None:
             return None
+        audio = trim(audio)                      # score the voice, not the quiet around it
+        if len(audio) < MIN_SECONDS * RATE:
+            return None
+        self._last_seconds = len(audio) / RATE
         return float(p[0] @ self.embed(audio))
 
     def verdict(self, audio) -> str:
@@ -172,7 +177,8 @@ class VoiceID:
             return "unknown"
         t = self.threshold
         v = "you" if s >= t else "someone else"
-        log.info("voice check: score %.2f, needs %.2f -> %s", s, t, v)   # numbers only, never audio
+        log.info("voice check: score %.2f, needs %.2f, %.1f s of speech -> %s",   # numbers only
+                 s, t, self._last_seconds, v)
         return v
 
     # --- enrolling ------------------------------------------------------------------------
@@ -248,7 +254,8 @@ def trim(audio, frame: int = 320):
         return audio
     n = audio.size // frame
     rms = np.sqrt(np.mean(audio[: n * frame].reshape(n, frame) ** 2, axis=1))
-    loud = np.where(rms > max(0.01, float(np.median(rms)) * 2.5))[0]
+    floor, peak = float(np.percentile(rms, 10)), float(rms.max())
+    loud = np.where(rms >= max(0.01, min(floor * 3, peak * 0.5)))[0]   # also keeps nonstop talking
     if loud.size == 0:
         return audio[:0]
     a, b = max(0, loud[0] - 5), min(n, loud[-1] + 6)
