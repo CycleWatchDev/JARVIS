@@ -82,12 +82,13 @@ def run_voice(cfg, store, args) -> int:
 
     address = os.environ.get("JARVIS_ADDRESS", "sir")
     typed: _q.Queue = _q.Queue()
+    stop_task = threading.Event()          # the HUD's Stop: end the current request
     hud = boot = None
     booted = threading.Event()
     if not args.no_hud:
         try:
             from .hud import HUD
-            hud = HUD(on_submit=typed.put)
+            hud = HUD(on_submit=typed.put, on_stop=stop_task.set)
             if os.environ.get("JARVIS_BOOT", "1") != "0":
                 from .boot import BootSequence
                 hud.root.withdraw()
@@ -139,7 +140,12 @@ def run_voice(cfg, store, args) -> int:
             ears = None
 
         async def go():
-            j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud) if ears else None,
+            from .voiceid import VoiceID
+            voiceid = VoiceID(cfg.data_dir) if ears else None
+            if voiceid is not None:
+                report("VOICE ID", "YOUR VOICE ONLY" if voiceid.enrolled
+                       else "ANYONE (python -m jarvis voice-enroll)", True)
+            j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud, voiceid) if ears else None,
                        on_activity=hud.activity if hud else None)
             async with j:
                 from .bridge import start_bridge     # the JARVIS page in the Claude app can hand over tasks
@@ -162,7 +168,8 @@ def run_voice(cfg, store, args) -> int:
                     failures: list[float] = []
                     while True:
                         try:
-                            await converse(j, speaker, ears, hud=hud, typed=typed, address=address)
+                            await converse(j, speaker, ears, hud=hud, typed=typed, address=address,
+                                           voiceid=voiceid, stop=stop_task)
                             break                       # "goodbye"
                         except Exception:
                             if stopping.is_set():
@@ -233,6 +240,9 @@ def main(argv=None) -> int:
     sp.add_argument("--start", type=float, default=None, help="seconds into each clip to start")
     sp.add_argument("--end", type=float, default=None, help="seconds into each clip to stop")
     sp.add_argument("--apply", action="store_true", help="save the result to settings.cfg")
+    sp = sub.add_parser("voice-enroll", help="teach JARVIS your voice so it ignores other people")
+    sp.add_argument("--forget", action="store_true", help="delete the voiceprint")
+    sp.add_argument("--status", action="store_true", help="is a voiceprint saved?")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
     sp = sub.add_parser("startup", help="start JARVIS when you sign in to Windows")
@@ -256,6 +266,9 @@ def main(argv=None) -> int:
     if args.cmd == "voice-match":
         from .voicematch import run as voicematch_run
         return voicematch_run(args.clips, args.start, args.end, args.apply)
+    if args.cmd == "voice-enroll":
+        from .voiceid import enroll_cli
+        return enroll_cli(cfg.data_dir, forget=args.forget, status=args.status)
     if args.cmd == "audio":
         from .voice import audio_check
         return audio_check(listen_seconds=args.listen, speak=args.speak, whisper_model=args.whisper)

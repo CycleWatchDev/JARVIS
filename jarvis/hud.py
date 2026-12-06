@@ -24,13 +24,14 @@ WAKES = ("listening", "thinking", "speaking", "confirm")   # states that bring a
 
 
 class HUD:
-    def __init__(self, on_submit=None, title: str = "J.A.R.V.I.S."):
+    def __init__(self, on_submit=None, title: str = "J.A.R.V.I.S.", on_stop=None):
         import tkinter as tk
 
         self.tk = tk
         self.q: queue.Queue = queue.Queue()
         self.state, self.line, self.level = "idle", "", 0.0
         self.on_submit = on_submit
+        self.on_stop = on_stop
         r = self.root = tk.Tk()
         r.title(title)
         r.overrideredirect(True)
@@ -54,12 +55,17 @@ class HUD:
         self.entry = tk.Entry(r, bg="#0b141c", fg="#d8f6ff", insertbackground="#4fd1ff", relief="flat",
                               font=("Segoe UI", 10))
         self.entry.place(x=124, y=110, width=200, height=26)
+        self.entry.bind("<Escape>", lambda e: self.stop_task())
         self.entry.insert(0, "Type to JARVIS...")
         self.entry.bind("<FocusIn>", lambda e: self.entry.delete(0, "end") if self.entry.get().startswith("Type to") else None)
         self.entry.bind("<Return>", self._submit)
+        self.stop_btn = tk.Button(r, text="Stop", command=self.stop_task, bg="#2a0f12", fg="#ff8a8a",
+                                  relief="flat", activebackground="#3a1418", bd=0, font=("Segoe UI", 9))
+        self.stop_btn.place(x=330, y=110, width=44, height=26)
         tk.Button(r, text="x", command=self.hide, bg="#05080c", fg="#557", relief="flat",
                   activebackground="#05080c", bd=0).place(x=352, y=4, width=22, height=20)
         self.menu = tk.Menu(r, tearoff=0)
+        self.menu.add_command(label="Stop what JARVIS is doing", command=self.stop_task)
         self.menu.add_command(label="Hide (JARVIS keeps listening)", command=self.hide)
         self.menu.add_separator()
         self.menu.add_command(label="Shut down JARVIS...", command=self.ask_shutdown)
@@ -84,6 +90,11 @@ class HUD:
 
     def run(self) -> None:
         self.root.mainloop()
+
+    def stop_task(self) -> None:
+        """Stop: ends the request JARVIS is working on (it says "Stopped."). JARVIS keeps running."""
+        if self.on_stop:
+            self.on_stop()
 
     def hide(self) -> None:
         """The x: out of the way, still running. Comes back when JARVIS is woken."""

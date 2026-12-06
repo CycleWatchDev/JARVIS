@@ -379,6 +379,9 @@ class Jarvis:
         self.turn = Turn()              # the taint rule: what this request has read so far
         # one request at a time: voice, the HUD and the Claude app (bridge.py) share one conversation
         self._one_at_a_time = asyncio.Lock()
+        # a request that was cut off (stopped, interrupted) before Claude finished: its leftover
+        # messages are cleared before the next one, so the next answer isn't the old one's ending
+        self._unfinished = False
 
     @property
     def busy(self) -> bool:
@@ -538,6 +541,9 @@ class Jarvis:
         now_local = utcnow().astimezone(self.store.tz)
         self.turn.reset()               # a new request in the user's own words starts untainted
         calls: dict[str, tuple[str, dict]] = {}
+        if self._unfinished:
+            await self._drain()
+        self._unfinished = True
         await self.client.query(f"[{now_local:%A %Y-%m-%d %I:%M %p}] {text}")
         streamed = False
         async for msg in self.client.receive_response():
@@ -565,6 +571,7 @@ class Jarvis:
             elif isinstance(msg, SystemMessage) and msg.subtype == "init":
                 self.servers = (msg.data or {}).get("mcp_servers") or []
             elif isinstance(msg, ResultMessage):
+                self._unfinished = False
                 self.on_activity("")
                 self.session_id = getattr(msg, "session_id", None) or self.session_id
                 if getattr(msg, "is_error", False) and not streamed:
@@ -572,6 +579,24 @@ class Jarvis:
                     yield trouble_sentence(f"{msg.result or ''} {msg.errors or ''} "
                                            f"{getattr(msg, 'api_error_status', '') or ''}", self.address)
                 break
+
+    async def _drain(self, timeout: float = 10.0) -> None:
+        """Reads what's left of a cut-off request (after an interrupt Claude ends it quickly). If it
+        doesn't end in time, starts a fresh connection rather than mixing two answers."""
+        async def rest():
+            async for msg in self.client.receive_response():
+                if isinstance(msg, ResultMessage):
+                    return
+        try:
+            await self.client.interrupt()
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(rest(), timeout)
+        except Exception:
+            log.warning("a stopped request didn't finish; reconnecting")
+            await self.reconnect()
+        self._unfinished = False
 
     async def ask(self, text: str) -> str:
         return "".join([t async for t in self.stream(text)]).strip()

@@ -711,8 +711,8 @@ class Ears:
 class VoiceConfirmer:
     """Asks out loud before sensitive actions; listens for yes/no."""
 
-    def __init__(self, speaker: Speaker, ears: Ears, hud=None):
-        self.speaker, self.ears, self.hud = speaker, ears, hud
+    def __init__(self, speaker: Speaker, ears: Ears, hud=None, voiceid=None):
+        self.speaker, self.ears, self.hud, self.voiceid = speaker, ears, hud, voiceid
 
     async def ask(self, description: str) -> bool:
         if self.hud:
@@ -725,6 +725,11 @@ class VoiceConfirmer:
         for _ in range(2):
             chime("listen")
             audio = await asyncio.to_thread(self.ears.record_utterance, 7.0)
+            if self.voiceid is not None and await asyncio.to_thread(self.voiceid.verdict, audio) == "someone else":
+                print("  (ignored an answer in someone else's voice)")
+                self.speaker.say("I need that from you, I'm afraid. Was that a yes?")
+                await asyncio.to_thread(self.speaker.wait)
+                continue
             heard = await asyncio.to_thread(self.ears.transcribe, audio)
             print(f"  You: {heard}")
             answer = spoken_answer(heard, question, self.speaker.echo)
@@ -771,26 +776,146 @@ def greeting(planner, address: str = "sir") -> str:
     return f"Good {part}, {address}. All systems online. {status}"
 
 
+NOT_FOR_ME = "<<NOT_FOR_ME>>"
+FOLLOW_UP_NOTE = (f"(Heard in the few seconds after your last reply, without 'Hey Jarvis'. If it was "
+                  f"clearly said to someone else in the room, or is background chatter, reply with exactly "
+                  f"{NOT_FOR_ME} and nothing else. Otherwise answer normally.)")
+STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "cancel that", "never mind", "nevermind",
+              "forget it", "that's enough", "thats enough", "enough"}
+
+
+def think_limit() -> float:
+    """Seconds JARVIS may work on a request without saying anything before it stops and asks a
+    question instead (JARVIS_THINK_LIMIT, default 45; 0 = no limit)."""
+    try:
+        v = float(os.environ.get("JARVIS_THINK_LIMIT") or 45)
+    except ValueError:
+        v = 45.0
+    return 0.0 if v <= 0 else max(10.0, v)
+
+
+def too_long_note(seconds: float) -> str:
+    return (f"(You've spent {int(seconds)} seconds on that without finding an answer. Stop searching and "
+            "don't use any more tools. In one or two short sentences, say what you couldn't find and ask "
+            "the user one short question that would help.)")
+
+
+class Watch:
+    """Passes a reply stream through, but ends it at once when `interrupted()` turns true ("Hey Jarvis",
+    Ctrl+Alt+J, the HUD's Stop) even while JARVIS is busy with tools and silent, or when it has been
+    silent for `limit` seconds. Afterwards .reason is "done", "interrupted" or "too long"."""
+
+    def __init__(self, chunks, interrupted, limit: float = 0.0, poll: float = 0.1, clock=None):
+        self.chunks, self.interrupted, self.limit, self.poll = chunks, interrupted, limit, poll
+        self.clock = clock or time.monotonic
+        self.reason = ""
+
+    async def __aiter__(self):
+        it = self.chunks.__aiter__()
+        last = self.clock()
+        try:
+            while True:
+                nxt = asyncio.ensure_future(it.__anext__())
+                while not nxt.done():
+                    if self.interrupted():
+                        self.reason = "interrupted"
+                    elif self.limit and self.clock() - last > self.limit:
+                        self.reason = "too long"
+                    if self.reason:
+                        nxt.cancel()
+                        try:
+                            await nxt
+                        except BaseException:
+                            pass
+                        return
+                    await asyncio.wait({nxt}, timeout=self.poll)
+                try:
+                    chunk = nxt.result()
+                except StopAsyncIteration:
+                    self.reason = "done"
+                    return
+                if chunk.strip():
+                    last = self.clock()
+                yield chunk
+        finally:
+            if not self.reason:
+                self.reason = "done"
+
+
+async def screen_not_for_me(chunks, flag: dict):
+    """Drops a reply that is only the NOT_FOR_ME marker (it sets flag['not_for_me']); anything else
+    passes through unchanged."""
+    buf = ""
+    it = chunks.__aiter__()
+    async for chunk in it:
+        buf += chunk
+        s = buf.lstrip()
+        if s.startswith(NOT_FOR_ME):
+            flag["not_for_me"] = True
+            async for _ in it:
+                pass
+            return
+        if len(s) >= len(NOT_FOR_ME) or not NOT_FOR_ME.startswith(s):
+            yield buf
+            break
+    else:
+        if buf.strip() and not buf.lstrip().startswith(NOT_FOR_ME):
+            yield buf
+        return
+    async for chunk in it:
+        yield chunk
+
+
 async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue.Queue[str] | None" = None,
-                   address: str = "sir") -> None:
+                   address: str = "sir", voiceid=None, stop: "threading.Event | None" = None) -> None:
     def set_hud(state, line=""):
         if hud:
             hud.set(state, line)
 
-    async def turn(text: str) -> None:
+    def stopping() -> bool:
+        return ears.wake.is_set() or (stop is not None and stop.is_set())
+
+    async def turn(text: str, follow_up: bool = False) -> str:
+        """'answered', 'not for me', 'stopped' (the HUD's Stop) or 'barge-in' ("Hey Jarvis")."""
         print(f"\nYou: {text}")
         set_hud("thinking", text)
         ears.wake.clear()
-        reply = await speaker.speak_stream(
-            jarvis.stream(text + "\n(Spoken reply: brief, natural, no markdown.)"),
-            interrupted=ears.wake.is_set,
-            on_text=lambda t: set_hud("speaking", t))
-        if ears.wake.is_set():                       # barge-in: "Hey Jarvis" while it was talking
+        if stop is not None:
+            stop.clear()
+        note = "\n(Spoken reply: brief, natural, no markdown.)" + (f"\n{FOLLOW_UP_NOTE}" if follow_up else "")
+        limit = think_limit()
+        watch = Watch(jarvis.stream(text + note), stopping, limit)
+        flag: dict = {}
+        source = screen_not_for_me(watch, flag) if follow_up else watch
+        reply = await speaker.speak_stream(source, interrupted=stopping,
+                                           on_text=lambda t: set_hud("speaking", t))
+        if watch.reason == "too long" and not stopping():
+            await jarvis.interrupt()
+            print(f"(stopped after {int(limit)} s without an answer; asking instead)")
+            ask = Watch(jarvis.stream(too_long_note(limit) + note.split("\n(Heard")[0]), stopping, 25)
+            reply = await speaker.speak_stream(ask, interrupted=stopping,
+                                               on_text=lambda t: set_hud("speaking", t))
+            if ask.reason == "too long" or not reply.strip():
+                await jarvis.interrupt()
+                reply = (f"I couldn't find that quickly, {address}. Could you tell me a bit more about "
+                         "what you're after?")
+                speaker.say(reply)
+        if stopping():                               # "Hey Jarvis", Ctrl+Alt+J or Stop mid-task
             speaker.stop()
             await jarvis.interrupt()
+            if stop is not None and stop.is_set():
+                stop.clear()
+                ears.wake.clear()
+                print("(stopped)")
+                speaker.say("Stopped.")
+                return "stopped"
             ears.wake.clear()
             chime("listen")
-            return
+            return "barge-in"
+        if flag.get("not_for_me"):
+            print("(ignored: sounded like you were talking to someone else)")
+            set_hud("idle")
+            return "not for me"
         print(f"JARVIS: {reply.strip()}")
         while speaker.speaking and not ears.wake.is_set():
             await asyncio.sleep(0.05)
@@ -798,24 +923,36 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             speaker.stop()
             ears.wake.clear()
             chime("listen")
+            return "barge-in"
+        return "answered"
 
-    async def listen_and_answer(start_timeout: float, cue: bool) -> bool:
+    async def listen_and_answer(start_timeout: float, cue: bool, screen: bool = False) -> str:
+        """'' when nothing (or nothing for JARVIS) was said; else turn()'s outcome."""
         if cue:
             chime("listen")
         set_hud("listening")
         audio = await asyncio.to_thread(ears.record_utterance, start_timeout)
+        if voiceid is not None and audio.size and await asyncio.to_thread(voiceid.verdict, audio) == "someone else":
+            print("(ignored: not your voice)")       # never transcribed, never sent to Claude
+            set_hud("idle")
+            return ""
         text = await asyncio.to_thread(ears.transcribe, audio)
         if text and speaker.echo.is_echo(text):
             print(f"(ignored: heard my own voice: {text[:60]})")
             text = ""
         if not text:
             set_hud("idle")
-            return False
-        if text.lower().strip(" .!") in ("goodbye", "shut down", "stop listening", "go to sleep"):
+            return ""
+        said = text.lower().strip(" .!,")
+        if said in ("goodbye", "shut down", "stop listening", "go to sleep"):
             speaker.say(f"Very good, {address}. I'll be here.")
             raise SystemExit
-        await turn(text)
-        return True
+        if said.removeprefix("jarvis").strip(" ,") in STOP_WORDS:
+            print(f"\nYou: {text}")
+            speaker.say("Of course.")
+            set_hud("idle")
+            return ""
+        return await turn(text, follow_up=screen)
 
     while True:
         set_hud("idle")
@@ -835,11 +972,11 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             await turn(got[1])
             continue
         try:
-            if not await listen_and_answer(6.0, cue=True):
-                continue
-            # follow-up window: keep talking without saying "Hey Jarvis" again
-            while await listen_and_answer(5.0, cue=False):
-                pass
+            r = await listen_and_answer(6.0, cue=True)
+            # follow-up window: keep talking without saying "Hey Jarvis" again. What's heard there is
+            # checked for being meant for JARVIS, unless "Hey Jarvis" just cut in (then it is).
+            while r in ("answered", "barge-in"):
+                r = await listen_and_answer(5.0, cue=False, screen=(r == "answered"))
         except SystemExit:
             await asyncio.to_thread(speaker.wait, 10)
             return

@@ -52,5 +52,6 @@ def test_shutdown_asks_first(hud, monkeypatch):
 
 
 def test_the_x_button_is_wired_to_hide_not_close(hud):
-    buttons = [w for w in hud.root.winfo_children() if w.winfo_class() == "Button"]
+    buttons = [w for w in hud.root.winfo_children()
+               if w.winfo_class() == "Button" and w.cget("text") == "x"]
     assert buttons and all(str(b.cget("command")).endswith("hide") for b in buttons)
