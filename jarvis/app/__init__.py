@@ -467,7 +467,11 @@ class Api:
         return {"state": u.state, "chat": list(u.chat), "activity": list(u.activities)[-60:],
                 "prefs": dict(u.prefs.values), "boot": u.boot_enabled and not u._booted.is_set(),
                 "intro": u.intro if (u.music_enabled and u.prefs.values.get("music", True)) else None,
-                "queue": u.queue.snapshot(), "version": 1}
+                "queue": u.queue.snapshot(), "version": 1, "timing": self._timing()}
+
+    def _timing(self) -> dict:
+        from .songs import TIMING
+        return TIMING.get(self._ui.prefs.values.get("song", "ignition"), TIMING["ignition"])
 
     def submit(self, text: str) -> bool:
         text = " ".join(str(text or "").split())[:2000]

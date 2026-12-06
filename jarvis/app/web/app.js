@@ -573,7 +573,7 @@
     if (hello.boot) {
       let side = {};
       try { side = await api().system(); } catch (e) { /* no side stats */ }
-      window.Boot.run({ intro: !!hello.intro, side, greeting: greeting().toUpperCase(), onDone: () => { showApp(); api().boot_done(); } });
+      window.Boot.run({ intro: !!hello.intro, timing: hello.timing, side, greeting: greeting().toUpperCase(), onDone: () => { showApp(); api().boot_done(); } });
     } else {
       $("boot").style.display = "none";
       showApp();

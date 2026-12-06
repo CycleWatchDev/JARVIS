@@ -254,4 +254,181 @@ SONGS = {
 def compose_song(name: str):
     from .score import compose
     return {"ignition": compose, "thunderstrike": thunderstrike, "iron_anthem": iron_anthem,
-            "overdrive": overdrive, "trailer": trailer}[name]()
+            "overdrive": overdrive, "trailer": trailer, "reactor_ignition": reactor_ignition}[name]()
+
+
+# ------------------------------------------------------------------------- Reactor Ignition
+# Written to the user's own spec (2026-12-06): 152 bpm, D minor, drop D, 7 bars, 11.05 s.
+# 0-1.58 reactor ignition + heavy guitar; 1.58-4.74 blues-metal riff; 4.74-6.32 rising;
+# 6.32-9.47 heroic theme (the arc reactor ignites at 6.32, on the bar-5 crash); 9.47-11.05 the end.
+
+RI_BPM = 152
+RI_BEAT = 60 / RI_BPM
+RI_BAR = 4 * RI_BEAT
+RI_LENGTH = 7 * RI_BAR + 0.9                 # the last chord rings out a little past 11.05 s
+
+_NOTE = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6,
+         "G": 7, "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11}
+
+
+def note_freq(name: str) -> float:
+    pitch, octave = name[:-1], int(name[-1])
+    return 440.0 * 2 ** ((_NOTE[pitch] + 12 * (octave + 1) - 69) / 12)
+
+
+RI_D5, RI_F5, RI_G5 = ["D2", "A2", "D3"], ["F2", "C3", "F3"], ["G2", "D3", "G3"]
+RI_AB5, RI_BB5, RI_C5 = ["Ab2", "Eb3", "Ab3"], ["Bb2", "F3", "Bb3"], ["C3", "G3", "C4"]
+RI_GUITAR = {
+    1: [(0, 1.5, RI_D5), (2, .25, ["D2"]), (2.5, .25, ["D2"]), (3, .75, RI_F5)],
+    2: [(0, .25, ["D2"]), (.5, .25, ["D2"]), (1, .5, RI_F5), (1.5, .25, ["D2"]),
+        (2, .5, RI_G5), (2.5, .25, ["D2"]), (3, .5, RI_AB5), (3.5, .5, RI_G5)],
+    3: [(0, .25, ["D2"]), (.5, .25, ["D2"]), (1, .5, RI_F5), (1.5, .25, ["D2"]),
+        (2, .5, RI_G5), (3, 1, RI_D5)],
+    4: [(0, .5, RI_D5), (.75, .5, RI_D5), (1.5, .5, RI_F5), (2, .5, RI_G5),
+        (2.75, .5, RI_AB5), (3.5, .5, RI_C5)],
+    5: [(0, 2, RI_D5), (2, 2, RI_BB5)],
+    6: [(0, 2, RI_F5), (2, 2, RI_C5)],
+    7: [(0, .5, RI_BB5), (1, .5, RI_C5), (2, 2, RI_D5)],
+}
+RI_LEAD = {
+    3: [(2, .5, "D4"), (2.5, .5, "F4"), (3, 1, "G4")],
+    4: [(0, .5, "A4"), (.5, .5, "C5"), (1, 1, "D5"), (2, .5, "C5"), (2.5, .5, "A4"), (3, 1, "G4")],
+    5: [(0, 1.5, "D5"), (1.5, .5, "C5"), (2, 1, "Bb4"), (3, 1, "F5")],
+    6: [(0, 1, "A4"), (1, 1, "C5"), (2, 1, "G5"), (3, 1, "E5")],
+    7: [(0, 1, "F5"), (1, 1, "G5"), (2, 2, "D5")],
+}
+RI_KICK, RI_SNARE = (0, 0.5, 1.5, 2, 2.5, 3.5), (1, 3)
+RI_HATS = (0, .5, 1, 1.5, 2, 2.5, 3, 3.5)
+RI_CRASH_BARS = (1, 2, 5, 7)
+# strings, rising in bars 3-7: (bar, beat, beats, chord)
+RI_STRINGS = [(3, 0, 8, ["D4", "F4", "A4"]), (5, 0, 2, ["D4", "F4", "A4"]), (5, 2, 2, ["D4", "F4", "Bb4"]),
+              (6, 0, 2, ["F4", "A4", "C5"]), (6, 2, 2, ["E4", "G4", "C5"]), (7, 0, 1, ["D4", "F4", "Bb4"]),
+              (7, 1, 1, ["E4", "G4", "C5"]), (7, 2, 2.6, ["D4", "F4", "A4", "D5"])]
+
+
+def _ri_at(bar, beat):
+    return (bar - 1) * RI_BAR + beat * RI_BEAT
+
+
+def _chord(notes, dur, muted, rng, detune):
+    np = _np()
+    ring = dur + (0.05 if muted else 0.45)
+    t = _t(ring * SR)
+    sig = sum(_saw(note_freq(nm) * (1 + detune * (k - 1)), t, rng.uniform(0, 6.28)) for k, nm in enumerate(notes))
+    if muted:
+        env = np.exp(-t / 0.075) * np.minimum(1, t / 0.002)
+    else:
+        env = np.minimum(1, t / 0.004) * np.where(t < dur, 1.0, np.exp(-(t - dur) / 0.22))
+        sig *= 1 + 0.004 * np.sin(2 * np.pi * 5.5 * t)
+    return sig * env
+
+
+def _strings(notes, dur, rng, grow):
+    np = _np()
+    n = int((dur + 0.6) * SR)
+    t = _t(n)
+    x = np.zeros(n)
+    for nm in notes:
+        f = note_freq(nm)
+        for d in (-0.004, -0.0015, 0.0015, 0.004):
+            vib = np.sin(2 * np.pi * 5.2 * t + rng.uniform(0, 6.28)) * 0.003
+            x += _saw(f * (1 + d), t * (1 + vib.mean()), rng.uniform(0, 6.28))
+    x = _filter(x, lo=180, hi=4200, peak=(1400, 3, 0.8))
+    swell = np.clip(t / max(dur, 0.1), 0, 1) ** 1.2 if grow else 1.0
+    return x * _env(n, 0.25, dur, 0.5) * (0.35 + 0.65 * swell) * 0.05
+
+
+def _metal_hit(rng, seconds=3.0, base=1.0):
+    """A huge metallic impact: inharmonic partials, a sub boom and a noise burst."""
+    np = _np()
+    n = int(seconds * SR)
+    t = _t(n)
+    partials = (1.0, 2.76, 5.40, 8.93, 13.34, 17.8)
+    x = sum(np.sin(2 * np.pi * 180 * base * p * t + rng.uniform(0, 6.28)) * np.exp(-t / (1.4 / (1 + i * 0.6))) / (1 + i)
+            for i, p in enumerate(partials))
+    boom = np.sin(2 * np.pi * (34 + 40 * np.exp(-t / 0.06)) * t) * np.exp(-t / 1.1)
+    burst = _filter(rng.normal(0, 1, n), lo=800, hi=9000) * np.exp(-t / 0.12)
+    return 0.45 * x + 0.9 * boom + 0.35 * burst
+
+
+def _reactor_spinup(rng, seconds):
+    """Mechanical reactor ignition: servo whine, clanks, a pulsing spin-up."""
+    np = _np()
+    n = int(seconds * SR)
+    t = _t(n)
+    k = np.clip(t / seconds, 0, 1)
+    whine = np.sin(2 * np.pi * np.cumsum(120 + 1600 * k ** 1.6) / SR) * 0.06
+    pulse = (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * (4 + 22 * k ** 2) * t))) * 0.1
+    hum = np.sin(2 * np.pi * 73.4 * t) * pulse
+    out = whine + hum
+    for at in (0.0, 0.35, 0.62, 0.84, 1.02):                      # clanks, closer together
+        i0 = int(at * SR)
+        if i0 < n:
+            c = _metal_hit(rng, 0.4, base=2.2)[: n - i0] * 0.25
+            out[i0:i0 + c.size] += c
+    return out * np.minimum(1, (seconds + 0.05 - t) / 0.1)
+
+
+def reactor_ignition(seed: int = 21):
+    np = _np()
+    rng = np.random.default_rng(seed)
+    n = int(RI_LENGTH * SR)
+    gl, gr, ml, mr, bass, drums, fx, lead_t, brass, strings = (_Track(n) for _ in range(10))
+    for bar, events in RI_GUITAR.items():
+        for beat, dur_b, notes in events:
+            start, dur = _ri_at(bar, beat), dur_b * RI_BEAT * 0.92
+            muted = len(notes) == 1
+            for track, mtrack, det, lag in ((gl, ml, 0.0014, 0.0), (gr, mr, -0.0012, 0.007)):
+                (mtrack if muted else track).add(start + lag, _chord(notes, dur, muted, rng, det))
+            root = note_freq(notes[0])
+            tb = _t((dur + 0.1) * SR)                              # bass doubles the root
+            bass.add(start, np.tanh(2.2 * np.sin(2 * np.pi * root * tb)) * np.exp(-tb / (0.1 if muted else 0.6))
+                     * np.minimum(1, (dur + 0.1 - tb) / 0.03))
+    for bar in range(1, 8):
+        for b in RI_KICK:
+            drums.add(_ri_at(bar, b), _kick(rng) * 0.95)
+        for b in RI_SNARE:
+            drums.add(_ri_at(bar, b), _snare(rng) * 0.95)
+        for b in RI_HATS:
+            drums.add(_ri_at(bar, b), _hat(rng, open_=(b == 3.5)))
+        if bar in RI_CRASH_BARS:
+            drums.add(_ri_at(bar, 0), _crash(rng, 2.0 if bar != 7 else RI_LENGTH - _ri_at(7, 0)) * 0.7)
+    for k in range(4):                                             # rising percussion, bar 4 (4.74-6.32)
+        drums.add(_ri_at(4, 3 + k * 0.25), _tom(rng, 110 + 35 * k) * 0.6)
+    notes = []
+    for bar, events in RI_LEAD.items():
+        for beat, dur_b, nm in events:
+            notes.append((_ri_at(bar, beat), note_freq(nm), dur_b * RI_BEAT * (0.95 if dur_b < 2 else 1.4), None))
+    lead = _lead(notes, rng)
+    lead_t.x[: lead.size] += lead[: n]
+    for start_bar, beat, root, beats in ((5, 0, "D2", 2), (5, 2, "Bb1", 2), (6, 0, "F2", 2), (6, 2, "C2", 2),
+                                         (7, 0, "Bb1", 1), (7, 1, "C2", 1), (7, 2, "D2", 3)):
+        brass.add(_ri_at(start_bar, beat), _brass(note_freq(root), beats * RI_BEAT * 0.95, rng) * 0.55)
+    for bar, beat, beats, chord in RI_STRINGS:
+        strings.add(_ri_at(bar, beat), _strings(chord, beats * RI_BEAT, rng, grow=(bar == 3)))
+    spin = _reactor_spinup(rng, RI_BAR)
+    fx.x[: spin.size] += spin
+    fx.add(_ri_at(5, 0), _metal_hit(rng, 2.5, 0.8) * 0.5)          # the reactor ignites
+    fx.add(_ri_at(7, 2), _metal_hit(rng, RI_LENGTH - _ri_at(7, 2), 0.6))   # the final impact
+    # mix: distortion .90, guitars panned +-0.85, drums .95, bass .80
+    left, right = _amp(gl.x, ml.x, 12.0), _amp(gr.x, mr.x, 12.0)
+    pan = 0.85
+    L = left * (1 + pan) / 2 + right * (1 - pan) / 2
+    R = right * (1 + pan) / 2 + left * (1 - pan) / 2
+    b = _filter(bass.x, hi=1600) * 0.3 * 0.8 / 0.8
+    common = b + drums.x * 0.55 * 0.95 + fx.x + brass.x * 0.45 + strings.x
+    L, R = L * 0.85 * 2 + common + lead_t.x * 0.9, R * 0.85 * 2 + common + lead_t.x
+    t = _t(n)
+    fade = np.clip((RI_LENGTH - t) / 0.9, 0, 1)
+    mix = np.tanh(1.3 * np.stack([L * fade, R * fade], axis=1))
+    return mix / (np.max(np.abs(mix)) + 1e-9) * 0.9
+
+
+SONGS["reactor_ignition"] = ("Reactor Ignition", "Your design: D minor, drop D, 152 bpm")
+
+# when each song's launch beats land (ms): power-up ends, target lock, THE HIT, and the beat length
+TIMING = {k: {"riff": 2400, "lock": 7200, "hit": 7500, "beat": 600} for k in SONGS}
+TIMING["thunderstrike"]["beat"] = 400
+TIMING["iron_anthem"]["beat"] = 750
+TIMING["reactor_ignition"] = {"riff": round(RI_BAR * 1000), "lock": round(_ri_at(5, 0) * 1000) - 300,
+                              "hit": round(_ri_at(5, 0) * 1000), "beat": round(RI_BEAT * 1000)}

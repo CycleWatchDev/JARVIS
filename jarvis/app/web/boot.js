@@ -2,13 +2,20 @@
    0-2.4 s power-up, 2.4-7.2 s riff (checks, helmet scan), 7.2 lock, 7.5 s THE HIT (reactor ignites).
    Every check line is a real startup check reported by JARVIS. */
 (function () {
-  const RIFF = 2400, LOCK = 7200, HIT = 7500, MIN_END = 9800, MAX_WAIT = 45000;
+  let RIFF = 2400, LOCK = 7200, HIT = 7500, MIN_END = 9800;
+  const MAX_WAIT = 45000;
   const $ = (id) => document.getElementById(id);
   const queue = [], shown = [];
   let ready = false, t0 = 0, running = false, done = null, finished = false, lastCheck = 0;
   let core = null, raf = 0, hitDone = false, skipped = false;
-  const beats = [];                      // kick/snare hits in the riff, for flashes
-  for (let bar = 0; bar < 2; bar++) for (const k of [0, 1, 1.5, 2, 3]) beats.push(RIFF + (bar * 4 + k) * 600);
+  let beats = [];                        // the beat between power-up and the hit, for flashes
+  function setTiming(tm) {
+    if (tm) { RIFF = tm.riff; LOCK = tm.lock; HIT = tm.hit; }
+    MIN_END = Math.max(9800, HIT + 2300);
+    beats = [];
+    const step = (tm && tm.beat) || 600;
+    for (let b = RIFF; b < LOCK; b += step) beats.push(b);
+  }
 
   function line(label, value, ok) {
     const el = document.createElement("div");
@@ -171,6 +178,7 @@
 
   async function run(opts) {
     done = opts.onDone;
+    setTiming(opts.timing);
     $("bFinalSub").textContent = opts.greeting || "";
     prepHelmet();
     core = new Reactor($("bootCore"), { power: 0 });

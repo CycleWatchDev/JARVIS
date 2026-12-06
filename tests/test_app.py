@@ -158,14 +158,16 @@ def test_intro_is_built_once_and_cached(tmp_path):
     assert score.ensure_intro(tmp_path, "no such song").name == p.name      # unknown -> the default
 
 
-@pytest.mark.parametrize("song", ["thunderstrike", "iron_anthem", "overdrive", "trailer"])
-def test_every_launch_song_hits_on_the_ignition_mark(song):
+@pytest.mark.parametrize("song", ["thunderstrike", "iron_anthem", "overdrive", "trailer", "reactor_ignition"])
+def test_every_launch_song_hits_on_its_ignition_mark(song):
     import numpy as np
     from jarvis.app import score
-    from jarvis.app.songs import compose_song
+    from jarvis.app.songs import TIMING, compose_song
     mix = compose_song(song)
-    assert mix.shape == (int(score.LENGTH * score.SR), 2) and np.isfinite(mix).all()
-    hit = int(score.IGNITION * score.SR)
+    assert mix.shape[1] == 2 and 10.5 < mix.shape[0] / score.SR < 12.5 and np.isfinite(mix).all()
+    tm = TIMING[song]
+    assert tm["riff"] < tm["lock"] < tm["hit"] and tm["beat"] > 0
+    hit = int(tm["hit"] / 1000 * score.SR)
     assert np.abs(mix[hit:hit + 4000]).mean() > np.abs(mix[hit - 4000:hit]).mean()
 
 
@@ -330,3 +332,10 @@ def test_importing_a_phone_export(texting, tmp_path):
     texting.add_contact("Mum", "5555550142")
     assert [c["name"] for c in texting.contacts()["contacts"]] == ["Ann Lee", "Mum"]
     assert not texting.import_file(str(tmp_path / "notes.txt"))["ok"]
+
+
+def test_reactor_ignition_follows_the_spec():
+    from jarvis.app import songs
+    assert songs.RI_BPM == 152 and abs(7 * songs.RI_BAR - 11.05) < 0.01
+    assert abs(songs.note_freq("A4") - 440) < 1e-9 and abs(songs.note_freq("D2") - 73.42) < 0.01
+    assert songs.TIMING["reactor_ignition"]["hit"] == round(4 * songs.RI_BAR * 1000)     # the bar-5 crash
