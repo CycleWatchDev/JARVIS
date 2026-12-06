@@ -29,7 +29,7 @@ shared calendar invite, a course file or text on the screen make JARVIS do witho
 |---|---|
 | Instructions hidden in a web page (WebFetch, WebSearch, Windows-MCP Scrape) | taint rule, rule 7 |
 | Instructions in an email, Slack message, Drive or Notion page (connector results) | taint rule |
-| Text on the screen (Snapshot, Screenshot) | taint rule |
+| Text on the screen (Snapshot, Screenshot, look_at_screen) | taint rule |
 | Files, clipboard and command output | taint rule, rule 9 |
 | Course material and the school calendar (a stranger can put an invite on a shared Google calendar) | taint rule, rule 11 |
 | Sending private data out inside a web address | rule 7, rule 8, taint rule |

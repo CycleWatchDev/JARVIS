@@ -31,6 +31,7 @@
     $("orb").onclick = () => api.expand();
     $("open").onclick = () => api.expand();
     $("talk").onclick = () => api.listen();
+    $("screen").onclick = () => { setState("thinking", "Looking at your screen…"); api.screen_help(); };
     $("stop").onclick = () => api.stop();
     api.hello().then((h) => setState(h.state || "idle", ""));
   }

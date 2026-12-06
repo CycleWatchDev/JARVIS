@@ -265,3 +265,5 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .primary-btn:hover { filter: brightness(1.08); background: linear-gradient(145deg, #59d8ff, #1ea5d6); }
 .primary-btn:disabled { opacity: .6; cursor: default; }
 .dialog p { white-space: pre-wrap; }
+
+.hint-text { padding: 2px 10px 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }

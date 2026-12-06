@@ -185,3 +185,27 @@ def test_a_broken_log_handler_never_dumps_the_link(tmp_path, monkeypatch, capsys
         logging.getLogger("jarvis.sync").warning("Calendar sync failed")    # must not raise or leak
     monkeypatch.undo()
     assert "abcdef0123456789secret" not in capsys.readouterr().err
+
+
+def test_memories_edited_in_the_app_reach_jarvis_before_the_next_request(jv, monkeypatch):
+    from jarvis.memory import Memory
+    monkeypatch.setattr(resilience, "online", lambda *a, **k: True)
+    jv.client = object()
+    reconnects = []
+
+    async def answer(text):
+        yield "Yes, sir."
+    monkeypatch.setattr(jv, "_stream_once", answer)
+
+    async def reconnect():
+        reconnects.append(True)
+        return True
+    monkeypatch.setattr(jv, "reconnect", reconnect)
+    collect(jv.stream("hello"))
+    assert reconnects == []                         # nothing changed
+    Memory(jv.store).add("Bus 12 in the morning", source="you")
+    collect(jv.stream("hello again"))
+    assert reconnects == [True]                     # the prompt is rebuilt with the new memory
+    jv._memory_rev = Memory(jv.store).revision()    # what _connect records after reconnecting
+    collect(jv.stream("and again"))
+    assert reconnects == [True]

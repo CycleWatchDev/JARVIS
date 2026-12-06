@@ -237,8 +237,10 @@ def persona_text(cfg: Config, store: Store) -> str:
     address = os.environ.get("JARVIS_ADDRESS", "sir")
     text = text.replace("{address}", address)
     name = store.kv_get("student_name")
+    from .memory import Memory
     return (text + f"\n\nUser: {name or 'the laptop owner'}. Time zone: {cfg.timezone}. "
-            "School item ids look like 'sgy:assignment:123'; pass them to tools exactly.")
+            "School item ids look like 'sgy:assignment:123'; pass them to tools exactly."
+            + Memory(store).prompt_block(name))
 
 
 def activity_label(tool: str, args: dict) -> str:
@@ -435,6 +437,8 @@ class Jarvis:
             if resume:
                 opts.resume = resume
             return ClaudeSDKClient(opts)
+        from .memory import Memory
+        self._memory_rev = Memory(self.store).revision()     # the memories in this prompt
         client = make(self.session_id)
         try:
             await client.connect()
@@ -445,6 +449,19 @@ class Jarvis:
             await client.connect()
         self.client = client
         await self.refresh_status(apply_allowlist=self.apply_allowlist)
+
+    async def _refresh_memory(self) -> None:
+        """Memories edited on the app's Memory page reach the prompt before the next request: a
+        reconnect on the same conversation rebuilds it (a deleted memory is really gone)."""
+        from .memory import Memory
+        try:
+            rev, had = Memory(self.store).revision(), getattr(self, "_memory_rev", None)
+            if had is None:                          # not connected through _connect: nothing to rebuild
+                self._memory_rev = rev
+            elif rev != had:
+                await self.reconnect()
+        except Exception:
+            pass
 
     async def reconnect(self) -> bool:
         """Throw away a broken Claude process and start another on the same conversation."""
@@ -520,6 +537,7 @@ class Jarvis:
                 log.warning("Claude still unreachable: %s", redact(exc))
                 yield trouble_sentence(exc, self.address)
                 return
+        await self._refresh_memory()
         said = False
         try:
             async for chunk in self._stream_once(text):

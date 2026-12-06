@@ -25,11 +25,13 @@
     x: '<path d="M7 7l10 10M17 7L7 17"/>',
     text: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
     play: '<path d="M8 5l11 7-11 7z"/>',
+    memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
   const PANELS = [
     ["text", "Text someone", ""],
+    ["memory", "Memory", "What JARVIS remembers about you"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
     ["downloads", "Downloads", ""],
@@ -222,7 +224,7 @@
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
         : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
-        : k === "text" ? await a.text_contacts() : [];
+        : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : [];
     } catch (e) { panelData = []; }
     if (panel === k) renderPanel();
     if (!quiet && ["apps", "files", "downloads", "windows"].includes(k)) $("dSearch").focus();
@@ -235,6 +237,67 @@
     if (onClick) r.onclick = onClick;
     return r;
   }
+  function renderMemory(body) {
+    const d = panelData || {};
+    const items = d.items || [];
+    const reload = async () => { panelData = await api().memory_list(); renderPanel(); };
+    body.append(el("div", "hint-text", "JARVIS uses these in every conversation. Say “remember that…”, or add one here. Passwords, codes and account numbers are never kept."));
+    const add = el("label", "field"); add.style.margin = "0 4px 12px";
+    const inp = el("input"); inp.placeholder = "Add something for JARVIS to remember, then Enter"; inp.maxLength = 300;
+    inp.onkeydown = async (e) => {
+      if (e.key !== "Enter" || !inp.value.trim()) return;
+      const r = await api().memory_add(inp.value);
+      if (!r.ok) { toast(r.error); return; }
+      toast(r.already ? "JARVIS already remembers that." : "Remembered.");
+      inp.value = ""; reload();
+    };
+    add.append(inp); body.append(add);
+    if (d.error) { body.append(el("div", "empty", d.error)); return; }
+    if (!items.length) { body.append(el("div", "empty", "Nothing yet. Tell JARVIS about your classes, teachers, or how you like answers.")); return; }
+    const find = el("label", "field"); find.style.margin = "0 4px 8px";
+    const fi = el("input"); fi.placeholder = "Find a memory"; find.append(fi);
+    if (items.length > 8) body.append(find);
+    const list = el("div"); body.append(list);
+    const draw = () => {
+      list.textContent = "";
+      const q = fi.value.trim().toLowerCase();
+      items.filter((m) => !q || m.text.toLowerCase().includes(q)).forEach((m) => {
+        const r = el("div", "row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+        const tx = el("div", "txt");
+        const t1 = el("div", "t1", m.text); t1.style.whiteSpace = "normal";
+        const when = m.created ? ago(Date.parse(m.created) / 1000) : "";
+        tx.append(t1, el("div", "t2", (m.source === "you" ? "You added" : "JARVIS saved") + (when ? " · " + when : "")));
+        const ed = el("button", "mini act", "Edit");
+        ed.onclick = () => {
+          const f = el("div"); f.style.cssText = "display:flex;gap:6px;padding:4px 4px 10px";
+          const e = el("input", "slim"); e.value = m.text; e.maxLength = 300;
+          const ok = el("button", "mini", "Save"), no = el("button", "mini", "Cancel");
+          ok.onclick = async () => { const res = await api().memory_update(m.id, e.value); if (!res.ok) { toast(res.error); return; } toast("Saved."); reload(); };
+          e.onkeydown = (ev) => { if (ev.key === "Enter") ok.onclick(); if (ev.key === "Escape") f.remove(); };
+          no.onclick = () => f.remove();
+          f.append(e, ok, no); r.after(f); e.focus();
+        };
+        const rm = el("button", "mini danger act", "Forget");
+        rm.onclick = async () => {
+          if (!(await confirmBox("Forget this?", "“" + m.text + "”\n\nJARVIS won't know it any more.", "Forget"))) return;
+          const res = await api().memory_delete(m.id);
+          if (!res.ok) { toast(res.error); return; }
+          toast("Forgotten."); reload();
+        };
+        r.append(tx, ed, rm);
+        list.append(r);
+      });
+    };
+    fi.oninput = draw;
+    draw();
+    const all = el("button", "mini danger", "Forget everything"); all.style.margin = "14px 10px";
+    all.onclick = async () => {
+      if (!(await confirmBox("Forget everything?", `JARVIS will forget all ${items.length} things it remembers about you. This can't be undone.`, "Forget all"))) return;
+      await api().memory_clear(); toast("JARVIS's memory is empty."); reload();
+    };
+    body.append(all);
+  }
+
   function renderPanel() {
     const body = $("dBody"); body.textContent = "";
     const q = $("dSearch").value.trim().toLowerCase();
@@ -309,6 +372,8 @@
       items.forEach((a) => { const r = rowEl("›", a.text, "", ago(a.t)); r.style.cursor = "default"; body.append(r); });
     } else if (k === "text") {
       renderText(body);
+    } else if (k === "memory") {
+      renderMemory(body);
     } else if (k === "settings") {
       const s = panelData || {};
       const toggle = (key, label, sub) => {
