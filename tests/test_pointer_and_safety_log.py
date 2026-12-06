@@ -210,3 +210,7 @@ def test_app_safety_api(store):
     from jarvis.app import WEB
     js = (WEB / "app.js").read_text(encoding="utf-8")
     assert '["safety", "Safety"' in js and "renderSafety(body)" in js
+    import re
+    panels = re.findall(r'\["(\w+)", "[^"]+", "[^"]*"\]', js)
+    icons = set(re.findall(r"^    (\w+): '<", js, re.M))
+    assert panels and not [p for p in panels if p not in icons]       # every sidebar button has an icon
