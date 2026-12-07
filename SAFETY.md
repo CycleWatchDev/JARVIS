@@ -158,3 +158,34 @@ logged as "text Mom", never their wording (`jarvis/safety_log.py`,
 - **Shortcuts are app-specific.** The risky-key list covers common send/delete keys, not every app's.
 - **School calendar titles** are treated as outside text (a shared Google calendar accepts invites
   from strangers), so "what's due? and mark the lab done" in one request asks before marking.
+
+## The camera (presence and gestures)
+
+- **Off unless you switch it on.** Settings > Presence turns the camera on; gestures use the same
+  camera. While the webcam is open, a red **CAM** light shows on the orb and a **CAMERA ON** light in
+  the title bar. Clicking either light turns the camera off, and gestures with it. The light comes on
+  before the webcam opens and goes off only after it's released.
+- **What it sees:** whether a face is in view (presence) and, with gestures on, where your hand's
+  joints are. Both run on this laptop with MediaPipe. It never works out **who** someone is: there is
+  no face ID, and the camera is never used to unlock anything.
+- **Nothing is saved.** Frames go from the webcam straight to the face and hand checks in memory, and
+  are dropped. No picture is written to disk, logged or sent anywhere. The log only says "camera on"
+  and "camera off". The Settings page gets counts and yes/no answers, never an image. Tests check
+  that nothing holds on to a frame.
+- **Gestures never approve anything.** A yes to a safety question is still your voice or a click. While
+  JARVIS is asking, gestures can only move the pointer: no clicks, drags, swipes, waves or palm-stops.
+  They can't click or drag JARVIS's own windows either.
+- **Welcome back** is spoken only when JARVIS is idle, outside quiet hours, after at least a minute
+  away, at most once per cooldown, and never while Windows is locked. That way nobody at the lock
+  screen hears what's on your calendar.
+
+## Auto-lock
+
+- **It only ever locks.** After nobody has been in view for the delay you set (Settings > Presence),
+  JARVIS calls Windows' own `LockWorkStation`, the same as Win+L. It never unlocks, signs in, types or
+  touches a password. A test checks the code has nothing that could.
+- **No pictures means no lock.** If the camera stops sending pictures (unplugged, used by another app),
+  JARVIS can't tell whether you're there, so it does nothing.
+- **It locks once per absence** and only re-arms after you've been seen again. When the camera turns
+  on, you count as present, so it never locks the moment you switch it on.
+- Off by default, like everything camera-related.

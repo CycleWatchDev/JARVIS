@@ -24,11 +24,17 @@
   .btns button:hover { background: rgba(110, 220, 255, .18); color: #fff; }
   .btns button.stop { background: rgba(255, 98, 110, .16); color: #ffc9ce; }
   svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .cam { position: absolute; left: 10px; top: 9px; display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 8px;
+    border: 1px solid rgba(255, 98, 110, .55); background: rgba(40, 6, 10, .85); color: #ffc9ce; font: 600 8px/12px Consolas, monospace; letter-spacing: .12em; cursor: pointer; z-index: 5; }
+  .cam i { width: 6px; height: 6px; border-radius: 50%; background: #ff626e; box-shadow: 0 0 8px #ff626e; animation: camblink 2s ease-in-out infinite; }
+  .cam[hidden] { display: none; }
+  @keyframes camblink { 50% { opacity: .45; } }
 </style>
 </head>
 <body>
   <div class="pill pywebview-drag-region">
     <canvas id="orb" title="Open JARVIS"></canvas>
+    <button id="cam" class="cam" hidden title="Camera on (presence or gestures). Click to turn it off."><i></i>CAM</button>
     <div class="txt pywebview-drag-region"><div class="k pywebview-drag-region" id="k">Standing by</div><div id="line" class="pywebview-drag-region">Say “Hey Jarvis”</div></div>
     <div class="btns">
       <button id="stop" class="stop" title="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>

@@ -20,6 +20,7 @@
         if (m.type === "state") setState(m.state, m.line);
         else if (m.type === "say") { said = (said + m.text).slice(-400); $("line").textContent = said.slice(-90); }
         else if (m.type === "level") reactor.level = m.level;
+        else if (m.type === "camera") $("cam").hidden = !m.on;
       }
     },
   };
@@ -32,6 +33,7 @@
     $("open").onclick = () => api.expand();
     $("talk").onclick = () => api.listen();
     $("hud").onclick = () => api.hud_open();
+    $("cam").onclick = (e) => { e.stopPropagation(); api.camera_off(); };
     $("screen").onclick = () => { setState("thinking", "Looking at your screen…"); api.screen_help(); };
     $("stop").onclick = () => api.stop();
     api.hello().then((h) => setState(h.state || "idle", ""));

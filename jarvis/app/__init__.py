@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
 WAKES = ("listening", "thinking", "speaking", "confirm")
 from ..prefs import DEFAULTS as PREF_DEFAULTS, Prefs  # noqa: E402,F401  (the Settings page's values)
+from ..presence import LOOK_AWAY  # noqa: E402
 ORB_W, ORB_H = 360, 84
 
 
@@ -171,6 +172,15 @@ class AppUI:
         self.hud_until = 0.0                          # when the HUD closes by itself (0 = never)
         from ..hudmode import NowPlaying, Weather
         self.weather, self.music = Weather(), NowPlaying()
+        # Stage 3: the one webcam (off unless Settings turns the camera or gestures on) and presence.
+        # Frames stay in memory on this laptop; the light on the orb and in the app shows whenever it's on.
+        from ..camera import Camera
+        from ..presence import Presence
+        self.camera = Camera(self.prefs)
+        self.presence = Presence(self.prefs, greet=self._welcome_back)
+        self.camera.subscribe(self.presence.on_frame)
+        self.camera.on_light(self._camera_light)
+        self.hud_opened_at = 0.0
         self.hudwin.events.loaded += self._hud_loaded
         self.hudwin.events.shown += self._hud_loaded
         self.main.events.loaded += self._main_loaded
@@ -243,6 +253,10 @@ class AppUI:
         if self.closed:
             return
         self.closed = True
+        try:
+            self.camera.stop(wait=1.0)
+        except Exception:
+            pass
         for w in (self.hudwin, self.orb, self.main):
             try:
                 w.destroy()
@@ -274,6 +288,7 @@ class AppUI:
             log.warning("HUD didn't open", exc_info=True)
             return False
         self.hud_open_now = True
+        self.hud_opened_at = time.monotonic()
         t = int(self.prefs.get("hud_timeout") or 0)
         self.hud_until = time.monotonic() + t if t > 0 else 0.0
         self._focus(self.hudwin)
@@ -318,8 +333,49 @@ class AppUI:
         return None
 
     def hud_tick(self) -> None:
-        if self.hud_open_now and self.hud_until and time.monotonic() >= self.hud_until:
+        now = time.monotonic()
+        if self.hud_open_now and self.hud_until and now >= self.hud_until:
             self.hud_close("timeout")
+        elif (self.hud_open_now and self.prefs.get("hud_look_away") and now - self.hud_opened_at > 3
+              and self.presence.away_for() >= LOOK_AWAY):
+            self.hud_close("look away")                 # camera on and nobody's looking
+
+    # ------------------------------------------------------------------ the camera (Stage 3)
+    def _camera_light(self, on: bool) -> None:
+        """The camera light on the orb and in the app: on the moment the webcam opens, off once released."""
+        if on:
+            self.presence.reset()                       # counts as 'here' now: nothing locks straight away
+        self._light_js()
+
+    def _light_js(self) -> None:
+        js = "window.J && J.batch(%s)" % json.dumps([{"type": "camera", "on": bool(self.camera.on)}])
+        for name, w in (("main", self.main), ("orb", self.orb)):
+            if self._ready[name].is_set():
+                try:
+                    w.evaluate_js(js)
+                except Exception:
+                    pass
+
+    def _welcome_back(self) -> None:
+        """'Welcome back, sir. You have 2 things today.' Only when JARVIS is idle and it's not quiet hours."""
+        if self.speaker is None or self.state != "idle":
+            log.info("welcome back: skipped (JARVIS busy)")
+            return
+        try:
+            from ..quiet import quiet_now
+            if quiet_now(self.cfg):
+                log.info("welcome back: skipped (quiet hours)")
+                return
+        except Exception:
+            pass
+        log.info("welcome back")
+        from ..hudmode import calendar_today
+        n = len(calendar_today(self.planner))
+        address = os.environ.get("JARVIS_ADDRESS", "sir")
+        text = f"Welcome back, {address}." + (f" You have {n} {'thing' if n == 1 else 'things'} today."
+                                               if n else " Nothing else on today.")
+        self.activity("Welcome back")
+        self.speaker.say(text)
 
     def _hud_js(self, msg: dict) -> None:
         if not self._ready["hud"].is_set():
@@ -375,11 +431,15 @@ class AppUI:
 
     def _main_loaded(self) -> None:
         self._ready["main"].set()
+        if self.camera.on:
+            self._light_js()
         from . import splash
         splash.close()                               # the app's own launch screen takes over
 
     def _orb_loaded(self) -> None:
         self._ready["orb"].set()
+        if self.camera.on:
+            self._light_js()
         if not self.hidden:                          # pywebview can show a hidden window once it loads
             try:
                 self.orb.hide()
@@ -402,6 +462,7 @@ class AppUI:
         except Exception:
             pass
         threading.Thread(target=self._sender, name="jarvis-app-push", daemon=True).start()
+        threading.Thread(target=self.camera.sync, name="jarvis-camera-start", daemon=True).start()
         threading.Thread(target=self._follower, name="jarvis-app-follow", daemon=True).start()
         threading.Thread(target=self._watchdog, name="jarvis-app-watchdog", daemon=True).start()
 
@@ -997,6 +1058,23 @@ class Api:
         until = getattr(u, "hud_until", 0.0)
         out["left"] = max(0, round(until - time.monotonic())) if until else 0
         return out
+
+    # --- the camera and presence (Settings > Presence) ---------------------------------------------
+    def presence_status(self) -> dict:
+        """Is the camera on, is someone here, and the camera settings. Counts and flags only: never a picture."""
+        u = self._ui
+        cam = u.camera.status()
+        pres = u.presence.status()
+        cam["frames"] = u.camera.frames
+        return {"camera": cam, "presence": pres,
+                "lock_in": (max(0, round(float(u.prefs.get("lock_delay") or 60) - pres["away_s"]))
+                            if u.prefs.get("auto_lock") and pres["away_s"] else None)}
+
+    def camera_off(self) -> dict:
+        """The camera light's off switch: turns the camera and gestures off together."""
+        p = self._ui.prefs
+        p.set("gestures", False)
+        return p.set("camera", False)
 
     def preview_voice(self, key: str) -> bool:
         """A voice card's play button: that voice, once, without choosing it."""

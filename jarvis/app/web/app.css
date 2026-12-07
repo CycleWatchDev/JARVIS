@@ -397,3 +397,27 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .tcard .vtxt { flex: 1; min-width: 0; }
 .tcard .toggle { pointer-events: none; flex: none; }
 @media (prefers-reduced-motion: reduce) { .hud-rings .hr, .hm-ring, .hm-tile { animation: none; } }
+
+/* --- the camera light (title bar) and the Presence page */
+.cam-light { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; margin-left: 8px; border-radius: 12px; cursor: pointer;
+  border: 1px solid rgba(255, 98, 110, .5); background: rgba(60, 8, 14, .55); color: #ffc9ce; font: 600 9px var(--mono); letter-spacing: .2em; }
+.cam-light[hidden] { display: none; }
+.cam-light i, .cam-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); animation: camblink 2s ease-in-out infinite; }
+@keyframes camblink { 50% { opacity: .45; } }
+.presence-viz { width: 120px; }
+.eye { position: relative; width: 92px; height: 92px; border-radius: 50%; border: 1.5px solid rgba(79, 209, 255, .35); display: grid; place-items: center; }
+.eye::before { content: ""; position: absolute; inset: 10px; border-radius: 50%; border: 1px dashed rgba(79, 209, 255, .35); animation: hspin2 18s linear infinite; }
+.eye .lens { width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle, #0b2532 30%, #02080c 70%); border: 1.5px solid rgba(79, 209, 255, .4); }
+.eye.on { border-color: rgba(255, 98, 110, .7); box-shadow: 0 0 26px rgba(255, 98, 110, .25); }
+.eye.on .lens { border-color: var(--red); box-shadow: 0 0 18px rgba(255, 98, 110, .6), inset 0 0 10px rgba(255, 98, 110, .5); }
+.eye.here::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 1.5px solid var(--green); opacity: .7; animation: ping 2s ease-out infinite; }
+@keyframes hspin2 { to { transform: rotate(360deg); } }
+.pstat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 4px 6px; }
+.pstat > div { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(6, 20, 30, .45); }
+.pstat .k { font: 600 8px var(--mono); letter-spacing: .22em; color: var(--amber); }
+.pstat .v { font: 500 15px var(--display); color: var(--cyan-hi); margin-top: 2px; }
+.pstat .v.red { color: #ffc9ce; } .pstat .v.green { color: var(--green); }
+.privacy { display: grid; gap: 6px; margin: 4px 0 8px; }
+.privacy div { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.privacy b { color: var(--cyan-hi); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .cam-light i, .cam-dot, .eye::before, .eye.here::after { animation: none; } }

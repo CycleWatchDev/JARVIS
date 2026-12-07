@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const api = () => window.pywebview.api;
-  let reactor, state = "idle", lastJarvis = null, chatEmpty = true, panel = null, panelData = [], prefs = {};
+  let camOn = false, reactor, state = "idle", lastJarvis = null, chatEmpty = true, panel = null, panelData = [], prefs = {};
   let pal = { items: [], sel: 0, apps: [], files: [], windows: [] };
   const seen = new Set();                 // chat ids already on screen
 
@@ -28,6 +28,7 @@
     safety: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     voice: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     hud: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    presence: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
@@ -37,6 +38,7 @@
     ["memory", "Memory", "What JARVIS remembers about you"],
     ["voice", "Voice", "How JARVIS sounds, and cutting in"],
     ["hud", "HUD", "The full-screen heads-up display"],
+    ["presence", "Presence", "The camera: welcome back and auto-lock"],
     ["safety", "Safety", "What JARVIS refused or asked first"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
@@ -141,6 +143,7 @@
           case "ready": window.Boot.ready(); break;
           case "expanded": refreshCards(); break;
           case "queue": if (panel === "queue") renderPanel(); break;
+          case "camera": camOn = !!m.on; $("camLight").hidden = !camOn; if (panel === "presence") { const r = document.querySelector(".pres"); if (r) presRefresh(r); } break;
         }
       }
     },
@@ -620,7 +623,7 @@
   }
   async function refreshHud(box, cards) {
     let d; try { d = await api().hud_data(); } catch (e) { return; }
-    if (!box.isConnected) { clearInterval(hudPoll); return; }
+    if (!box.isConnected) { clearInterval(box._timer); return; }
     hudPreview(box, d); if (cards) hudCards(cards, d, box);
   }
   async function toggleHudTile(k, box) {
@@ -654,7 +657,7 @@
       const box = el("div", "hm-wrap"); body.append(box); hudPreview(box, d);
       const tp = panelBox(body, "Tiles", "Click a tile above or a card here to show or hide it.");
       const grid = el("div", "tgrid"); tp.append(grid); hudCards(grid, d, box);
-      clearInterval(hudPoll); hudPoll = setInterval(() => refreshHud(box, null), 5000);
+      clearInterval(hudPoll); hudPoll = box._timer = setInterval(() => refreshHud(box, null), 5000);
       const wx = panelBox(body, "Weather");
       textCtl(wx, "hud_city", "City", "Only sent to Open-Meteo to find the forecast; never written to JARVIS's logs.", "e.g. Austin, TX");
       choiceCtl(wx, "hud_units", "Units", "", [["F", "°F"], ["C", "°C"]]);
@@ -662,6 +665,70 @@
       sliderCtl(beh, "hud_timeout", "Close after", "How long the HUD stays up on its own.", 0, 300, 5, (v) => Number(v) ? v + " s" : "Never");
       sliderCtl(beh, "hud_animation", "Animation", "How far the tiles slide and how much the rings move. 0 is still.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
       if (compact) buttonCtl(beh, "Try it", "Opens the HUD on the screen your mouse is on.", "Open HUD", () => api().hud_open());
+    },
+  };
+
+  // --- presence (Stage 3)
+  let presPoll = null;
+  const secs = (v) => { v = Math.round(Number(v)); return v >= 60 ? Math.floor(v / 60) + " min" + (v % 60 ? " " + (v % 60) + " s" : "") : v + " s"; };
+  function presWords(d) {
+    const cam = d.camera || {}, p = d.presence || {};
+    if (!cam.on) return { title: "Camera off", sub: cam.error || "Nothing here is on until you switch it on below.", cam: "Off", you: "—", youCls: "" };
+    if (p.error) return { title: "Getting ready", sub: p.error, cam: "On", you: "…", youCls: "" };
+    if (p.present === null || p.present === undefined) return { title: "Camera starting", sub: "The light is on; the first pictures are on their way.", cam: "On", you: "…", youCls: "" };
+    return p.present
+      ? { title: "You're here", sub: "Face check on this laptop · nothing saved", cam: "On", you: "Here", youCls: "green" }
+      : { title: "Nobody in view", sub: "Away " + secs(p.away_s) + (d.lock_in != null ? " · locks in " + secs(d.lock_in) : ""), cam: "On", you: "Away " + secs(p.away_s), youCls: "" };
+  }
+  function lockWords(d) {
+    if (!prefs.auto_lock) return "Off";
+    if (!(d.camera || {}).on) return "Needs camera";
+    return d.lock_in != null ? "In " + secs(d.lock_in) : "Armed · " + secs(prefs.lock_delay);
+  }
+  function presPaint(root, d) {
+    const w = presWords(d);
+    const eye = root.querySelector(".eye"); if (eye) { eye.classList.toggle("on", !!(d.camera || {}).on); eye.classList.toggle("here", w.you === "Here"); }
+    const h = root.querySelector(".hero"); if (h) { h.querySelector(".hero-title").textContent = w.title; h.querySelector(".hero-sub").textContent = w.sub; }
+    const set = (k, v, cls) => { const e = root.querySelector('[data-p="' + k + '"]'); if (e) { e.textContent = v; e.className = "v " + (cls || ""); } };
+    set("cam", w.cam, w.cam === "On" ? "red" : ""); set("you", w.you, w.youCls); set("lock", lockWords(d), d.lock_in != null ? "red" : "");
+  }
+  async function presRefresh(root) {
+    let d; try { d = await api().presence_status(); } catch (e) { return; }
+    if (!root.isConnected) { clearInterval(root._timer); return; }
+    presPaint(root, d);
+  }
+  FEATURE_PAGES.presence = {
+    load: () => api().presence_status(),
+    render(body, d, compact) {
+      d = d || {};
+      const root = el("div", "pres"); body.append(root);
+      if (!compact) hero(root, "Presence", "", "", (v) => { v.classList.add("presence-viz"); const e = el("div", "eye"); e.append(el("div", "lens")); v.append(e); });
+      const st = el("div", "pstat");
+      [["cam", "CAMERA"], ["you", "YOU"], ["lock", "AUTO-LOCK"]].forEach(([k, label]) => {
+        const c = el("div"); c.append(el("div", "k", label)); const v = el("div", "v", "—"); v.dataset.p = k; c.append(v); st.append(c);
+      });
+      root.append(st); presPaint(root, d);
+      clearInterval(presPoll); presPoll = root._timer = setInterval(() => presRefresh(root), 1500);
+      const again = () => setTimeout(() => presRefresh(root), 600);
+
+      const cam = panelBox(root, "Camera", "The webcam watches for a face so JARVIS knows if you're at the laptop. Gestures use the same camera.");
+      toggleCtl(cam, "camera", "Camera", "Off by default. While it's on, a red CAM light shows on the orb and in the title bar; click it to turn the camera off.", again);
+      choiceCtl(cam, "camera_index", "Which camera", "0 is the laptop's own webcam.", [[0, "0"], [1, "1"], [2, "2"], [3, "3"]]);
+      const pv = el("div", "privacy");
+      [["Sees", "only whether a face is in view, never who it is. No face ID, no unlocking."],
+       ["Keeps", "nothing. No picture is saved, logged or sent anywhere; it all stays in memory on this laptop."],
+       ["Never", "approves anything: yes to a safety question is still your voice or a click."]].forEach(([b, t]) => {
+        const r = el("div"); r.append(el("b", "", b), el("span", "", t)); pv.append(r);
+      });
+      cam.append(pv);
+      const gr = panelBox(root, "Welcome back", "“Welcome back, sir. You have 2 things today.” When you come back after a minute or more away.");
+      toggleCtl(gr, "presence_greet", "Greet me", "Not while Windows is locked, not in quiet hours, and not while JARVIS is busy.");
+      sliderCtl(gr, "greet_cooldown", "At most every", "So he doesn't greet you every time you get a drink.", 1, 240, 1, (v) => v + " min");
+      const lk = panelBox(root, "Auto-lock", "Locks Windows (like Win+L) when you've walked away.");
+      toggleCtl(lk, "auto_lock", "Lock when I leave", "It only ever locks. It never unlocks, signs in or touches a password. If the camera stops, it doesn't lock.", again);
+      sliderCtl(lk, "lock_delay", "After", "How long nobody's in view before it locks.", 10, 900, 10, secs);
+      const hd = panelBox(root, "HUD");
+      toggleCtl(hd, "hud_look_away", "Close the HUD when I look away", "With the camera on, the HUD closes a few seconds after your face leaves the screen.");
     },
   };
 
@@ -933,6 +1000,7 @@
     $("bMin").onclick = () => api().minimize();
     $("bMax").onclick = () => api().toggle_max();
     $("openPal").onclick = () => openPalette();
+    $("camLight").onclick = () => openPanel("presence");
     $("dClose").onclick = closePanel;
     $("dRefresh").onclick = () => openPanel(panel, true);
     $("dSearch").addEventListener("input", renderPanel);
