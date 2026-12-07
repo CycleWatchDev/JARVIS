@@ -124,7 +124,7 @@ class AppUI:
         self.bridge = None
         self._loop = None
         self._out: queue.Queue = queue.Queue()
-        self._ready = {"main": threading.Event(), "orb": threading.Event()}
+        self._ready = {"main": threading.Event(), "orb": threading.Event(), "hud": threading.Event()}
         self._booted = threading.Event()
         self._gmail: tuple[float, dict] | None = None
         self._lists: dict[str, list] = {}
@@ -158,11 +158,27 @@ class AppUI:
             "J.A.R.V.I.S. orb", url=str(WEB / "orb.html"), js_api=self.api, frameless=True, easy_drag=False,
             on_top=True, transparent=True, width=ORB_W, height=ORB_H, hidden=True,
             background_color="#020508")
+        # HUD mode: a full-screen display that slides in over everything ("Jarvis, HUD", the orb's button).
+        # NOT transparent: pywebview shows and activates every transparent window when its page loads,
+        # even a hidden one, so a see-through HUD sat invisibly over the whole screen (taps on the taskbar
+        # and scrolling in the app stopped working), and a screen-sized see-through window redrawn
+        # constantly froze the laptop's graphics (black screen). It's opaque and starts small; hud_open
+        # sizes it to the screen only while it's open.
+        self.hudwin = webview.create_window(
+            "J.A.R.V.I.S. HUD", url=str(WEB / "hud.html"), js_api=self.api, frameless=True, easy_drag=False,
+            on_top=True, transparent=False, width=320, height=200, hidden=True, background_color="#020508")
+        self.hud_open_now = False
+        self.hud_until = 0.0                          # when the HUD closes by itself (0 = never)
+        from ..hudmode import NowPlaying, Weather
+        self.weather, self.music = Weather(), NowPlaying()
+        self.hudwin.events.loaded += self._hud_loaded
+        self.hudwin.events.shown += self._hud_loaded
         self.main.events.loaded += self._main_loaded
         self.orb.events.loaded += self._orb_loaded
         self.orb.events.shown += self._orb_loaded
         self.main.events.closed += self._closed
         self.orb.events.closed += self._closed
+        self.hudwin.events.closed += self._closed
 
     # ------------------------------------------------------------------ the HUD interface (thread-safe)
     def set(self, state: str, line: str = "") -> None:
@@ -227,7 +243,7 @@ class AppUI:
         if self.closed:
             return
         self.closed = True
-        for w in (self.orb, self.main):
+        for w in (self.hudwin, self.orb, self.main):
             try:
                 w.destroy()
             except Exception:
@@ -239,6 +255,93 @@ class AppUI:
         self.webview.start(self._started, gui="edgechromium", http_server=True, private_mode=False,
                            storage_path=str(storage))
         self.closed = True
+
+    # ------------------------------------------------------------------ HUD mode
+    def hud_open(self, why: str = "") -> bool:
+        """Shows the HUD over the screen the mouse is on. Any thread: only show/move/resize (the same
+        calls the orb uses) and ctypes; never window properties."""
+        if self.closed:
+            return False
+        try:
+            from .system import cursor_monitor
+            mon = cursor_monitor()
+            if mon:
+                left, top, right, bottom = mon
+                self.hudwin.move(left, top)
+                self.hudwin.resize(right - left, bottom - top)
+            self.hudwin.show()
+        except Exception:
+            log.warning("HUD didn't open", exc_info=True)
+            return False
+        self.hud_open_now = True
+        t = int(self.prefs.get("hud_timeout") or 0)
+        self.hud_until = time.monotonic() + t if t > 0 else 0.0
+        self._focus(self.hudwin)
+        self._hud_js({"type": "open", "why": why})
+        return True
+
+    def hud_close(self, why: str = "") -> bool:
+        """Slides the HUD out, then hides it. Escape, a click, "close HUD", the timeout, looking away."""
+        if not self.hud_open_now:
+            return False
+        self.hud_open_now, self.hud_until = False, 0.0
+        self._hud_js({"type": "close", "why": why})
+
+        def hide():
+            if not self.hud_open_now:
+                try:
+                    self.hudwin.hide()
+                except Exception:
+                    pass
+        threading.Timer(0.5, hide).start()
+        return True
+
+    def _hud_loaded(self) -> None:
+        """The HUD's page loaded (or Windows showed it): it stays hidden unless it was asked to open."""
+        self._ready["hud"].set()
+        if not self.hud_open_now:
+            try:
+                self.hudwin.hide()
+            except Exception:
+                pass
+
+    def hud_voice(self, text: str) -> str | None:
+        """Spoken or typed words for the HUD; None = not a HUD command (send it to JARVIS)."""
+        from ..hudmode import hud_command
+        cmd = hud_command(text)
+        if cmd == "open":
+            self.hud_open("voice")
+            return ""
+        if cmd == "close":
+            self.hud_close("voice")
+            return ""
+        return None
+
+    def hud_tick(self) -> None:
+        if self.hud_open_now and self.hud_until and time.monotonic() >= self.hud_until:
+            self.hud_close("timeout")
+
+    def _hud_js(self, msg: dict) -> None:
+        if not self._ready["hud"].is_set():
+            return
+        try:
+            self.hudwin.evaluate_js("window.HUD && HUD.msg(%s)" % json.dumps(msg))
+        except Exception:
+            pass
+
+    def _focus(self, window) -> None:
+        """Brings a window to the front with the keyboard (so Escape reaches the HUD). ctypes only."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        try:
+            hwnd = int(window.native.Handle.ToInt64())
+        except Exception:
+            return
+        user32 = ctypes.windll.user32
+        user32.ShowWindow(hwnd, 5)                    # SW_SHOW
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
 
     def attach_voice(self, speaker) -> None:
         self.speaker = speaker
@@ -455,6 +558,7 @@ class AppUI:
                 except OSError:
                     pass
                 self._bring_up()
+            self.hud_tick()
             if self.hidden and self.prefs.values.get("follow", True):
                 try:
                     self._place_orb()
@@ -878,6 +982,21 @@ class Api:
         address = os.environ.get("JARVIS_ADDRESS", "sir")
         sp.say(f"Good evening, {address}. This is how I'll sound. Shall I run a diagnostic?")
         return True
+
+    # --- HUD mode ---------------------------------------------------------------------------------
+    def hud_open(self) -> bool:
+        return self._ui.hud_open("button")
+
+    def hud_close(self) -> bool:
+        return self._ui.hud_close("page")
+
+    def hud_data(self) -> dict:
+        u = self._ui
+        from ..hudmode import snapshot
+        out = snapshot(u.prefs, u.planner, getattr(u, "weather", None), getattr(u, "music", None))
+        until = getattr(u, "hud_until", 0.0)
+        out["left"] = max(0, round(until - time.monotonic())) if until else 0
+        return out
 
     def preview_voice(self, key: str) -> bool:
         """A voice card's play button: that voice, once, without choosing it."""

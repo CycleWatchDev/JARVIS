@@ -202,7 +202,8 @@ def run_voice(cfg, store, args) -> int:
                     while True:
                         try:
                             await converse(j, speaker, ears, hud=hud, typed=typed, address=address,
-                                           voiceid=voiceid, stop=stop_task)
+                                           voiceid=voiceid, stop=stop_task,
+                                           on_command=getattr(hud, "hud_voice", None))
                             break                       # "goodbye"
                         except Exception:
                             if stopping.is_set():

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>J.A.R.V.I.S. HUD</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="hud.css">
+</head>
+<body class="off">
+  <div id="veil"></div>
+  <div id="grid"></div>
+  <div id="scan"></div>
+
+  <header class="bar t-top">
+    <span class="brand">J.A.R.V.I.S.</span><span class="sep">//</span><span class="mode">HEADS-UP DISPLAY</span>
+    <span class="grow"></span>
+    <span class="live"><i></i>LIVE</span>
+  </header>
+
+  <main id="stage">
+    <section class="col left">
+      <div class="tile t-left" id="tWeather" data-tile="weather">
+        <div class="th"><b>01</b>WEATHER<span class="grow"></span><span id="wPlace" class="dim"></span></div>
+        <div class="wx">
+          <div class="wx-icon" id="wIcon"></div>
+          <div><div class="big"><span id="wTemp">--</span><sup id="wUnit">°F</sup></div><div id="wText" class="sub">—</div></div>
+        </div>
+        <div class="stats3">
+          <div><span class="k">HIGH</span><span id="wHigh">--</span></div>
+          <div><span class="k">LOW</span><span id="wLow">--</span></div>
+          <div><span class="k">RAIN</span><span id="wRain">--</span></div>
+          <div><span class="k">WIND</span><span id="wWind">--</span></div>
+        </div>
+        <div id="wWhy" class="why"></div>
+      </div>
+      <div class="tile t-left d2" id="tCal" data-tile="calendar">
+        <div class="th"><b>02</b>TODAY<span class="grow"></span><span id="cCount" class="dim"></span></div>
+        <ul id="cList" class="cal"></ul>
+      </div>
+    </section>
+
+    <section class="core t-core">
+      <svg class="rings" viewBox="0 0 400 400" aria-hidden="true">
+        <circle class="r0" cx="200" cy="200" r="196"/>
+        <circle class="r1" cx="200" cy="200" r="182"/>
+        <circle class="r2" cx="200" cy="200" r="166"/>
+        <circle class="r3" cx="200" cy="200" r="150"/>
+        <circle class="r4" cx="200" cy="200" r="134"/>
+        <circle class="sec" id="secRing" cx="200" cy="200" r="174"/>
+      </svg>
+      <div class="clock">
+        <div class="time"><span id="hh">--</span><span class="colon">:</span><span id="mm">--</span><span id="ampm" class="ampm"></span></div>
+        <div id="date" class="date"></div>
+        <div id="ss" class="secs"></div>
+      </div>
+    </section>
+
+    <section class="col right">
+      <div class="tile t-right" id="tSys" data-tile="system">
+        <div class="th"><b>03</b>SYSTEMS<span class="grow"></span><span class="dim">THIS LAPTOP</span></div>
+        <div class="gauges">
+          <div class="gauge" id="gBattery" data-tile="battery"><svg viewBox="0 0 100 100"><circle class="gb" cx="50" cy="50" r="42"/><circle class="gv" cx="50" cy="50" r="42"/></svg><div class="gt"><span class="n">--</span><span class="k">BATTERY</span></div></div>
+          <div class="gauge" id="gCpu" data-tile="cpu"><svg viewBox="0 0 100 100"><circle class="gb" cx="50" cy="50" r="42"/><circle class="gv" cx="50" cy="50" r="42"/></svg><div class="gt"><span class="n">--</span><span class="k">CPU</span></div></div>
+          <div class="gauge" id="gMemory" data-tile="memory"><svg viewBox="0 0 100 100"><circle class="gb" cx="50" cy="50" r="42"/><circle class="gv" cx="50" cy="50" r="42"/></svg><div class="gt"><span class="n">--</span><span class="k">MEMORY</span></div></div>
+        </div>
+        <div id="bNote" class="why"></div>
+      </div>
+      <div class="tile t-right d2" id="tMusic" data-tile="music">
+        <div class="th"><b>04</b>NOW PLAYING<span class="grow"></span><span id="mApp" class="dim"></span></div>
+        <div class="music">
+          <div class="eq" id="mEq"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="mtxt"><div id="mTitle" class="mt">Nothing playing</div><div id="mArtist" class="sub"></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bar t-bottom">
+    <span class="dim">ESC, CLICK OR SAY "CLOSE HUD"</span><span class="grow"></span><span id="left" class="dim"></span>
+  </footer>
+  <script src="hud.js"></script>
+</body>
+</html>

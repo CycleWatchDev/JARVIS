@@ -27,6 +27,7 @@
     play: '<path d="M8 5l11 7-11 7z"/>',
     safety: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     voice: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+    hud: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
@@ -35,6 +36,7 @@
     ["text", "Text someone", ""],
     ["memory", "Memory", "What JARVIS remembers about you"],
     ["voice", "Voice", "How JARVIS sounds, and cutting in"],
+    ["hud", "HUD", "The full-screen heads-up display"],
     ["safety", "Safety", "What JARVIS refused or asked first"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
@@ -570,6 +572,96 @@
         + "when you're clearly louder than his echo (the amber line). Speak up over him or turn him down. \"Hey Jarvis\" and Stop always work."));
       toggleCtl(cut, "barge_in", "Cut in by talking", "Off: only \"Hey Jarvis\" or Stop interrupts him.");
       sliderCtl(cut, "barge_sensitivity", "Sensitivity", "Higher reacts to quieter, shorter speech; lower it if JARVIS stops on his own.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+    },
+  };
+
+  // --- HUD
+  let hudPoll = null;
+  const HUD_TILES = [
+    { k: "clock", n: "Clock", d: "Time, date and the seconds ring in the middle" },
+    { k: "weather", n: "Weather", d: "Open-Meteo, free and no account. Set the city below." },
+    { k: "calendar", n: "Today", d: "Your calendar for today, from JARVIS's planner" },
+    { k: "battery", n: "Battery", d: "Charge, and whether it's plugged in" },
+    { k: "cpu", n: "CPU", d: "How hard the processor is working" },
+    { k: "memory", n: "Memory", d: "How much RAM is in use" },
+    { k: "music", n: "Now playing", d: "Whatever Windows says is playing" },
+  ];
+  function hudValue(k, d) {
+    const on = (d.tiles || []).includes(k);
+    if (!on) return "Off";
+    const s = d.system || {};
+    if (k === "clock") return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (k === "weather") { const w = d.weather; if (!w) return "…"; return w.ok ? (w.temp + "°" + (d.units || "F") + " · " + (w.text || "")) : (w.why || "No weather"); }
+    if (k === "calendar") { const c = d.calendar || []; return c.length ? c.length + (c.length === 1 ? " thing · " : " things · ") + c[0].title : "Nothing today"; }
+    if (k === "battery") return s.battery ? s.battery.percent + "%" + (s.battery.plugged ? " · charging" : "") : "No battery";
+    if (k === "cpu") return s.cpu == null ? "--" : s.cpu + "%";
+    if (k === "memory") return s.memory == null ? "--" : s.memory + "%";
+    if (k === "music") { const m = d.music; return m && m.title ? m.title + (m.artist ? " · " + m.artist : "") : "Nothing playing"; }
+    return "";
+  }
+  function hudPreview(box, d) {
+    // A small copy of the real HUD: same layout, live values. Click a tile to turn it on or off.
+    box.textContent = "";
+    const scr = el("div", "hm"); scr.style.setProperty("--a", String(d.anim == null ? 0.7 : d.anim));
+    const tile = (k, cls) => {
+      const meta = HUD_TILES.find((t) => t.k === k); const t = el("div", "hm-tile " + cls + ((d.tiles || []).includes(k) ? "" : " off"));
+      t.dataset.k = k; t.append(el("div", "hm-k", meta.n), el("div", "hm-v", hudValue(k, d))); t.title = "Click to turn " + meta.n + ((d.tiles || []).includes(k) ? " off" : " on");
+      t.onclick = () => toggleHudTile(k, box); return t;
+    };
+    const left = el("div", "hm-col"); left.append(tile("weather", "l"), tile("calendar", "l"));
+    const core = el("div", "hm-core" + ((d.tiles || []).includes("clock") ? "" : " off")); core.dataset.k = "clock"; core.onclick = () => toggleHudTile("clock", box);
+    "r1 r2 r3".split(" ").forEach((r) => core.append(el("i", "hm-ring " + r)));
+    const now = new Date();
+    core.append(el("div", "hm-time", now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
+      el("div", "hm-date", now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }).toUpperCase()));
+    const right = el("div", "hm-col"); right.append(tile("battery", "r"), tile("cpu", "r"), tile("memory", "r"), tile("music", "r"));
+    scr.append(el("div", "hm-grid"), el("div", "hm-bar", "J.A.R.V.I.S. // HEADS-UP DISPLAY"), left, core, right);
+    box.append(scr);
+  }
+  async function refreshHud(box, cards) {
+    let d; try { d = await api().hud_data(); } catch (e) { return; }
+    if (!box.isConnected) { clearInterval(hudPoll); return; }
+    hudPreview(box, d); if (cards) hudCards(cards, d, box);
+  }
+  async function toggleHudTile(k, box) {
+    const cur = new Set(prefs.hud_tiles || []);
+    if (cur.has(k)) cur.delete(k); else cur.add(k);
+    await setPref("hud_tiles", HUD_TILES.map((t) => t.k).filter((x) => cur.has(x)));
+    const cards = box.parentElement && box.parentElement.querySelector(".tgrid");
+    refreshHud(box, cards);
+  }
+  function hudCards(grid, d, box) {
+    grid.textContent = "";
+    HUD_TILES.forEach(({ k, n: name, d: note }) => {
+      const on = (prefs.hud_tiles || []).includes(k);
+      const c = el("div", "tcard" + (on ? " sel" : ""));
+      const tx = el("div", "vtxt"); tx.append(el("div", "vname", name), el("div", "vnote", note));
+      const t = el("span", "toggle" + (on ? " on" : ""));
+      c.append(tx, t); c.onclick = () => toggleHudTile(k, box);
+      grid.append(c);
+    });
+  }
+  FEATURE_PAGES.hud = {
+    load: () => api().hud_data(),
+    render(body, d, compact) {
+      d = d || { tiles: prefs.hud_tiles || [] };
+      if (!compact) {
+        const h = hero(body, "Heads-up display", "HUD", "Say “Jarvis, HUD”, or press the target on the orb.", (v) => {
+          v.classList.add("hud-rings"); "a b c".split(" ").forEach((r) => v.append(el("i", "hr " + r)));
+        });
+        const go = el("button", "mini", "Open HUD now"); go.onclick = () => api().hud_open(); h.el.querySelector(".hero-txt").append(go);
+      }
+      const box = el("div", "hm-wrap"); body.append(box); hudPreview(box, d);
+      const tp = panelBox(body, "Tiles", "Click a tile above or a card here to show or hide it.");
+      const grid = el("div", "tgrid"); tp.append(grid); hudCards(grid, d, box);
+      clearInterval(hudPoll); hudPoll = setInterval(() => refreshHud(box, null), 5000);
+      const wx = panelBox(body, "Weather");
+      textCtl(wx, "hud_city", "City", "Only sent to Open-Meteo to find the forecast; never written to JARVIS's logs.", "e.g. Austin, TX");
+      choiceCtl(wx, "hud_units", "Units", "", [["F", "°F"], ["C", "°C"]]);
+      const beh = panelBox(body, "Behaviour", "Closes on Esc, a click, “close HUD”, the timer, and (with the camera on) when you look away.");
+      sliderCtl(beh, "hud_timeout", "Close after", "How long the HUD stays up on its own.", 0, 300, 5, (v) => Number(v) ? v + " s" : "Never");
+      sliderCtl(beh, "hud_animation", "Animation", "How far the tiles slide and how much the rings move. 0 is still.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+      if (compact) buttonCtl(beh, "Try it", "Opens the HUD on the screen your mouse is on.", "Open HUD", () => api().hud_open());
     },
   };
 

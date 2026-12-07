@@ -1102,7 +1102,10 @@ async def screen_not_for_me(chunks, flag: dict):
 
 
 async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue.Queue[str] | None" = None,
-                   address: str = "sir", voiceid=None, stop: "threading.Event | None" = None) -> None:
+                   address: str = "sir", voiceid=None, stop: "threading.Event | None" = None,
+                   on_command: "Callable[[str], str | None] | None" = None) -> None:
+    """`on_command(text)`: words JARVIS handles on the laptop without Claude (e.g. "Jarvis, HUD").
+    It returns what to say ("" = nothing), or None when the words aren't one of its commands."""
     def set_hud(state, line=""):
         if hud:
             hud.set(state, line)
@@ -1207,7 +1210,26 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             speaker.say("Of course.")
             set_hud("idle")
             return ""
+        if local(text):
+            return ""
         return await turn(text, follow_up=screen)
+
+    def local(text: str) -> bool:
+        """A laptop command (the HUD): done here, never sent to Claude."""
+        if on_command is None:
+            return False
+        try:
+            reply = on_command(text)
+        except Exception:
+            log.exception("local command failed")
+            return False
+        if reply is None:
+            return False
+        print(f"\nYou: {text}")
+        if reply:
+            speaker.say(reply)
+        set_hud("idle")
+        return True
 
     while True:
         set_hud("idle")
@@ -1226,7 +1248,8 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
                 got = ("voice", None)
         speaker.stop()
         if got[0] == "typed":
-            await turn(got[1])
+            if not local(got[1]):
+                await turn(got[1])
             continue
         try:
             if got[0] == "cut-in":
