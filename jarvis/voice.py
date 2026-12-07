@@ -222,6 +222,62 @@ class EchoFilter:
         return False
 
 
+class BargeIn:
+    """Hears the user cutting in ("no, wait...") while JARVIS is talking, without JARVIS's own voice
+    through the laptop speakers counting as the user.
+
+    There is no true echo canceller here. Instead, while JARVIS talks it learns how loud its own voice
+    comes back into the microphone compared with what it is playing (the echo ratio), and only counts
+    a cut-in when the microphone is clearly louder than that predicted echo for a few frames in a
+    row: the user's voice on top of the echo, not the echo alone.
+
+    - Headphones: almost no echo, so the learned ratio is tiny and a normal voice cuts in.
+    - Laptop speakers: works when you speak up over JARVIS (or the volume is moderate). A quiet
+      "wait" under a loud JARVIS can be missed; "Hey Jarvis" and the Stop button always work.
+    Sensitivity (0..1): higher = cuts in on less (quieter and shorter) speech."""
+
+    def __init__(self, sensitivity: float = 0.5, warmup: int = 12):
+        self.gain: float | None = None     # mic level / playback level while only JARVIS is heard
+        self.noise = 0.005                 # the room's own level, learned while JARVIS is quiet
+        self.warmup = warmup               # frames of JARVIS talking to learn from before acting
+        self.seen = 0
+        self.hits = 0
+        self.set_sensitivity(sensitivity)
+
+    def set_sensitivity(self, s: float) -> None:
+        s = min(1.0, max(0.0, float(s)))
+        self.margin = 4.0 - 2.0 * s        # how many times louder than the echo the mic must be
+        self.need = max(2, round(6 - 4 * s))   # frames in a row (80 ms each): 480 ms .. 160 ms
+        self.floor = 0.03 - 0.02 * s       # never below this loudness
+
+    def update(self, mic: float, playing: float) -> bool:
+        """One 80 ms microphone frame. `playing` = how loud JARVIS has recently been (0 = silent).
+        True once the user has clearly been talking over JARVIS for long enough."""
+        if playing <= 0.002:               # JARVIS is quiet: learn the room, nothing to barge into
+            self.noise = 0.95 * self.noise + 0.05 * mic if mic < 0.1 else self.noise
+            self.hits = 0
+            return False
+        ratio = mic / playing
+        if self.gain is None:
+            self.gain = ratio
+        threshold = max(self.floor, self.noise * 3, self.margin * self.gain * playing)
+        if self.seen >= self.warmup and mic > threshold:
+            self.hits += 1
+        else:
+            self.hits = 0
+            # learn the loud end of the echo: rise quickly to louder echoes (but never to something
+            # far louder: that's the user), sink slowly when it's quieter
+            if ratio > self.gain and ratio < self.gain * self.margin:
+                self.gain = 0.85 * self.gain + 0.15 * ratio
+            elif ratio <= self.gain:
+                self.gain = 0.97 * self.gain + 0.03 * ratio
+        self.seen += 1
+        if self.hits >= self.need:
+            self.hits = 0
+            return True
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Text shaping for speech (pure, tested)
 # ---------------------------------------------------------------------------
@@ -276,10 +332,14 @@ class SentenceSplitter:
 # ---------------------------------------------------------------------------
 
 class Speaker:
-    """Queue of sentences -> synthesis thread -> playback thread. stop() cuts it off instantly."""
+    """Queue of sentences -> synthesis thread -> playback thread. stop() cuts it off instantly.
+
+    Which voice, how fast and how loud come from the Settings page (prefs) and are read for every
+    sentence, so a change applies from the next sentence on. Without prefs (the command line tools)
+    it is the old online voice, exactly as before."""
 
     def __init__(self, voice_hint: str | None = None, on_level: Callable[[float], None] | None = None,
-                 device: int | None = None, cache_dir=None):
+                 device: int | None = None, cache_dir=None, prefs=None, local=None):
         self.voice = british_voice(voice_hint if (voice_hint and "Neural" in voice_hint)
                                    else os.environ.get("JARVIS_VOICE", VOICE))
         self.rate = os.environ.get("JARVIS_VOICE_RATE", VOICE_RATE)
@@ -303,21 +363,71 @@ class Speaker:
         self.idle = threading.Event()
         self.idle.set()
         self._local = None
+        self.prefs = prefs
+        if local is None and prefs is not None:
+            from .tts import LocalVoices
+            local = LocalVoices(self.cache.parent / "voices")
+        self.laptop = local                   # the laptop voices (tts.LocalVoices), None = online only
+        self._levels: list[tuple[float, float]] = []   # (time, loudness) of what is playing: barge-in
+        self.fell_back = ""                   # why the last sentence used the old voice, if it did
         threading.Thread(target=self._synth_loop, name="jarvis-tts", daemon=True).start()
         threading.Thread(target=self._play_loop, name="jarvis-audio", daemon=True).start()
+
+    # settings ----------------------------------------------------------------
+    def _pref(self, key: str, default):
+        if self.prefs is None:
+            return default
+        try:
+            return self.prefs.get(key)
+        except Exception:
+            return default
+
+    def choice(self) -> str:
+        """The voice key from Settings (tts.VOICES); the old online voice when there's no Settings."""
+        from .tts import VOICES
+        key = self._pref("voice", None)
+        return key if key in VOICES else f"edge:{self.voice}"
+
+    @property
+    def voice_label(self) -> str:
+        from .tts import VOICES
+        v = VOICES.get(self.choice())
+        return v.label if v else self.voice.replace("Neural", "").split("-")[-1]
+
+    def finish(self) -> str:
+        """The finishing style (voicematch.STYLES) from Settings; 'auto' = JARVIS_VOICE_STYLE."""
+        f = self._pref("voice_finish", "auto")
+        return self.style if f in (None, "auto") else ("" if f == "none" else f)
+
+    def edge_rate(self) -> str:
+        """The old voice's rate: JARVIS_VOICE_RATE, or the Settings speed when it was changed."""
+        speed = float(self._pref("voice_speed", 1.0))
+        return self.rate if abs(speed - 1.0) < 0.01 else f"{round((speed - 1) * 100):+d}%"
+
+    def recent_level(self, window: float = 0.4) -> float:
+        """How loud JARVIS's own voice has been over the last `window` seconds (0 when quiet). The
+        microphone hears it a little late, so barge-in compares against the loudest recent moment."""
+        now = time.monotonic()
+        levels = [lv for t, lv in self._levels if now - t <= window]
+        return max(levels, default=0.0)
 
     # public ------------------------------------------------------------------
     def say(self, text: str) -> None:
         for s in (SentenceSplitter(min_len=1).feed(speakable(text) + " ") or [speakable(text)]):
             self._enqueue(s)
 
-    def _enqueue(self, sentence: str) -> None:
+    def say_as(self, key: str, text: str) -> None:
+        """Speaks in another voice just this once (the voice cards' play buttons)."""
+        for s in (SentenceSplitter(min_len=1).feed(speakable(text) + " ") or [speakable(text)]):
+            self._enqueue(s, key)
+
+    def _enqueue(self, sentence: str, key: str | None = None) -> None:
         if not sentence:
             return
         with self._lock:
             self._pending += 1
             self.idle.clear()
-        self.text_q.put((self._gen, sentence))
+        self.text_q.put((self._gen, sentence, key))
 
     async def speak_stream(self, chunks: AsyncIterator[str], interrupted: Callable[[], bool] = lambda: False,
                            on_text: Callable[[str], None] | None = None) -> str:
@@ -329,6 +439,8 @@ class Speaker:
             if on_text:
                 on_text(chunk)
             for s in sp.feed(chunk):
+                if interrupted():                    # cut off mid-chunk: say nothing more
+                    break
                 self._enqueue(s)
         if not interrupted():
             for s in sp.flush():
@@ -369,7 +481,7 @@ class Speaker:
 
     def _cache_path(self, text: str):
         import hashlib
-        key = "|".join([self.voice, self.rate, self.pitch, self.eq, self.style, text.strip()])
+        key = "|".join([self.voice, self.edge_rate(), self.pitch, self.eq, self.finish(), text.strip()])
         return self.cache / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".npy")
 
     def _from_cache(self, text: str):
@@ -392,7 +504,7 @@ class Speaker:
 
         async def go():
             buf = bytearray()
-            async for chunk in edge_tts.Communicate(text, self.voice, rate=self.rate, pitch=self.pitch).stream():
+            async for chunk in edge_tts.Communicate(text, self.voice, rate=self.edge_rate(), pitch=self.pitch).stream():
                 if chunk.get("type") == "audio":
                     buf.extend(chunk["data"])
             return bytes(buf)
@@ -400,13 +512,7 @@ class Speaker:
         mp3 = asyncio.run(go())
         dec = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         pcm = np.frombuffer(dec.samples, dtype=np.int16)
-        if self.eq:                                      # tone colour from `python -m jarvis voice-match`
-            from .voicematch import apply_eq
-            pcm = apply_eq(pcm, 24000, self.eq)
-        if self.style:
-            from .voicematch import STYLES, natural_finish
-            if self.style in STYLES:
-                pcm = natural_finish(pcm, 24000, self.style)
+        pcm = self._polish(pcm, 24000)
         if len(text) <= 160:
             try:
                 self.cache.mkdir(parents=True, exist_ok=True)
@@ -414,6 +520,55 @@ class Speaker:
             except Exception:
                 pass
         return pcm, 24000
+
+    def _polish(self, pcm, sr: int):
+        """The same finishing touches for every voice: the tone colour from voice-match and the
+        chosen finish (natural / crisp / suit), so JARVIS keeps his character whichever voice speaks."""
+        if self.eq:                                      # tone colour from `python -m jarvis voice-match`
+            from .voicematch import apply_eq
+            pcm = apply_eq(pcm, sr, self.eq)
+        style = self.finish()
+        if style:
+            from .voicematch import STYLES, natural_finish
+            if style in STYLES:
+                pcm = natural_finish(pcm, sr, style)
+        return pcm
+
+    def _synth_laptop(self, key: str, text: str):
+        """A laptop voice (Kokoro / Piper), polished. None when it can't speak right now."""
+        from .tts import NotReady
+        if self.laptop is None:
+            return None
+        try:
+            pcm, sr = self.laptop.synth(key, text, float(self._pref("voice_speed", 1.0)))
+        except NotReady:
+            self.fell_back = "the laptop voice is still downloading"
+            return None
+        except Exception as exc:
+            self.fell_back = "the laptop voice failed"
+            log.warning("laptop voice failed: %s", type(exc).__name__)
+            return None
+        self.fell_back = ""
+        return (self._polish(pcm, sr), sr) if len(pcm) else None
+
+    def synthesize(self, text: str, key: str | None = None):
+        """One sentence -> (int16 samples, rate) in the chosen voice, falling back to the old online
+        voice (if Settings allow) and then to its saved phrases. None = nothing could speak it."""
+        key = key or self.choice()
+        pcm = None
+        if not key.startswith("edge:"):
+            pcm = self._synth_laptop(key, text)
+            if pcm is not None or not self._pref("voice_fallback", True):
+                return pcm
+        pcm = self._from_cache(text)
+        if pcm is None and time.monotonic() >= self._neural_retry_at:
+            try:
+                pcm = self._synth_neural(text)
+            except Exception as exc:
+                # offline: use the Windows voice / cache for a minute, then try the neural voice again
+                log.warning("neural voice unavailable (%s)", exc)
+                self._neural_retry_at = time.monotonic() + 60
+        return pcm
 
     def prewarm(self, phrases=None) -> int:
         """Save JARVIS's stock phrases in the British voice ahead of time (runs in the background at
@@ -458,17 +613,14 @@ class Speaker:
 
     def _synth_loop(self):
         while True:
-            gen, text = self.text_q.get()
+            gen, text, key = self.text_q.get()
             if gen != self._gen:
                 continue
-            pcm = self._from_cache(text)
-            if pcm is None and time.monotonic() >= self._neural_retry_at:
-                try:
-                    pcm = self._synth_neural(text)
-                except Exception as exc:
-                    # offline: use the Windows voice / cache for a minute, then try the neural voice again
-                    log.warning("neural voice unavailable (%s)", exc)
-                    self._neural_retry_at = time.monotonic() + 60
+            try:
+                pcm = self.synthesize(text, key)
+            except Exception as exc:
+                log.warning("speech synthesis failed: %s", type(exc).__name__)
+                pcm = None
             if gen != self._gen:
                 continue
             self.pcm_q.put((gen, text, pcm))
@@ -500,15 +652,20 @@ class Speaker:
                     import numpy as np
                     import sounddevice as sd
                     data, sr = pcm
+                    vol = float(self._pref("voice_volume", 1.0))
+                    data = data.astype(np.float32) * (vol / 32768.0)
                     sd.play(data, sr, device=self.device)
                     step = int(sr * 0.05)
                     for i in range(0, len(data), step):
                         if gen != self._gen:
                             sd.stop()
                             break
+                        seg = data[i:i + step]
+                        lv = float(np.sqrt(np.mean(seg ** 2))) if seg.size else 0.0
+                        now = time.monotonic()
+                        self._levels = [x for x in self._levels if now - x[0] < 2.0] + [(now, lv)]
                         if self.on_level:
-                            seg = data[i:i + step].astype(np.float32) / 32768.0
-                            self.on_level(float(np.sqrt(np.mean(seg ** 2))) if seg.size else 0.0)
+                            self.on_level(lv)
                         time.sleep(0.05)
                     else:
                         sd.wait()
@@ -591,6 +748,9 @@ def load_whisper(name: str):
 
 
 class Ears:
+    recent = barge = speaker = prefs = None           # set in __init__ / attach_speaker
+    confirming = False
+
     def __init__(self, whisper_model: str = "base.en", wake_threshold: float | None = None,
                  hotkey: str = "ctrl+alt+j", on_level: Callable[[float], None] | None = None,
                  device: int | None = None):
@@ -606,6 +766,14 @@ class Ears:
         self.rec_q: queue.Queue | None = None
         self.wake_q: queue.Queue = queue.Queue(maxsize=50)
         self.frames_seen, self.loudest = 0, 0
+        # barge-in: the user talking over JARVIS (see BargeIn); attach_speaker() switches it on
+        from collections import deque
+        self.recent: deque = deque(maxlen=14)          # the last ~1.1 s of microphone, for the lead-in
+        self.barged = threading.Event()
+        self.barge: BargeIn | None = None
+        self.speaker = None
+        self.prefs = None
+        self.confirming = False                        # VoiceConfirmer is asking: it handles cut-ins
         self.oww = None
         try:
             from openwakeword.model import Model
@@ -630,6 +798,32 @@ class Ears:
             raise RuntimeError(explain_audio_error(exc)) from exc
         threading.Thread(target=self._wake_loop, name="jarvis-wake", daemon=True).start()
 
+    def attach_speaker(self, speaker, prefs=None) -> None:
+        """Lets the user cut JARVIS off mid-sentence (Settings: barge-in on/off and sensitivity)."""
+        self.speaker, self.prefs = speaker, prefs
+        self.barge = BargeIn(prefs.get("barge_sensitivity") if prefs is not None else 0.5)
+        if prefs is not None:
+            prefs.watch(lambda k, v: k == "barge_sensitivity" and self.barge.set_sensitivity(v))
+
+    def barge_on(self) -> bool:
+        if self.barge is None or self.speaker is None:
+            return False
+        return bool(self.prefs.get("barge_in")) if self.prefs is not None else True
+
+    def _check_barge(self, frame) -> None:
+        np = self.np
+        f = frame.astype(np.float32) / 32768.0
+        level = float(np.sqrt(np.mean(f ** 2))) if f.size else 0.0
+        playing = self.speaker.recent_level() if self.speaker.speaking else 0.0
+        if self.barge.update(level, playing) and not self.barged.is_set():
+            self.barged.set()
+            self.speaker.stop()                        # stop talking at once; converse listens
+
+    def lead_in(self) -> list:
+        """The few frames just before a cut-in, so the start of "no, wait..." isn't lost."""
+        n = (self.barge.need + 3) if self.barge is not None else 6
+        return list(self.recent)[-n:]
+
     @property
     def mic_blocked(self) -> bool:
         """True after ~2 s of perfect digital silence: Windows' microphone privacy switch, not a quiet room."""
@@ -640,6 +834,8 @@ class Ears:
         if self.frames_seen < 1000:
             self.frames_seen += 1
             self.loudest = max(self.loudest, int(self.np.abs(frame.astype(self.np.int32)).max()) if frame.size else 0)
+        if self.recent is not None:
+            self.recent.append(frame)
         if self.rec_q is not None:
             self.rec_q.put(frame)
         try:
@@ -650,6 +846,11 @@ class Ears:
     def _wake_loop(self):
         while True:
             frame = self.wake_q.get()
+            if self.rec_q is None and self.barge_on():
+                try:
+                    self._check_barge(frame)
+                except Exception:
+                    log.exception("barge-in check failed")
             if self.oww is None or self.rec_q is not None:
                 continue
             scores = self.oww.predict(frame)
@@ -664,7 +865,7 @@ class Ears:
         return ok
 
     def record_utterance(self, start_timeout: float = 6.0, max_sec: float = 20,
-                         silence_sec: float | None = None):
+                         silence_sec: float | None = None, lead: list | None = None):
         """Returns float32 audio, or an empty array if nobody started talking. The utterance ends after
         `silence_sec` of quiet (JARVIS_END_SILENCE, default 0.7 s: snappier than 0.9 s and still long
         enough for a breath mid-sentence)."""
@@ -673,6 +874,10 @@ class Ears:
             silence_sec = END_SILENCE
         self.rec_q = queue.Queue()
         chunks, quiet, started, noise, n = [], 0.0, False, 0.0, 0
+        if lead:                                     # a cut-in: the user is already talking
+            chunks = [x.astype(np.float32) / 32768.0 for x in lead]
+            started, n = True, 3
+            noise = 0.005
         t0 = time.time()
         try:
             while time.time() - t0 < max_sec:
@@ -729,11 +934,31 @@ class VoiceConfirmer:
         print(f"\n  JARVIS wants to {description}")
         # The question itself avoids yes-words, so an echo of it can never approve anything.
         question = f"I'd like to {speakable(description)}. Do I have your permission?"
-        self.speaker.say(question)
-        await asyncio.to_thread(self.speaker.wait)
+        barged = getattr(self.ears, "barged", None)
+        self.ears.confirming = True              # a cut-in here is an early answer, not a new request
+        try:
+            if barged is not None:
+                barged.clear()
+            self.speaker.say(question)
+            await asyncio.to_thread(self.speaker.wait)       # returns early if the user cuts in
+            lead = None
+            if barged is not None and barged.is_set():
+                barged.clear()
+                self.speaker.stop()
+                lead = self.ears.lead_in()
+            return await self._answer(question, lead)
+        finally:
+            self.ears.confirming = False
+            if barged is not None:
+                barged.clear()
+
+    async def _answer(self, question: str, lead) -> bool:
+        """Listens for the yes or no (twice if unclear). Only words count: never a gesture or a sound."""
         for _ in range(2):
-            chime("listen")
-            audio = await asyncio.to_thread(self.ears.record_utterance, 7.0)
+            if lead is None:
+                chime("listen")
+            audio = await asyncio.to_thread(self.ears.record_utterance, 7.0, lead=lead)
+            lead = None
             if self.voiceid is not None and await asyncio.to_thread(
                     self.voiceid.verdict, after_cue(audio)) == "someone else":
                 print("  (ignored an answer in someone else's voice)")
@@ -882,8 +1107,13 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
         if hud:
             hud.set(state, line)
 
+    barged = getattr(ears, "barged", None)        # the user talking over JARVIS (barge-in)
+
+    def cut_in() -> bool:
+        return barged is not None and barged.is_set() and not getattr(ears, "confirming", False)
+
     def stopping() -> bool:
-        return ears.wake.is_set() or (stop is not None and stop.is_set())
+        return ears.wake.is_set() or (stop is not None and stop.is_set()) or cut_in()
 
     async def turn(text: str, follow_up: bool = False) -> str:
         """'answered', 'not for me', 'stopped' (the HUD's Stop) or 'barge-in' ("Hey Jarvis")."""
@@ -892,6 +1122,8 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
         ears.wake.clear()
         if stop is not None:
             stop.clear()
+        if barged is not None:
+            barged.clear()
         note = "\n(Spoken reply: brief, natural, no markdown.)" + (f"\n{FOLLOW_UP_NOTE}" if follow_up else "")
         limit = think_limit()
         watch = Watch(jarvis.stream(text + note), stopping, limit)
@@ -910,9 +1142,12 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
                 reply = (f"I couldn't find that quickly, {address}. Could you tell me a bit more about "
                          "what you're after?")
                 speaker.say(reply)
-        if stopping():                               # "Hey Jarvis", Ctrl+Alt+J or Stop mid-task
+        if stopping():                               # "Hey Jarvis", Ctrl+Alt+J, Stop, or a cut-in
             speaker.stop()
             await jarvis.interrupt()
+            if cut_in() and not ears.wake.is_set() and not (stop is not None and stop.is_set()):
+                print("(cut off: listening)")
+                return "cut-in"                      # the user is already talking: no chime
             if stop is not None and stop.is_set():
                 stop.clear()
                 ears.wake.clear()
@@ -927,8 +1162,12 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             set_hud("idle")
             return "not for me"
         print(f"JARVIS: {reply.strip()}")
-        while speaker.speaking and not ears.wake.is_set():
+        while speaker.speaking and not ears.wake.is_set() and not cut_in():
             await asyncio.sleep(0.05)
+        if cut_in():
+            speaker.stop()
+            print("(cut off: listening)")
+            return "cut-in"
         if ears.wake.is_set():
             speaker.stop()
             ears.wake.clear()
@@ -936,12 +1175,17 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             return "barge-in"
         return "answered"
 
-    async def listen_and_answer(start_timeout: float, cue: bool, screen: bool = False) -> str:
-        """'' when nothing (or nothing for JARVIS) was said; else turn()'s outcome."""
+    async def listen_and_answer(start_timeout: float, cue: bool, screen: bool = False, lead: bool = False) -> str:
+        """'' when nothing (or nothing for JARVIS) was said; else turn()'s outcome. `lead`: the user
+        cut JARVIS off and is already talking, so the recording starts with what was just heard."""
         if cue:
             chime("listen")
         set_hud("listening")
-        audio = await asyncio.to_thread(ears.record_utterance, start_timeout)
+        frames = None
+        if lead and barged is not None:
+            frames = ears.lead_in()
+            barged.clear()
+        audio = await asyncio.to_thread(ears.record_utterance, start_timeout, lead=frames)
         if voiceid is not None and audio.size and await asyncio.to_thread(
                 voiceid.verdict, after_cue(audio) if cue else audio) == "someone else":
             print("(ignored: not your voice)")       # never transcribed, never sent to Claude
@@ -976,18 +1220,23 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
                     break
                 except queue.Empty:
                     pass
-            if await asyncio.to_thread(ears.wait_for_wake, 0.25):
+            if cut_in():                             # talked over a reminder or the greeting
+                got = ("cut-in", None)
+            elif await asyncio.to_thread(ears.wait_for_wake, 0.25):
                 got = ("voice", None)
         speaker.stop()
         if got[0] == "typed":
             await turn(got[1])
             continue
         try:
-            r = await listen_and_answer(6.0, cue=True)
+            if got[0] == "cut-in":
+                r = await listen_and_answer(5.0, cue=False, lead=True)
+            else:
+                r = await listen_and_answer(6.0, cue=True)
             # follow-up window: keep talking without saying "Hey Jarvis" again. What's heard there is
-            # checked for being meant for JARVIS, unless "Hey Jarvis" just cut in (then it is).
-            while r in ("answered", "barge-in"):
-                r = await listen_and_answer(5.0, cue=False, screen=(r == "answered"))
+            # checked for being meant for JARVIS, unless "Hey Jarvis" or a cut-in started it (then it is).
+            while r in ("answered", "barge-in", "cut-in"):
+                r = await listen_and_answer(5.0, cue=False, screen=(r == "answered"), lead=(r == "cut-in"))
         except SystemExit:
             await asyncio.to_thread(speaker.wait, 10)
             return

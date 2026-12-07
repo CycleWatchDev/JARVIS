@@ -3,3 +3,5 @@ faster-whisper>=1.0
 openwakeword>=0.6
 pyttsx3>=2.90
 sherpa-onnx>=2.0  # voice ID: knows the user's voice (model fetched on first use)
+piper-tts>=1.9,<2      # optional laptop voices (Settings > Voice); Ryan stays the default
+kokoro-onnx>=0.6,<0.7

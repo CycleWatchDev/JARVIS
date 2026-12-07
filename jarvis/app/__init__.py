@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 WEB = Path(__file__).with_name("web")
 WAKES = ("listening", "thinking", "speaking", "confirm")
-PREF_DEFAULTS = {"music": True, "sounds": True, "follow": True, "volume": 0.8, "song": "ignition"}
+from ..prefs import DEFAULTS as PREF_DEFAULTS, Prefs  # noqa: E402,F401  (the Settings page's values)
 ORB_W, ORB_H = 360, 84
 
 
@@ -34,36 +34,6 @@ def available() -> bool:
         return True
     except Exception:
         return False
-
-
-class Prefs:
-    """The app's own preferences (~/.jarvis/app_prefs.json). Never settings.cfg."""
-
-    def __init__(self, data_dir: Path):
-        self.file = Path(data_dir) / "app_prefs.json"
-        try:
-            saved = json.loads(self.file.read_text(encoding="utf-8"))
-        except Exception:
-            saved = {}
-        self.values = {k: saved.get(k, v) for k, v in PREF_DEFAULTS.items()}
-
-    def set(self, key: str, value) -> dict:
-        if key not in PREF_DEFAULTS:
-            raise KeyError(key)
-        kind = type(PREF_DEFAULTS[key])
-        if kind is str:
-            from .songs import SONGS
-            if value not in SONGS:
-                raise ValueError(value)
-        else:
-            value = max(0.0, min(1.0, float(value))) if kind is float else bool(value)
-        self.values[key] = value
-        try:
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            self.file.write_text(json.dumps(self.values), encoding="utf-8")
-        except OSError:
-            pass
-        return dict(self.values)
 
 
 class TaskQueue:
@@ -133,13 +103,15 @@ class TaskQueue:
 
 class AppUI:
     def __init__(self, on_submit=None, on_stop=None, *, cfg=None, planner=None, title: str = "J.A.R.V.I.S.",
-                 boot: bool = True, music: bool = True, on_boot_done=None, data_dir: Path | None = None):
+                 boot: bool = True, music: bool = True, on_boot_done=None, data_dir: Path | None = None,
+                 prefs: Prefs | None = None):
         import webview
         self.webview = webview
         self.on_submit, self.on_stop, self.on_boot_done = on_submit, on_stop, on_boot_done
         self.cfg, self.planner = cfg, planner
         self.data_dir = Path(data_dir or getattr(cfg, "data_dir", Path.home() / ".jarvis"))
-        self.prefs = Prefs(self.data_dir)
+        self.prefs = prefs if prefs is not None else Prefs(self.data_dir)
+        self.speaker = None                          # attach_voice(): for Settings' "Test voice"
         self.state, self.line, self.level = "idle", "", 0.0
         self.closed = self.hidden = False
         self.stop_reason = ""
@@ -267,6 +239,9 @@ class AppUI:
         self.webview.start(self._started, gui="edgechromium", http_server=True, private_mode=False,
                            storage_path=str(storage))
         self.closed = True
+
+    def attach_voice(self, speaker) -> None:
+        self.speaker = speaker
 
     def attach(self, bridge=None, loop=None) -> None:
         """Lets the app ask JARVIS things quietly (the Gmail summary) through the same safe path
@@ -872,10 +847,53 @@ class Api:
     def set_pref(self, key: str, value) -> dict:
         return self._ui.prefs.set(str(key), value)
 
+    # --- the voice (Settings > Voice) --------------------------------------------------------------
+    def voice_options(self) -> dict:
+        """Every voice with whether it's on the laptop yet, plus the current voice settings."""
+        from ..tts import VOICES
+        u = self._ui
+        sp = u.speaker
+        laptop = getattr(sp, "laptop", None)
+        out = []
+        for key, v in VOICES.items():
+            st = laptop.status(v.engine) if laptop is not None else {"ready": v.engine == "edge"}
+            out.append({"key": key, "label": v.label, "note": v.note, "engine": v.engine, **st})
+        return {"voices": out, "current": u.prefs.get("voice"),
+                "fell_back": getattr(sp, "fell_back", "") or ""}
+
+    def voice_download(self, key: str) -> dict:
+        from ..tts import VOICES
+        sp = self._ui.speaker
+        if key not in VOICES or getattr(sp, "laptop", None) is None:
+            return {"ok": False}
+        sp.laptop.download(VOICES[key].engine)
+        return {"ok": True}
+
+    def test_voice(self) -> bool:
+        """Settings' "Test voice": a sentence in the chosen voice, speed and volume."""
+        sp = self._ui.speaker
+        if sp is None:
+            return False
+        sp.stop()
+        address = os.environ.get("JARVIS_ADDRESS", "sir")
+        sp.say(f"Good evening, {address}. This is how I'll sound. Shall I run a diagnostic?")
+        return True
+
+    def preview_voice(self, key: str) -> bool:
+        """A voice card's play button: that voice, once, without choosing it."""
+        from ..tts import VOICES
+        sp = self._ui.speaker
+        if sp is None or key not in VOICES:
+            return False
+        sp.stop()
+        address = os.environ.get("JARVIS_ADDRESS", "sir")
+        sp.say_as(key, f"At your service, {address}. All systems are running normally.")
+        return True
+
     def about(self) -> dict:
         """Read-only facts for the Settings panel. Nothing from settings.cfg."""
         u = self._ui
-        info = {"voice": os.environ.get("JARVIS_VOICE", "Ryan (British)"),
+        info = {"voice": u.speaker.voice_label if u.speaker is not None else "Ryan (British)",
                 "wake": "Hey Jarvis, or Ctrl+Alt+J", "data": str(u.data_dir)}
         try:
             from ..quiet import quiet_now

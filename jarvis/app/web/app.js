@@ -26,6 +26,7 @@
     text: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
     play: '<path d="M8 5l11 7-11 7z"/>',
     safety: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+    voice: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
@@ -33,6 +34,7 @@
   const PANELS = [
     ["text", "Text someone", ""],
     ["memory", "Memory", "What JARVIS remembers about you"],
+    ["voice", "Voice", "How JARVIS sounds, and cutting in"],
     ["safety", "Safety", "What JARVIS refused or asked first"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
@@ -220,12 +222,14 @@
     const title = (PANELS.find((p) => p[0] === k) || [k, k === "settings" ? "Settings" : k])[1];
     $("dTitle").textContent = title;
     $("dSearchWrap").style.display = ["apps", "files", "downloads", "windows"].includes(k) ? "" : "none";
+    $("drawer").classList.toggle("wide", k === "settings" || k in FEATURE_PAGES);
     if (!quiet) { $("dSearch").value = ""; $("dBody").textContent = ""; $("dBody").append(el("div", "empty", "Loading…")); }
     try {
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
+        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs(), pages: await loadPages() }
+        : k in FEATURE_PAGES ? await FEATURE_PAGES[k].load()
         : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
     if (panel === k) renderPanel();
@@ -421,33 +425,186 @@
     } else if (k === "safety") {
       renderSafety(body);
     } else if (k === "settings") {
-      const s = panelData || {};
-      const toggle = (key, label, sub) => {
-        const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t1", label));
-        if (sub) tx.append(el("div", "t2", sub)); const t = el("button", "toggle" + (prefs[key] ? " on" : ""));
-        t.onclick = async () => { prefs = await api().set_pref(key, !prefs[key]); t.classList.toggle("on", !!prefs[key]); };
-        r.append(tx, t); body.append(r);
-      };
-      toggle("music", "Launch music", "The hard-rock intro every time JARVIS starts.");
-      toggle("follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
-      body.append(el("div", "group-label", "Launch song"));
-      (s.songs || []).forEach((song) => {
-        const r = el("div", "row" + (song.on ? " sel" : ""));
-        const play = el("button", "mini"); play.innerHTML = icon("play"); play.title = "Play it";
-        play.onclick = (e) => { e.stopPropagation(); api().preview_song(song.key); };
-        const tx = el("div", "txt"); tx.append(el("div", "t1", song.title), el("div", "t2", song.desc));
-        const mark = el("span", "chip" + (song.on ? " done" : ""), song.on ? "Selected" : "Use");
-        r.append(play, tx, mark);
-        r.onclick = async () => { prefs = await api().set_pref("song", song.key); openPanel("settings", true); toast(song.title + " will play at launch"); };
-        body.append(r);
-      });
-      const info = (k1, v) => { const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t2", k1), el("div", "t1", v)); r.append(tx); body.append(r); };
-      info("Voice", s.voice || "");
-      info("Wake", s.wake || "");
-      info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
-      info("Starts with Windows", s.starts_with_windows ? "Yes" : "No");
-      info("Keys", "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
+      renderSettings(body);
+    } else if (k in FEATURE_PAGES) {
+      FEATURE_PAGES[k].render(body, panelData, false);
     }
+  }
+
+  // ------------------------------------------------------------------ settings
+  // Reusable controls: every one stores through set_pref, which only takes known keys and values.
+  const setPref = async (key, value) => { prefs = await api().set_pref(key, value); return prefs; };
+  function settingRow(body, label, sub) {
+    const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t1", label));
+    if (sub) tx.append(el("div", "t2 wrap", sub)); r.append(tx); body.append(r); return r;
+  }
+  function toggleCtl(body, key, label, sub, after) {
+    const r = settingRow(body, label, sub);
+    const t = el("button", "toggle" + (prefs[key] ? " on" : ""));
+    t.onclick = async () => { await setPref(key, !prefs[key]); t.classList.toggle("on", !!prefs[key]); if (after) after(prefs[key]); };
+    r.append(t); return r;
+  }
+  function sliderCtl(body, key, label, sub, min, max, step, fmt) {
+    const r = settingRow(body, label, sub);
+    const out = el("span", "range-val", fmt(prefs[key]));
+    const inp = el("input", "range"); inp.type = "range"; inp.min = min; inp.max = max; inp.step = step; inp.value = prefs[key];
+    inp.oninput = () => { out.textContent = fmt(Number(inp.value)); };
+    inp.onchange = () => setPref(key, Number(inp.value));
+    r.append(inp, out); return r;
+  }
+  function choiceCtl(body, key, label, sub, options) {
+    const r = settingRow(body, label, sub); const seg = el("div", "seg");
+    options.forEach(([value, text]) => {
+      const b = el("button", prefs[key] === value ? "on" : "", text);
+      b.onclick = async () => { await setPref(key, value); seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
+      seg.append(b);
+    });
+    r.append(seg); return r;
+  }
+  function textCtl(body, key, label, sub, placeholder) {
+    const r = settingRow(body, label, sub); const f = el("label", "field small"); const inp = el("input");
+    inp.placeholder = placeholder || ""; inp.value = prefs[key] || ""; inp.maxLength = 80;
+    const save = async () => { try { await setPref(key, inp.value); toast("Saved"); } catch (e) { toast("That doesn't look like a place name"); } };
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } };
+    inp.onchange = save; f.append(inp); r.append(f); return r;
+  }
+  function buttonCtl(body, label, sub, text, onclick) {
+    const r = settingRow(body, label, sub); const b = el("button", "mini", text); b.onclick = onclick; r.append(b); return r;
+  }
+  function section(body, title, sub) {
+    body.append(el("div", "group-label", title));
+    if (sub) { const d = el("div", "t2 wrap section-note", sub); body.append(d); }
+  }
+
+  // ------------------------------------------------------------------ feature pages
+  // Voice, HUD, presence and gestures each have a page (the rail) that is also their Settings section.
+  // render(body, data, compact): compact = inside Settings (no big preview at the top).
+  const FEATURE_PAGES = {};
+  async function loadPages() {
+    const out = {};
+    for (const k of Object.keys(FEATURE_PAGES)) { try { out[k] = await FEATURE_PAGES[k].load(); } catch (e) { out[k] = null; } }
+    return out;
+  }
+  function hero(body, kicker, title, sub, viz) {
+    const h = el("div", "hero"); const v = el("div", "hero-viz"); if (viz) viz(v);
+    const t = el("div", "hero-txt"); t.append(el("div", "kicker", kicker), el("div", "hero-title", title));
+    const subEl = el("div", "hero-sub", sub); t.append(subEl);
+    h.append(v, t); body.append(h); return { el: h, title: t.children[1], sub: subEl };
+  }
+  function panelBox(body, title, note) {
+    const p = el("div", "hud-panel"); p.append(el("div", "hud-panel-title", title));
+    if (note) p.append(el("div", "section-note", note));
+    body.append(p); return p;
+  }
+  function bars(v, n, cls) {
+    for (let i = 0; i < n; i++) { const b = el("i", cls || ""); b.style.setProperty("--i", i); b.style.setProperty("--h", (0.25 + 0.75 * Math.abs(Math.sin(i * 1.7))).toFixed(2)); v.append(b); }
+  }
+
+  // --- voice
+  let voicePoll = null;
+  const ENGINE_TAG = { kokoro: "Kokoro · laptop", piper: "Piper · laptop · fast", edge: "Online · Microsoft" };
+  function voiceState(v, current) {
+    if (v.downloading) return el("span", "chip running", "Downloading " + Math.round((v.progress || 0) * 100) + "%");
+    if (!v.ready) return el("span", "chip", v.error ? "Retry download" : "Download · " + (v.size_mb || "") + " MB");
+    return el("span", "chip" + (v.key === current ? " done" : ""), v.key === current ? "Selected" : "Ready");
+  }
+  function renderVoiceCards(grid, d) {
+    grid.textContent = "";
+    d.voices.forEach((v) => {
+      const c = el("div", "vcard" + (v.key === d.current ? " sel" : "") + (v.ready ? "" : " dim"));
+      const play = el("button", "vplay"); play.innerHTML = icon("play"); play.title = "Hear " + v.label;
+      play.onclick = (e) => {
+        e.stopPropagation();
+        if (!v.ready && v.engine !== "edge") { api().voice_download(v.key); toast(v.label + " is downloading first."); refreshVoices(grid); return; }
+        api().preview_voice(v.key); c.classList.add("playing"); setTimeout(() => c.classList.remove("playing"), 4000);
+      };
+      const tx = el("div", "vtxt"); tx.append(el("div", "vname", v.label), el("div", "vnote", v.note));
+      const foot = el("div", "vfoot"); foot.append(el("span", "tag", ENGINE_TAG[v.engine] || v.engine), voiceState(v, d.current));
+      c.append(play, tx, foot);
+      c.onclick = async () => {
+        await setPref("voice", v.key);
+        if (!v.ready) { api().voice_download(v.key); toast(v.label + " is downloading. Until it's ready, Ryan speaks."); }
+        else toast(v.label + " selected.");
+        refreshVoices(grid);
+      };
+      grid.append(c);
+    });
+  }
+  async function refreshVoices(grid) {
+    let d; try { d = await api().voice_options(); } catch (e) { return; }
+    if (!grid.isConnected) return;
+    renderVoiceCards(grid, d);
+    const h = grid.closest(".drawer-body") && grid.closest(".drawer-body").querySelector(".hero");
+    if (h) { const cur = d.voices.find((v) => v.key === d.current) || {}; h.querySelector(".hero-title").textContent = cur.label || "";
+      h.querySelector(".hero-sub").textContent = voiceSub(cur, d); }
+    clearTimeout(voicePoll);
+    if (d.voices.some((v) => v.downloading)) voicePoll = setTimeout(() => refreshVoices(grid), 1500);
+  }
+  function voiceSub(cur, d) {
+    if (d.fell_back) return "Right now " + d.fell_back + ", so Ryan is speaking.";
+    if (cur.engine === "edge") return "Microsoft's online voice · needs the internet";
+    return (cur.engine === "piper" ? "Piper" : "Kokoro") + " · runs on this laptop · works offline";
+  }
+  FEATURE_PAGES.voice = {
+    load: () => api().voice_options(),
+    render(body, d, compact) {
+      d = d || { voices: [] };
+      const cur = d.voices.find((v) => v.key === d.current) || {};
+      if (!compact) hero(body, "Voice synthesis", cur.label || "JARVIS", voiceSub(cur, d), (v) => bars(v, 28, "wave"));
+      const grid = el("div", "vgrid"); body.append(grid); renderVoiceCards(grid, d);
+      clearTimeout(voicePoll);
+      if (d.voices.some((v) => v.downloading)) voicePoll = setTimeout(() => refreshVoices(grid), 1500);
+      const del = panelBox(body, "Delivery");
+      buttonCtl(del, "Test voice", "A sentence in the chosen voice, at this speed and volume.", "Test voice", () => api().test_voice());
+      sliderCtl(del, "voice_speed", "Speed", "How fast JARVIS talks.", 0.7, 1.4, 0.05, (v) => Number(v).toFixed(2) + "×");
+      sliderCtl(del, "voice_volume", "Volume", "JARVIS's voice only; the laptop's volume is separate.", 0.1, 1, 0.05, (v) => Math.round(v * 100) + "%");
+      choiceCtl(del, "voice_finish", "Finish", "The polish on the voice. 'As set up' is what voice-match chose; 'Suit' is JARVIS through the suit's speakers.",
+        [["auto", "As set up"], ["none", "None"], ["natural", "Natural"], ["crisp", "Crisp"], ["suit", "Suit"]]);
+      toggleCtl(del, "voice_fallback", "Ryan as backup", "If you pick a laptop voice and it can't speak (still downloading, or a fault), Ryan fills in instead of going quiet.");
+      const cut = panelBox(body, "Cutting in", "Talk over JARVIS (\"no, wait…\") and he stops and listens.");
+      const demo = el("div", "cutin-demo");
+      const row1 = el("div", "cut-row"); row1.append(el("span", "cut-lbl", "JARVIS")); const w1 = el("div", "cut-wave"); bars(w1, 26, "j"); row1.append(w1);
+      const row2 = el("div", "cut-row"); row2.append(el("span", "cut-lbl you", "You")); const w2 = el("div", "cut-wave"); bars(w2, 26, "u"); row2.append(w2);
+      demo.append(row1, row2, el("div", "cut-line")); cut.append(demo);
+      cut.append(el("div", "section-note", "Headphones: a normal voice is enough. Laptop speakers: JARVIS hears himself too, so he only stops "
+        + "when you're clearly louder than his echo (the amber line). Speak up over him or turn him down. \"Hey Jarvis\" and Stop always work."));
+      toggleCtl(cut, "barge_in", "Cut in by talking", "Off: only \"Hey Jarvis\" or Stop interrupts him.");
+      sliderCtl(cut, "barge_sensitivity", "Sensitivity", "Higher reacts to quieter, shorter speech; lower it if JARVIS stops on his own.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+    },
+  };
+
+  function renderSettings(body) {
+    const s = panelData || {};
+    section(body, "App");
+    toggleCtl(body, "music", "Launch music", "The hard-rock intro every time JARVIS starts.");
+    toggleCtl(body, "follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
+
+    const pages = s.pages || {};
+    Object.keys(FEATURE_PAGES).forEach((k) => {
+      const head = el("div", "settings-head"); const meta = PANELS.find((p) => p[0] === k) || [k, k, ""];
+      const t = el("div", "txt"); t.append(el("div", "group-label", meta[1]), el("div", "t2", meta[2]));
+      const go = el("button", "mini", "Open page"); go.onclick = () => openPanel(k);
+      head.append(t, go); body.append(head);
+      FEATURE_PAGES[k].render(body, pages[k], true);
+    });
+    section(body, "Launch song");
+    (s.songs || []).forEach((song) => {
+      const r = el("div", "row" + (song.on ? " sel" : ""));
+      const play = el("button", "mini"); play.innerHTML = icon("play"); play.title = "Play it";
+      play.onclick = (e) => { e.stopPropagation(); api().preview_song(song.key); };
+      const tx = el("div", "txt"); tx.append(el("div", "t1", song.title), el("div", "t2", song.desc));
+      const mark = el("span", "chip" + (song.on ? " done" : ""), song.on ? "Selected" : "Use");
+      r.append(play, tx, mark);
+      r.onclick = async () => { await setPref("song", song.key); openPanel("settings", true); toast(song.title + " will play at launch"); };
+      body.append(r);
+    });
+    section(body, "About");
+    const info = (k1, v) => { const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t2", k1), el("div", "t1", v)); r.append(tx); body.append(r); };
+    info("Voice", s.voice || "");
+    info("Wake", s.wake || "");
+    info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
+    info("Starts with Windows", s.starts_with_windows ? "Yes" : "No");
+    info("Keys", "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
   }
 
 

@@ -82,6 +82,8 @@ def run_voice(cfg, store, args) -> int:
     from .voice import Ears, Speaker, VoiceConfirmer, converse, greeting
 
     address = os.environ.get("JARVIS_ADDRESS", "sir")
+    from .prefs import Prefs
+    prefs = Prefs(cfg.data_dir)            # the Settings page's values, shared by every part of JARVIS
     typed: _q.Queue = _q.Queue()
     stop_task = threading.Event()          # the HUD's Stop: end the current request
     hud = boot = None
@@ -94,7 +96,7 @@ def run_voice(cfg, store, args) -> int:
                 # the launch music plays even in quiet hours (the user's choice, 2026-12-06);
                 # Settings > Launch music turns it off
                 hud = jarvis_app.AppUI(on_submit=typed.put, on_stop=stop_task.set, cfg=cfg, planner=Planner(store),
-                                       boot=play, music=play, on_boot_done=booted.set)
+                                       boot=play, music=play, on_boot_done=booted.set, prefs=prefs)
                 boot = hud
         except Exception as exc:
             from .app import splash
@@ -135,14 +137,27 @@ def run_voice(cfg, store, args) -> int:
 
     def worker():
         level = hud.set_level if hud else None
-        speaker = Speaker(voice_hint=args.voice_name, on_level=level)
+        speaker = Speaker(voice_hint=args.voice_name, on_level=level, prefs=prefs)
+        if hasattr(hud, "attach_voice"):
+            hud.attach_voice(speaker)
         threading.Thread(target=speaker.prewarm, name="jarvis-voice-cache", daemon=True).start()
-        report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice.replace('Neural', '')})")
+        from .tts import VOICES
+        engine = VOICES[speaker.choice()].engine if speaker.choice() in VOICES else "edge"
+        if engine != "edge" and not speaker.laptop.download(engine):
+            report("VOICE SYNTHESIS", f"ONLINE (OLD VOICE; {speaker.voice_label.upper()} DOWNLOADING)")
+        elif engine != "edge":
+            # load the voice now (a few seconds) so the first reply isn't kept waiting
+            threading.Thread(target=lambda: speaker._synth_laptop(speaker.choice(), "Ready."),
+                             name="jarvis-voice-warm", daemon=True).start()
+            report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice_label.upper()})")
+        else:
+            report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice_label.upper()})")
         Daemon(cfg, store, Notifier(cfg, speaker.say)).start_background()
         planner = Planner(store)
         report("SCHOOLOGY", f"{len(planner.named_range('week'))} ITEMS THIS WEEK")
         try:
             ears = Ears(args.whisper, on_level=level)
+            ears.attach_speaker(speaker, prefs)      # barge-in: talk over JARVIS to cut him off
             report("SPEECH RECOGNITION", "ONLINE")
             report("WAKE WORD", "ARMED" if ears.oww else "HOTKEY ONLY (CTRL+ALT+J)", bool(ears.oww))
             import time as _t
