@@ -28,6 +28,11 @@
     safety: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     voice: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
     hud: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    gestures: '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13"/>',
+    g_palm: '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13"/>',
+    g_point: '<path d="M10 21v-4l-3-4a1.5 1.5 0 0 1 2.4-1.8L11 13V4.5a1.5 1.5 0 0 1 3 0V12h2.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4z"/>',
+    g_pinch: '<circle cx="9" cy="9" r="3"/><path d="M12 9h3a4 4 0 0 1 4 4v3a5 5 0 0 1-5 5h-3a5 5 0 0 1-5-5v-4"/>',
+    g_two: '<path d="M9 12V4.5a1.5 1.5 0 0 1 3 0V11M12 11V5.5a1.5 1.5 0 0 1 3 0V12h1.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4h-4l-4-5a1.5 1.5 0 0 1 2.4-1.8L9 15"/>',
     presence: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
@@ -39,6 +44,7 @@
     ["voice", "Voice", "How JARVIS sounds, and cutting in"],
     ["hud", "HUD", "The full-screen heads-up display"],
     ["presence", "Presence", "The camera: welcome back and auto-lock"],
+    ["gestures", "Gestures", "Control the laptop with your hand"],
     ["safety", "Safety", "What JARVIS refused or asked first"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
@@ -729,6 +735,81 @@
       sliderCtl(lk, "lock_delay", "After", "How long nobody's in view before it locks.", 10, 900, 10, secs);
       const hd = panelBox(root, "HUD");
       toggleCtl(hd, "hud_look_away", "Close the HUD when I look away", "With the camera on, the HUD closes a few seconds after your face leaves the screen.");
+    },
+  };
+
+  // --- gestures (Stage 4)
+  let gestPoll = null;
+  const GESTURE_CARDS = [
+    { k: "point", icon: "g_point", n: "Point", how: "Index finger up, the others curled. Move your hand.", does: "Moves the pointer. Ask “what's this?” and JARVIS looks where you point." },
+    { k: "click", icon: "g_pinch", n: "Click", how: "While pointing, touch your thumb to your pointing finger (a pinch, or tucked against its side), then lift it. Keep it there and move to drag.", does: "Clicks where you were aiming; held, it highlights and drags. The pointer holds still while your thumb moves." },
+    { k: "scroll", icon: "g_two", n: "Two fingers", how: "Point at what to scroll, then raise your middle finger too and move your hand slowly up or down.", does: "Scrolls what you were pointing at, and only that window. Dropping your hand doesn't scroll." },
+    { k: "palm", icon: "g_palm", n: "Open palm", how: "Hold an open hand still for a moment.", does: "Stops JARVIS talking and pauses music." },
+    { k: "wave", icon: "g_palm", n: "Wave", how: "Wave an open hand side to side.", does: "Wakes JARVIS, like “Hey Jarvis”." },
+  ];
+  const POSE_WORDS = { none: "No hand", point: "Pointing", fist: "Fist", palm: "Open palm", scroll: "Two fingers" };
+  const GESTURE_NAMES = { drag: "Drag" };
+  function gestSub(d) {
+    if (!d.on) return "Off. Turn it on below, or with the hand button on the orb.";
+    const m = d.model || {};
+    if (m.downloading) return "Getting the hand model (" + Math.round((m.progress || 0) * 100) + "%)…";
+    if (!m.ready) return m.error ? "The hand model didn't download: " + m.error : "Getting the hand model ready…";
+    if (!(d.camera || {}).on) return (d.camera || {}).error || "Waiting for the camera…";
+    return "Watching for your hand · nothing saved";
+  }
+  function gestPaint(root, d) {
+    const h = root.querySelector(".hero");
+    if (h) { h.querySelector(".hero-title").textContent = d.on ? (POSE_WORDS[d.pose] || "On") : "Gestures off"; h.querySelector(".hero-sub").textContent = gestSub(d); }
+    const live = root.querySelector("[data-g=live]");
+    if (live) live.textContent = d.last && d.last.gesture ? (GESTURE_CARDS.find((c) => c.k === d.last.gesture) || { n: GESTURE_NAMES[d.last.gesture] || d.last.gesture }).n + " · " + d.last.ago + " s ago" : "Nothing yet";
+    const viz = root.querySelector(".gviz"); if (viz) viz.classList.toggle("on", !!d.on);
+    const fired = d.last && d.last.ago != null && d.last.ago < 1.5 ? d.last.gesture : "";
+    root.querySelectorAll(".gcard").forEach((c) => c.classList.toggle("fired", c.dataset.k === (fired === "drag" ? "click" : fired) || (d.pose === "point" && c.dataset.k === "point")));
+  }
+  async function gestRefresh(root) {
+    let d; try { d = await api().gesture_status(); } catch (e) { return; }
+    if (!root.isConnected) { clearInterval(root._timer); return; }
+    gestPaint(root, d);
+  }
+  FEATURE_PAGES.gestures = {
+    load: () => api().gesture_status(),
+    render(body, d, compact) {
+      d = d || {};
+      const root = el("div", "gest"); body.append(root);
+      if (!compact) hero(root, "Hand gestures", "", "", (v) => { v.classList.add("gviz"); const i = el("div", "ghand"); i.innerHTML = icon("g_palm"); v.append(i); });
+      const top = panelBox(root, "Gestures", "Uses the same camera as Presence. The red CAM light shows whenever it's on.");
+      toggleCtl(top, "gestures", "Hand gestures", "Off by default. The hand button on the orb flips this too.", () => setTimeout(() => gestRefresh(root), 400));
+      toggleCtl(top, "hand_outline", "Show hand outline", "A faint outline of your hand where the pointer is, so you can see what JARVIS sees.");
+      const lr = settingRow(top, "Last gesture", "Try one with gestures on: it lights up its card below.");
+      lr.append(el("span", "chip", "Nothing yet")); lr.lastChild.dataset.g = "live";
+      const grid = el("div", "ggrid"); root.append(grid);
+      GESTURE_CARDS.forEach((g) => {
+        const on = (prefs.gesture_on || []).includes(g.k);
+        const c = el("div", "gcard g-" + g.k + (on ? "" : " off")); c.dataset.k = g.k;
+        const art = el("div", "gart"); art.innerHTML = icon(g.icon);
+        if (g.k === "click") art.append(el("span", "gsel"));
+        const tx = el("div", "vtxt"); tx.append(el("div", "vname", g.n), el("div", "vnote", g.how), el("div", "gdoes", g.does));
+        const t = el("span", "toggle" + (on ? " on" : ""));
+        c.append(art, tx, t);
+        c.onclick = async () => {
+          const cur = new Set(prefs.gesture_on || []); if (cur.has(g.k)) cur.delete(g.k); else cur.add(g.k);
+          await setPref("gesture_on", GESTURE_CARDS.map((x) => x.k).filter((x) => cur.has(x)));
+          const now = (prefs.gesture_on || []).includes(g.k); c.classList.toggle("off", !now); t.classList.toggle("on", now);
+        };
+        grid.append(c);
+      });
+      const tune = panelBox(root, "Tuning");
+      tune.append(el("div", "section-note", "Saves battery: with no hand in view the camera only looks about 5 times a second, and speeds up when your hand appears."));
+      sliderCtl(tune, "gesture_sensitivity", "Sensitivity", "Higher reacts to smaller movements; lower it if gestures fire by accident.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+      sliderCtl(tune, "cursor_smoothing", "Pointer smoothing", "More is steadier but a little slower to follow.", 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+      sliderCtl(tune, "cursor_speed", "Pointer speed", "Higher covers the screen with a smaller hand movement.", 0.5, 2.5, 0.1, (v) => Number(v).toFixed(1) + "×");
+      choiceCtl(tune, "gesture_hand", "Which hand", "", [["either", "Either"], ["right", "Right"], ["left", "Left"]]);
+      const safe = panelBox(root, "Safety");
+      safe.append(el("div", "section-note", "A gesture never says yes. When JARVIS asks permission, answer with your voice or a click: "
+        + "gestures can only move the pointer then. They never click JARVIS's own windows, and nothing is saved: "
+        + "the camera picture is checked for your hand's position and thrown away."));
+      gestPaint(root, d);
+      clearInterval(gestPoll); gestPoll = root._timer = setInterval(() => gestRefresh(root), 600);
     },
   };
 

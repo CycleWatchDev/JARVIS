@@ -49,6 +49,13 @@ class Overlay:
         self._start()
         self._q.put(("show", bbox, marks[:MAX_MARKS], seconds))
 
+    def hand(self, points, connections) -> None:
+        """The gesture hand outline (HandOutline); None hides it."""
+        if points is not None:
+            self._start()
+        if self._thread is not None:
+            self._q.put(("hand", points, connections))
+
     def clear(self) -> bool:
         """Removes the marks; True if some were showing."""
         was = time.time() < self.shown_until
@@ -132,10 +139,53 @@ class Overlay:
                                                       fill=PANEL, outline=AMBER if many else CYAN, width=2 * s)
                         canvas.tag_lower(box, t)
 
+            hand = {"win": None, "canvas": None, "shown": False, "pts": None, "conn": ()}
+
+            def hand_draw() -> None:
+                pts = hand["pts"]
+                box = outline_box(pts)
+                if box is None:
+                    if hand["shown"]:
+                        hand["canvas"].delete("all")
+                        hand["win"].withdraw()
+                        hand["shown"] = False
+                    return
+                if hand["win"] is None:
+                    win = tk.Toplevel(root)
+                    win.withdraw()
+                    win.overrideredirect(True)
+                    win.configure(bg=KEY)
+                    try:
+                        win.attributes("-transparentcolor", KEY)
+                    except tk.TclError:
+                        pass
+                    c = tk.Canvas(win, bg=KEY, highlightthickness=0, bd=0)
+                    c.pack(fill="both", expand=True)
+                    hand.update(win=win, canvas=c)
+                win, c = hand["win"], hand["canvas"]
+                left, top, w, h = box
+                win.geometry(f"{w}x{h}+{left}+{top}")
+                c.delete("all")
+                loc = [(x - left, y - top) for x, y in pts]
+                for a, b in hand["conn"]:
+                    if a < len(loc) and b < len(loc):
+                        c.create_line(*loc[a], *loc[b], fill="#2f8fb0", width=2)
+                for i, (x, y) in enumerate(loc):
+                    r = 4 if i in (4, 8) else 2
+                    c.create_oval(x - r, y - r, x + r, y + r, fill=CYAN if i in (4, 8) else "#2f8fb0", outline="")
+                if not hand["shown"]:
+                    win.deiconify()
+                    _click_through(win)
+                    win.attributes("-topmost", True)
+                    hand["shown"] = True
+
             def tick() -> None:
                 try:
                     while True:
                         msg = self._q.get_nowait()
+                        if msg[0] == "hand":
+                            hand["pts"], hand["conn"] = msg[1], msg[2]
+                            continue
                         if msg[0] == "show":
                             _, (left, top, right, bottom), marks, seconds = msg
                             root.geometry(f"{right - left}x{bottom - top}+{left}+{top}")
@@ -154,6 +204,10 @@ class Overlay:
                     state["marks"] = []
                     canvas.delete("all")
                     root.withdraw()
+                try:
+                    hand_draw()
+                except tk.TclError:
+                    pass
                 root.after(50, tick)
 
             root.after(50, tick)
@@ -163,6 +217,51 @@ class Overlay:
         finally:
             root = None
             gc.collect()                       # Tk objects must go away in this thread
+
+
+
+def _click_through(root) -> None:
+    """Layered, click-through, never focused, kept on top: the same styles as the marks."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+    ex = user32.GetWindowLongW(hwnd, -20)
+    user32.SetWindowLongW(hwnd, -20, ex | 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8)
+
+
+def outline_box(points, pad: int = 24) -> tuple[int, int, int, int] | None:
+    """(left, top, width, height) of a window just big enough for the hand, or None."""
+    if not points:
+        return None
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    left, top = int(min(xs)) - pad, int(min(ys)) - pad
+    w, h = int(max(xs)) - left + pad, int(max(ys)) - top + pad
+    if w <= 0 or h <= 0 or w > 4000 or h > 4000:
+        return None
+    return left, top, w, h
+
+
+class HandOutline:
+    """Gestures: a faint outline of the tracked hand, drawn where the pointer is going.
+
+    A small extra window of the overlay's own Tk thread (one Tk for all drawing, never torn down: a
+    second Tk in its own thread crashed Tcl when it shut down). Sized and moved to fit just the hand,
+    never full-screen; see-through, click-through, never focused. update(points) from any thread;
+    None hides it."""
+
+    def __init__(self, connections=(), overlay=None):
+        self.connections = tuple(connections)
+        self.overlay = overlay
+        self._last = None
+
+    def update(self, points) -> None:
+        pts = [(int(x), int(y)) for x, y in points] if points else None
+        if pts is None and self._last is None:
+            return                                     # nothing showing, nothing to hide
+        self._last = pts
+        (self.overlay or OVERLAY).hand(pts, self.connections)
 
 
 OVERLAY = Overlay()

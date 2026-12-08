@@ -173,8 +173,14 @@ logged as "text Mom", never their wording (`jarvis/safety_log.py`,
   and "camera off". The Settings page gets counts and yes/no answers, never an image. Tests check
   that nothing holds on to a frame.
 - **Gestures never approve anything.** A yes to a safety question is still your voice or a click. While
-  JARVIS is asking, gestures can only move the pointer: no clicks, drags, swipes, waves or palm-stops.
-  They can't click or drag JARVIS's own windows either.
+  JARVIS is asking, gestures can only move the pointer: no clicks, drags, scrolls, waves or
+  palm-stops, and a button held by the thumb is let go at once. There are five gestures (point, click,
+  two-finger scroll, open palm, wave), and none can type, send, delete or switch apps. They can't click
+  JARVIS's own windows, and a drag never pulls the pointer onto them. A scroll stays in the window it
+  started in. The held button is also let go when your hand leaves the camera, when gestures are
+  switched off and when JARVIS closes.
+- **Battery:** with gestures on and no hand in view, the camera is checked only about 5 times a
+  second; it speeds up while a hand is in view (15 a second on battery, 30 plugged in).
 - **Welcome back** is spoken only when JARVIS is idle, outside quiet hours, after at least a minute
   away, at most once per cooldown, and never while Windows is locked. That way nobody at the lock
   screen hears what's on your calendar.

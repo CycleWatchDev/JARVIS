@@ -89,7 +89,7 @@ def _voices():
 
 
 HUD_TILES = ("clock", "weather", "calendar", "battery", "cpu", "memory", "music")
-GESTURES = ("wave", "point", "pinch", "fist_drag", "swipe", "volume", "palm", "what_is_this")
+GESTURES = ("point", "click", "scroll", "palm", "wave")
 
 SPEC: dict[str, Any] = {
     # the app and its launch
@@ -126,7 +126,6 @@ SPEC: dict[str, Any] = {
     "cursor_speed": Num(1.0, 0.5, 2.5),
     "gesture_hand": Choice("either", ("either", "right", "left")),
     "hand_outline": Bool(True),
-    "swipe_action": Choice("apps", ("apps", "desktops")),
 }
 
 DEFAULTS = {k: (list(v.default) if isinstance(v, Flags) else v.default) for k, v in SPEC.items()}

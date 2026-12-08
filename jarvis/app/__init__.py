@@ -181,6 +181,23 @@ class AppUI:
         self.camera.subscribe(self.presence.on_frame)
         self.camera.on_light(self._camera_light)
         self.hud_opened_at = 0.0
+        # Stage 4: hand gestures through the same camera (off by default). A gesture never approves
+        # anything: while JARVIS is asking, the controller only moves the pointer.
+        from ..gestures import HAND_CONNECTIONS, GestureController, GestureEngine, HandModel, HandTracker
+        from ..gesture_actions import WindowsActions
+        from ..overlay import HandOutline
+        self.hand_model = HandModel()
+        self.gesture_ctrl = GestureController(
+            self.prefs, WindowsActions(wake=self._gesture_wake, stop_speaking=self._gesture_hush),
+            state=self._gesture_state, own_windows=self._own_rects)
+        self.gesture_engine = GestureEngine(self.gesture_ctrl, HandTracker(model=self.hand_model))
+        self.camera.subscribe(self.gesture_engine.on_frame)
+        self.hand_outline = HandOutline(HAND_CONNECTIONS)
+        self._handles: dict = {}
+        self.prefs.watch(self._gesture_pref)
+        from .. import screen as _screen
+        _screen.pointer_source = lambda age: self.gesture_ctrl.pointer(max_age=age)
+        self.camera.rate = lambda: self.gesture_ctrl.wanted_fps(time.monotonic())
         self.hudwin.events.loaded += self._hud_loaded
         self.hudwin.events.shown += self._hud_loaded
         self.main.events.loaded += self._main_loaded
@@ -254,7 +271,11 @@ class AppUI:
             return
         self.closed = True
         try:
-            self.camera.stop(wait=1.0)
+            self.camera.shutdown(wait=1.0)
+        except Exception:
+            pass
+        try:
+            self.gesture_ctrl.reset()            # lets go of a thumb-held mouse button
         except Exception:
             pass
         for w in (self.hudwin, self.orb, self.main):
@@ -348,13 +369,80 @@ class AppUI:
         self._light_js()
 
     def _light_js(self) -> None:
-        js = "window.J && J.batch(%s)" % json.dumps([{"type": "camera", "on": bool(self.camera.on)}])
+        js = "window.J && J.batch(%s)" % json.dumps([{"type": "camera", "on": bool(self.camera.on)},
+                                                       {"type": "gestures", "on": bool(self.prefs.get("gestures"))}])
         for name, w in (("main", self.main), ("orb", self.orb)):
             if self._ready[name].is_set():
                 try:
                     w.evaluate_js(js)
                 except Exception:
                     pass
+
+    # ------------------------------------------------------------------ gestures (Stage 4)
+    def _gesture_pref(self, key, value) -> None:
+        if key == "gestures":
+            if value:
+                self.hand_model.start_download()         # the hand model, once (pinned hash)
+            self._light_js()
+
+    def _gesture_state(self) -> str:
+        """'confirm' while JARVIS is asking for a yes (spoken or on screen): then gestures only move the pointer."""
+        ears = getattr(self.bridge, "ears", None)
+        if self.state == "confirm" or getattr(ears, "confirming", False):
+            return "confirm"
+        return self.state
+
+    def _gesture_wake(self) -> None:
+        """A wave: the same as saying "Hey Jarvis"."""
+        if self._gesture_state() == "confirm":
+            return
+        ears = getattr(self.bridge, "ears", None)
+        if ears is not None:
+            ears.wake.set()
+
+    def _gesture_hush(self) -> None:
+        """A flat palm: JARVIS stops talking (music is paused by the gesture itself)."""
+        if self.speaker is not None:
+            try:
+                self.speaker.stop()
+            except Exception:
+                pass
+
+    def _own_rects(self) -> list:
+        """Screen rectangles of JARVIS's own visible windows: gestures never click or drag on them."""
+        if sys.platform != "win32":
+            return []
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        out = []
+        for name, w, shown in (("main", self.main, not self.hidden), ("orb", self.orb, self.hidden),
+                               ("hud", self.hudwin, self.hud_open_now)):
+            if not shown:
+                continue
+            hwnd = self._handles.get(name)
+            if hwnd is None:
+                try:
+                    hwnd = self._handles[name] = int(w.native.Handle.ToInt64())
+                except Exception:
+                    raise RuntimeError("window not ready")   # the controller then doesn't click at all
+            r = wintypes.RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(r)):
+                out.append((r.left, r.top, r.right, r.bottom))
+        return out
+
+    def _outline_loop(self) -> None:
+        """The faint hand outline (Settings > Gestures), about 16 times a second while gestures are on."""
+        while not self.closed:
+            if self.prefs.get("gestures") and self.prefs.get("hand_outline") and self.camera.on:
+                try:
+                    self.hand_outline.update(self.gesture_ctrl.hand_outline())
+                except Exception:
+                    self.hand_outline.update(None)
+                time.sleep(0.06)
+            else:
+                self.hand_outline.update(None)
+                time.sleep(0.4)
 
     def _welcome_back(self) -> None:
         """'Welcome back, sir. You have 2 things today.' Only when JARVIS is idle and it's not quiet hours."""
@@ -462,7 +550,11 @@ class AppUI:
         except Exception:
             pass
         threading.Thread(target=self._sender, name="jarvis-app-push", daemon=True).start()
-        threading.Thread(target=self.camera.sync, name="jarvis-camera-start", daemon=True).start()
+        if not self.closed:                         # never open the webcam for a JARVIS that is closing
+            threading.Thread(target=self.camera.sync, name="jarvis-camera-start", daemon=True).start()
+        threading.Thread(target=self._outline_loop, name="jarvis-hand-outline-feed", daemon=True).start()
+        if self.prefs.get("gestures"):
+            self.hand_model.start_download()
         threading.Thread(target=self._follower, name="jarvis-app-follow", daemon=True).start()
         threading.Thread(target=self._watchdog, name="jarvis-app-watchdog", daemon=True).start()
 
@@ -1069,6 +1161,20 @@ class Api:
         return {"camera": cam, "presence": pres,
                 "lock_in": (max(0, round(float(u.prefs.get("lock_delay") or 60) - pres["away_s"]))
                             if u.prefs.get("auto_lock") and pres["away_s"] else None)}
+
+    def gesture_status(self) -> dict:
+        """The Gestures page: is it on, the hand model, and the last gesture seen (a name, never a picture)."""
+        u = self._ui
+        last = u.gesture_ctrl.last() or {}
+        return {"on": bool(u.prefs.get("gestures")), "camera": u.camera.status(), "model": u.hand_model.status(),
+                "pose": u.gesture_ctrl.pose() if u.prefs.get("gestures") else "none",
+                "last": {"gesture": str(last.get("gesture") or ""),
+                         "ago": round(time.monotonic() - last["t"], 1) if last.get("t") else None}}
+
+    def gestures_toggle(self) -> dict:
+        """The orb's hand button: gestures on or off (the camera follows)."""
+        p = self._ui.prefs
+        return p.set("gestures", not p.get("gestures"))
 
     def camera_off(self) -> dict:
         """The camera light's off switch: turns the camera and gestures off together."""

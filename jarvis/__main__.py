@@ -454,5 +454,19 @@ def run_daemon(cfg, store) -> int:
     return 0
 
 
+def _end(code) -> None:
+    """Ends the process once main() has finished and cleaned up. The window, microphone and camera
+    libraries can leave threads behind that kept a stopped JARVIS alive for minutes, still holding
+    the camera and the window engine, so starting JARVIS again failed until it went away."""
+    import logging
+    try:
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(code if isinstance(code, int) else (0 if code is None else 1))
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    _end(main())

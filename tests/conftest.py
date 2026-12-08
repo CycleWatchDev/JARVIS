@@ -13,6 +13,12 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
     # no test ever opens the real webcam or locks the laptop
     monkeypatch.setattr("jarvis.camera._open_cv", lambda index: None)
     monkeypatch.setattr("jarvis.presence.lock_workstation", lambda: False)
+    # ...or download a camera model (face / hand) from the internet
+
+    def _no_download(url, dest, progress):
+        raise OSError("no downloads in tests")
+    monkeypatch.setattr("jarvis.camera._fetch", _no_download)
+    monkeypatch.setattr("jarvis.gestures._fetch", _no_download)
     for k in ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC"):
         monkeypatch.delenv(k, raising=False)
     yield

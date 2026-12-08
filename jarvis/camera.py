@@ -19,7 +19,8 @@ from typing import Callable
 
 log = logging.getLogger(__name__)
 
-FPS = 15                 # frames handed to subscribers each second (presence uses fewer, gestures more)
+FPS = 15                 # frames handed to subscribers each second (presence uses fewer)
+GESTURE_FPS = 30         # the most the webcam is asked for (a hand in view, plugged in)
 WIDTH, HEIGHT = 640, 480
 FAILS_BEFORE_GIVING_UP = 30
 
@@ -128,6 +129,7 @@ def _open_cv(index: int):
         return None
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
+    cap.set(cv2.CAP_PROP_FPS, GESTURE_FPS)          # webcams that can, run at 30; FPS paces the rest
     return cap
 
 
@@ -154,7 +156,21 @@ class Camera:
         self.error = ""
         self.frames = 0                 # a count only, for the Settings page; never the frames themselves
         self.last_frame = 0.0
+        self.rate: Callable[[], float | None] | None = None   # the app's say in the frame rate
+        self._shut = False              # JARVIS is closing: the webcam never opens again
         prefs.watch(self._pref_changed)
+
+    def _fps_now(self) -> float:
+        """Frames a second right now: the gesture tracker's wish when it has one (fast with a hand
+        in view, slow without, to save battery), else FPS."""
+        if self.rate is not None:
+            try:
+                want = self.rate()
+                if want:
+                    return max(1.0, min(float(want), GESTURE_FPS))
+            except Exception:
+                pass
+        return self.fps
 
     # ---------------------------------------------------------------------------------- subscribers
     def subscribe(self, fn: Callable) -> None:
@@ -202,13 +218,19 @@ class Camera:
 
     def start(self) -> None:
         with self._lock:
-            if self.running():
+            if self.running() or self._shut:
                 return
             self._stop.clear()
             self.error = ""
             self._light(True)                        # the light comes on before the webcam does
             self._thread = threading.Thread(target=self._run, name="jarvis-camera", daemon=True)
             self._thread.start()
+
+    def shutdown(self, wait: float = 1.0) -> None:
+        """For good: JARVIS is closing. Stops the webcam and refuses to open it again, so nothing
+        still running during the shutdown (a settings change, a late startup step) can turn it on."""
+        self._shut = True
+        self.stop(wait)
 
     def stop(self, wait: float = 3.0) -> None:
         self._stop.set()
@@ -229,7 +251,7 @@ class Camera:
                 log.warning("camera %d didn't open", index)
                 return
             log.info("camera on")
-            fails, gap = 0, 1.0 / max(self.fps, 1)
+            fails = 0
             next_at = self.clock()
             while not self._stop.is_set():
                 ok, frame = cap.read()
@@ -246,7 +268,7 @@ class Camera:
                 if now < next_at:                    # keep to FPS; the webcam may run faster
                     del frame
                     continue
-                next_at = now + gap
+                next_at = now + 1.0 / self._fps_now()
                 rgb = self._rgb(frame)
                 del frame
                 self.frames += 1

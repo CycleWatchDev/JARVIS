@@ -22,6 +22,7 @@
   .pill:hover .btns { opacity: 1; }
   .btns button { width: 28px; height: 28px; border-radius: 8px; border: 0; background: rgba(110, 220, 255, .08); color: #9fdcf0; cursor: pointer; display: grid; place-items: center; }
   .btns button:hover { background: rgba(110, 220, 255, .18); color: #fff; }
+  .btns button.on { background: rgba(255, 184, 92, .2); color: #ffd9a8; box-shadow: inset 0 0 0 1px rgba(255, 184, 92, .5); }
   .btns button.stop { background: rgba(255, 98, 110, .16); color: #ffc9ce; }
   svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .cam { position: absolute; left: 10px; top: 9px; display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 8px;
@@ -39,6 +40,7 @@
     <div class="btns">
       <button id="stop" class="stop" title="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
       <button id="screen" title="Help with my screen"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.2"/></svg></button>
+      <button id="gest" title="Hand gestures on/off (uses the camera)"><svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13"/></svg></button>
       <button id="hud" title="HUD (or say &quot;Jarvis, HUD&quot;)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
       <button id="talk" title="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="open" title="Open JARVIS"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M10 20H4v-6"/></svg></button>

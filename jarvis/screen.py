@@ -60,3 +60,28 @@ def capture(grab=_grab, monitor=monitor_under_cursor) -> tuple[str, int, int]:
         last.clear()
         last.update(bbox=tuple(bbox), size=(img.width, img.height))
     return base64.b64encode(buf.getvalue()).decode("ascii"), img.width, img.height
+
+
+# Hand gestures ("point + what's this?"): the app sets this to a function giving where the user's finger
+# last pointed on the real screen, or None. Only a spot, never a picture of the user.
+pointer_source = None
+POINT_MAX_AGE = 10.0        # seconds: covers saying "what's this?" and JARVIS getting to the tool
+
+
+def pointed_in_picture(shot: dict | None = None) -> tuple[int, int] | None:
+    """Where the user is pointing, in the pixels of the last picture (look_at_screen), or None."""
+    shot = last if shot is None else shot
+    src = pointer_source
+    if src is None or not shot.get("bbox") or not shot.get("size"):
+        return None
+    try:
+        p = src(POINT_MAX_AGE)
+    except Exception:
+        return None
+    if not p:
+        return None
+    (left, top, right, bottom), (w, h) = shot["bbox"], shot["size"]
+    x, y = p
+    if not (left <= x < right and top <= y < bottom):
+        return None                                   # pointing at another screen
+    return (round((x - left) * w / max(right - left, 1)), round((y - top) * h / max(bottom - top, 1)))
