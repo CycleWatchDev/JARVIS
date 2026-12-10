@@ -14,6 +14,7 @@ Quartz is injectable (`quartz=`), so all of this is tested with fakes on any OS.
 """
 from __future__ import annotations
 
+import re
 import time
 
 ACCESSIBILITY = (
@@ -77,6 +78,20 @@ def parse_combo(combo: str) -> tuple[int, int]:
     if key is None:
         raise ValueError("a shortcut needs one key besides the modifiers")
     return key, flags
+
+
+# Characters a Mac app reads as keys, never typed: the C0 controls but tab and line feed (DEL and BS
+# are Delete, which deletes the selected message in Mail; ETX is Enter; ESC is Escape), DEL, the C1
+# controls, and U+F700-U+F8FF, AppKit's arrow, Forward Delete and function keys.
+_NOT_TYPED = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x84\x86-\x9f\uf700-\uf8ff]")
+_LINE_BREAKS = re.compile(r"[\r\u2028\u2029\x85]")
+
+
+def typeable(text) -> str:
+    """Text as Type will type it: every line break (CR, CRLF, the line and paragraph separators,
+    NEL) a plain line feed, which presses Return (the policy asks first), and key characters removed."""
+    t = str(text).replace("\r\n", "\n")
+    return _NOT_TYPED.sub("", _LINE_BREAKS.sub("\n", t))
 
 
 # ------------------------------------------------------------------------------------- coordinates
@@ -251,10 +266,11 @@ class MacInput:
             self._post(ev)
 
     def type_text(self, text: str) -> None:
-        """Types text as Unicode (any keyboard layout). A line break presses Return."""
+        """Types text as Unicode (any keyboard layout). A line break presses Return; characters an
+        app would read as a key are never typed (see typeable)."""
         self.require()
         q = self.q
-        for i, line in enumerate(str(text).replace("\r\n", "\n").split("\n")):
+        for i, line in enumerate(typeable(text).split("\n")):
             if i:
                 self.press("return")
             for start in range(0, len(line), 20):

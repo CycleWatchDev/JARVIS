@@ -137,6 +137,23 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
   - Not done: the GitHub repo. The workflow runs once the code is on GitHub.
   - To check on the Mac: the Dock and menu bar name and icon, fonts, the hand outline.
 
+- **Safety check after Stage 6 (`tests/test_macos_attacks.py`, `tests/test_macos_appkit_fake.py`).**
+  77 attacks on the Mac rules; 37 got through and are now closed, Mac only:
+  - Shortcuts are judged by the key the Mac really presses: `backspace` is the Mac's Delete key
+    (Mail: delete the selected message) and `forwarddelete`, `super+d`, `win+d` all ask now.
+  - Type never types a character an app reads as a key (DEL, BS, ETX/Enter, ESC, U+F7xx arrows and
+    Forward Delete); the line and paragraph separators and NEL become Return, and ask first.
+  - AppleScript that texts or calls is refused however it's written: "Messages.app", a path,
+    process "Messages", "Mess" & "ages", escaped nested scripts, sms:/imessage:/facetime:/tel: links,
+    `open -a Messages`, the bundle ids. Ordinary scripts still ask.
+  - A long AppleScript's question says its length, every app it talks to, whether it runs shell
+    commands or presses keys, and its start and end. (Still possible: a name built from character
+    codes. That script asks, like every AppleScript.)
+  - The drawing code runs against a strict fake AppKit (only real AppKit names); six deliberate breaks
+    (a misspelled selector, a window that takes clicks, an unflipped frame, ...) are all caught.
+  - On Windows, the committed and new rules gave the same answer and question for ~11,700 generated
+    calls; on the Mac, 785 calls changed, every one stricter.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

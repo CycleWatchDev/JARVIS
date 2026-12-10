@@ -238,6 +238,8 @@ def hand_box(points, screen_size=None) -> tuple[int, int, int, int] | None:
     if not points:
         return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in xs + ys):
+        return None                                    # not a real place on the screen
     left, top = int(min(xs)) - HAND_PAD, int(min(ys)) - HAND_PAD
     w, h = int(max(xs)) - left + HAND_PAD, int(max(ys)) - top + HAND_PAD
     if w <= 0 or h <= 0 or w > 4000 or h > 4000:

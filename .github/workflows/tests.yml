@@ -48,7 +48,7 @@ jobs:
       - name: Install
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Mac tests (must pass)
-        run: python -m pytest -q tests/test_macos_stage1.py tests/test_macos_stage2.py tests/test_macos_stage3.py tests/test_macos_stage4.py tests/test_macos_stage5.py tests/test_macos_stage6.py tests/test_phone.py
+        run: python -m pytest -q tests/test_macos_stage1.py tests/test_macos_stage2.py tests/test_macos_stage3.py tests/test_macos_stage4.py tests/test_macos_stage5.py tests/test_macos_stage6.py tests/test_macos_attacks.py tests/test_macos_appkit_fake.py tests/test_phone.py
       # The rest of the suite was written on Windows: some tests expect Windows' answers (for example,
       # Windows desktop clicks that go ahead, which a Mac asks about). It runs here so the results show
       # what's left; make it required once it passes on a Mac.

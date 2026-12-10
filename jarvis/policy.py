@@ -62,6 +62,22 @@ COMMAND_TOOLS = ("PowerShell", "Registry", "AppleScript")       # run commands: 
 # question: refused outright (texts go through send_text, which asks with the exact words).
 MESSAGING_SCRIPT = re.compile(
     r"\b(app|application)\s+(id\s+)?\"(messages|facetime|phone|com\.apple\.(ichat|mobilesms|facetime))\"", re.I)
+# The other ways a script can reach them: a quoted name or path ("Messages.app", process "Messages"),
+# the bundle ids, sms:/imessage:/facetime:/tel: links, and `open -a Messages` in a shell command.
+MESSAGING_APP_QUOTED = re.compile(r"\"(?:[^\"\n]*/)?(messages|facetime|phone)(\.app)?/?\"", re.I)
+MESSAGING_IDS = re.compile(r"com\.apple\.(ichat|mobilesms|facetime|mobilephone)\b", re.I)
+MESSAGING_URL = re.compile(r"(?<![\w.+-])(sms|smsto|mms|imessage|ichat|facetime|facetime-audio|"
+                           r"facetime-group|telprompt|callto):|(?<![\w.+-])tel:\s*[+\d(/]", re.I)
+MESSAGING_OPEN = re.compile(r"\bopen\s+(-\w+\s+)*-a\s+['\"]?(messages|facetime|phone)\b", re.I)
+
+
+def messaging_script(script) -> bool:
+    """An AppleScript that would text or call. Also read with escapes removed and "Mess" & "ages"
+    joined back up, so a name split or hidden inside a nested script is still seen."""
+    s = str(script or "")
+    flat = re.sub(r"\"\s*&\s*\"", "", s.replace("\\", ""))
+    return any(r.search(t) for t in (s, flat)
+               for r in (MESSAGING_SCRIPT, MESSAGING_APP_QUOTED, MESSAGING_IDS, MESSAGING_URL, MESSAGING_OPEN))
 WIN_READ = {"Screenshot", "Snapshot", "Wait", "WaitFor", "DisplayInventory", "ControlStatus", "Scroll"}
 WIN_NAVIGATE = {"Click", "Scroll", "Move", "Wait", "WaitFor", "Shortcut", "App", "Notification"}
 
@@ -273,6 +289,37 @@ def _presses_enter(name: str, args: dict) -> bool:
     return "\n" in text or "\r" in text or "\\n" in text or "\\r" in text
 
 
+# A Mac app reads these typed characters as Enter or a line break (ETX is Enter; the line and paragraph
+# separators and NEL break the line). mac_control.typeable turns them into Return or drops them.
+MAC_ENTER_CHARS = ("\x03", "\u2028", "\u2029", "\x85")
+
+
+def _enter(server: str, name: str, args: dict) -> bool:
+    if _presses_enter(name, args):
+        return True
+    return server == "mac" and any(c in _typed_text(name, args) for c in MAC_ENTER_CHARS)
+
+
+def mac_risky_shortcut(keys) -> bool:
+    """The Mac's own reading of a shortcut, by the key the Mac tool would really press: Return, Delete
+    (which a Mac tool also calls backspace) and Forward Delete with any modifiers, and Cmd+D /
+    Cmd+Shift+D in every spelling of Command (super and win included)."""
+    from .platform import mac_control
+    try:
+        code, flags = mac_control.parse_combo(str(keys or ""))
+    except ValueError:
+        return False                                   # the Mac tool presses nothing it can't read
+    k = mac_control.KEYS
+    if code in (k["return"], k["delete"], k["forwarddelete"]):
+        return True
+    return code == k["d"] and bool(flags & mac_control.FLAGS["cmd"])
+
+
+def _risky_keys(server: str, args: dict) -> bool:
+    keys = args.get("shortcut") or args.get("keys")
+    return risky_shortcut(keys) or (server == "mac" and mac_risky_shortcut(keys))
+
+
 def window_lookup(loc=None) -> list[tuple[str, str]]:
     """(program file name, window title) of the foreground window and of the window under `loc`.
     On a Mac: (app name, window title), with loc in the last look_at_screen picture's pixels
@@ -418,16 +465,16 @@ def _decide(server: str, name: str, args: dict) -> Decision:
 
     if server in DESKTOP_SERVERS:
         mode = _mode(args)
-        if name == "AppleScript" and MESSAGING_SCRIPT.search(str(args.get("script") or "")):
+        if name == "AppleScript" and messaging_script(args.get("script")):
             return Decision(DENY, "texts and calls go through send_text, which asks with the exact words")
         # App's launch_executable runs any program with any arguments (powershell.exe -c ...): a command.
         if name == "App" and mode not in ("", "launch", "switch", "resize"):
             return Decision(CONFIRM, f"run a program ({mode})")
         if name == "Process" and mode == "list":
             return Decision(ALLOW)
-        if name in ("Type", "MultiEdit") and _presses_enter(name, args):
+        if name in ("Type", "MultiEdit") and _enter(server, name, args):
             return Decision(CONFIRM, "press Enter (sends, submits or runs)")
-        if name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")):
+        if name == "Shortcut" and _risky_keys(server, args):
             return Decision(CONFIRM, "a key that sends, submits or deletes")
         if _window_unknown(name, args):
             return Decision(CONFIRM, "can't tell which app this would land in on this computer")
@@ -520,8 +567,8 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
                 or (name == "Process" and mode != "list")
                 or (name == "App" and mode not in ("", "launch", "switch", "resize"))
                 or (name == "FileSystem" and mode in FS_DESTROY_MODES)
-                or (name in ("Type", "MultiEdit") and _presses_enter(name, args))
-                or (name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")))
+                or (name in ("Type", "MultiEdit") and _enter(server, name, args))
+                or (name == "Shortcut" and _risky_keys(server, args))
                 or bool(_clicks_in_messaging_app(name, args))
                 or (name == "Scrape" and bool(url_risk(args.get("url")))))
     if not server:
@@ -638,6 +685,27 @@ class Turn:
         return Decision(CONFIRM, d.reason or "after reading outside content", tainted=self.what())
 
 
+def _describe_applescript(script: str) -> str:
+    """A script up to 160 characters is shown whole. A longer one is never cut off quietly: its length,
+    every app it tells, whether it runs shell commands or presses keys, then its start and its end."""
+    if len(script) <= 160:
+        return f"run an AppleScript: {script}"
+    apps = []
+    for m in re.finditer(r"\b(?:application|app|process)\s+(?:id\s+)?\"([^\"\n]{1,60})\"", script, re.I):
+        if m.group(1) not in apps:
+            apps.append(m.group(1))
+    does = []
+    if apps:
+        does.append("talks to " + ", ".join(apps[:6]) + (" and more" if len(apps) > 6 else ""))
+    if re.search(r"\bdo\s+shell\s+script\b", script, re.I):
+        does.append("runs shell commands")
+    if re.search(r"\b(keystroke|key\s+code)\b", script, re.I):
+        does.append("presses keys")
+    flat = " ".join(script.split())
+    what = f" that {', '.join(does)}" if does else ""
+    return f"run a {len(script)}-character AppleScript{what}. It starts: {flat[:100]} … and ends: {flat[-60:]}"
+
+
 def describe(tool: str, args: dict) -> str:
     """Short, speakable description of an action that needs a yes."""
     server, name = _split(tool)
@@ -648,7 +716,7 @@ def describe(tool: str, args: dict) -> str:
         cmd = str(args.get("command") or args.get("script") or "")
         return f"run a PowerShell command: {cmd[:160]}"
     if server in DESKTOP_SERVERS and name == "AppleScript":
-        return f"run an AppleScript: {str(args.get('script') or '')[:160]}"
+        return _describe_applescript(str(args.get("script") or ""))
     if server in DESKTOP_SERVERS and name == "Process":
         what = "end" if str(args.get("mode")) == "kill" else (args.get("mode") or "manage")
         return f"{what} a process: {args.get('name') or args.get('pid') or ''}"
@@ -661,7 +729,7 @@ def describe(tool: str, args: dict) -> str:
     if server in DESKTOP_SERVERS and name == "FileSystem":
         return f"{args.get('mode') or 'change'} {args.get('path') or args.get('source') or 'a file'}"
     if server in DESKTOP_SERVERS and name == "Type":
-        enter = " and press Enter" if _presses_enter(name, args) else ""
+        enter = " and press Enter" if _enter(server, name, args) else ""
         return f"type \"{str(args.get('text') or '')[:100]}\"{enter}"
     if server in DESKTOP_SERVERS and name == "MultiEdit":
         return "fill in several text fields" + (" including a line break" if _presses_enter(name, args) else "")
