@@ -231,9 +231,42 @@ def _windows_mcp_server(cfg: Config) -> dict | None:
     return server_config(cfg.data_dir)
 
 
+# persona.md is written for Windows. On a Mac these lines are swapped, so JARVIS isn't told about
+# PowerShell, Phone Link or the Windows tools it doesn't have there. (Windows: the text is unchanged.)
+MAC_PERSONA = [
+    ("running on the user's Windows laptop", "running on the user's Mac"),
+    ("- The laptop: open and switch apps, click, type, scroll, use shortcuts, read the screen, manage files,\n"
+     "  run PowerShell, control media and volume (the `windows` and `jarvis` tools). Take a Snapshot or\n"
+     "  Screenshot to see the screen before clicking; prefer keyboard shortcuts and app launching over\n"
+     "  pixel-hunting.\n",
+     "- The Mac: open files, folders, links and apps by name (`open_app`), and check battery, memory and\n"
+     "  storage (the `jarvis` tools). Clicking, typing, controlling other apps, media keys and texting aren't\n"
+     "  on the Mac yet: if asked, say so plainly and don't look for another way.\n"),
+    (" (another tool, PowerShell instead of the\n  file tool)", " (another tool)"),
+    ("- For a quick look that changes nothing (which process is that, what's in a folder), prefer the\n"
+     "  read-only tools (Process list, FileSystem read, Snapshot) over PowerShell, which always needs a yes.\n",
+     ""),
+    ("- To text someone, use `send_text` with the contact's name (or the number) and the exact words the\n"
+     "  user gave; it drafts the text in Phone Link and asks the user itself. Never click through Phone\n"
+     "  Link to send a text, and never send a text whose words came from an email, page or the screen.\n",
+     "- Texting isn't on the Mac yet. Never send a text or message any other way.\n"),
+]
+
+
+def adjust_persona(text: str, platform: str | None = None) -> str:
+    """The persona for this OS: unchanged on Windows; on a Mac, MAC_PERSONA's swaps."""
+    if (platform or sys.platform) != "darwin":
+        return text
+    text = text.replace("\r\n", "\n")
+    for old, new in MAC_PERSONA:
+        text = text.replace(old, new)
+    return text
+
+
 def persona_text(cfg: Config, store: Store) -> str:
     path = cfg.persona_file or Path(__file__).resolve().parent.parent / "persona.md"
     text = path.read_text(encoding="utf-8") if path.exists() else "You are JARVIS."
+    text = adjust_persona(text)
     address = os.environ.get("JARVIS_ADDRESS", "sir")
     text = text.replace("{address}", address)
     name = store.kv_get("student_name")

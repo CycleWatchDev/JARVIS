@@ -4,6 +4,7 @@
 Tk, in its own thread: it's quick to load and has nothing to do with the app's window."""
 from __future__ import annotations
 
+import sys
 import threading
 
 BG, CYAN, DIM = "#020508", "#4fd1ff", "#5d7c8c"
@@ -15,6 +16,8 @@ _thread: threading.Thread | None = None
 
 def show() -> None:
     global _thread
+    if sys.platform == "darwin":
+        return          # Tk outside the main thread kills the app on a Mac; the app window comes up soon
     if _thread is not None:
         return
     _done.clear()

@@ -327,16 +327,18 @@ def main(argv=None) -> int:
         print("Desktop control ready." if ok else "Desktop control isn't set up; JARVIS still works without it.")
         return 0 if ok else 1
     if args.cmd == "startup":
+        from .platform import startup_words
         from .setup_wizard import set_startup, startup_status
         if args.action != "status":
             set_startup(args.action == "on")
-        print({"on": "JARVIS starts by itself when you sign in to Windows.",
-               "off": "JARVIS does not start with Windows (turn on: python -m jarvis startup on).",
-               "outdated": "JARVIS starts with Windows through the old launcher, which leaves a console "
-                           "window open: run python -m jarvis startup on to switch to the app."}[startup_status()])
+        print(startup_words(startup_status()))
         return 0
     if args.cmd == "shortcuts":
         from .app.icon import install
+        if sys.platform != "win32":
+            print("Shortcuts are for Windows. On a Mac, double-click 'Start JARVIS.command' "
+                  "(and keep JARVIS in the Dock while it runs: right-click its icon > Options > Keep in Dock).")
+            return 0
         for lnk in install(cfg.data_dir):
             print(f"Added {lnk}")
         return 0

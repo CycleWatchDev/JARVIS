@@ -43,7 +43,15 @@ class Overlay:
         self.shown_until = 0.0
 
     # --- called from any thread ---------------------------------------------------------------
+    @staticmethod
+    def available() -> bool:
+        """False on a Mac: Tk windows there must live on the main thread (a Tk thread kills the app),
+        so pointing waits for the PyObjC click-through overlay (Mac Stage 2)."""
+        return sys.platform != "darwin"
+
     def show(self, bbox: tuple[int, int, int, int], marks: list[dict], seconds: float = DEFAULT_SECONDS) -> None:
+        if not self.available():
+            return
         seconds = max(3.0, min(float(seconds or DEFAULT_SECONDS), MAX_SECONDS))
         self.shown_until = time.time() + seconds
         self._start()
@@ -51,6 +59,8 @@ class Overlay:
 
     def hand(self, points, connections) -> None:
         """The gesture hand outline (HandOutline); None hides it."""
+        if not self.available():
+            return
         if points is not None:
             self._start()
         if self._thread is not None:

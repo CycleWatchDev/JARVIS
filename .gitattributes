@@ -2,3 +2,6 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 * text=auto
+# Mac and shell scripts must have Unix (LF) line endings, or bash reads "\r" into every command.
+*.command text eol=lf
+*.sh text eol=lf

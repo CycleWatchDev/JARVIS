@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 import time
 from pathlib import Path
@@ -86,24 +85,16 @@ class FaceDetector:
 
 
 def lock_workstation() -> bool:
-    """Locks Windows, like Win+L. The only thing auto-lock ever does."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    return bool(ctypes.windll.user32.LockWorkStation())
+    """Locks the laptop (Windows: like Win+L; Mac: jarvis.platform). The only thing auto-lock ever does."""
+    from . import platform
+    return platform.lock_screen()
 
 
 def windows_locked() -> bool:
-    """True while the lock screen is up (the input desktop can't be opened then)."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    user32 = ctypes.windll.user32
-    h = user32.OpenInputDesktop(0, False, 0x0100)            # DESKTOP_SWITCHDESKTOP
-    if not h:
-        return True
-    user32.CloseDesktop(h)
-    return False
+    """True while the lock screen is up, and whenever that can't be told (off Windows for now):
+    fail closed, so nobody at a lock screen hears a welcome back."""
+    from . import platform
+    return platform.screen_locked()
 
 
 class Presence:

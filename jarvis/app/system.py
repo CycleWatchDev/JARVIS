@@ -61,7 +61,7 @@ def stats() -> dict:
     except Exception:
         out["battery"] = None
     try:
-        d = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
+        d = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\" if sys.platform == "win32" else "/")
         out["disk_free_gb"] = round(d.free / 1e9)
     except Exception:
         out["disk_free_gb"] = None
@@ -72,36 +72,13 @@ def stats() -> dict:
 
 # --------------------------------------------------------------------------------------- apps
 
-def _start_menu_dirs() -> list[Path]:
-    dirs = [Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
-            Path(os.environ.get("PROGRAMDATA", "C:/ProgramData")) / "Microsoft/Windows/Start Menu/Programs"]
-    return [d for d in dirs if d.is_dir()]
-
-
-SKIP_WORDS = ("uninstall", "readme", "help", "documentation", "release notes", "website", "license")
-
-
-def find_apps(dirs: list[Path] | None = None) -> list[dict]:
-    """Start-menu shortcuts, one per name, sorted. Each: {'id', 'name', 'group', 'path'}."""
-    seen: dict[str, dict] = {}
-    for d in (dirs if dirs is not None else _start_menu_dirs()):
-        for p in d.rglob("*"):
-            if p.suffix.lower() not in (".lnk", ".url", ".appref-ms"):
-                continue
-            name = p.stem.strip()
-            low = name.lower()
-            if any(w in low for w in SKIP_WORDS) or low in seen:
-                continue
-            group = p.parent.name if p.parent != d else ""
-            seen[low] = {"name": name, "group": "" if group.lower() in ("startup",) else group, "path": str(p)}
-    apps = sorted(seen.values(), key=lambda a: a["name"].lower())
-    for i, a in enumerate(apps):
-        a["id"] = i
-    return apps
+# Start-menu shortcuts on Windows, *.app bundles on a Mac (jarvis.platform). The old names still work.
+from ..platform.windows import SKIP_WORDS, _start_menu_dirs, find_apps  # noqa: E402,F401
 
 
 def apps() -> list[dict]:
-    return _cached("apps", 300, find_apps)
+    from .. import platform
+    return _cached("apps", 300, platform.apps)
 
 
 # --------------------------------------------------------------------------------------- files
@@ -143,11 +120,13 @@ def downloads(limit: int = 25, folder: Path | None = None) -> list[dict]:
 
 
 def open_path(path: str) -> None:
-    os.startfile(path)                                   # noqa: S606  (the user clicked it)
+    from .. import platform
+    platform.open_path(path)                             # the user clicked it
 
 
 def show_in_folder(path: str) -> None:
-    subprocess.Popen(["explorer", "/select,", path])
+    from .. import platform
+    platform.show_in_folder(path)
 
 
 # --------------------------------------------------------------------------------------- windows
@@ -183,6 +162,8 @@ def open_windows() -> list[dict]:
 
 
 def focus_window(hwnd: int) -> bool:
+    if sys.platform != "win32":
+        return False                                     # open_windows() lists none off Windows
     import ctypes
     user32 = ctypes.windll.user32
     if user32.IsIconic(hwnd):
@@ -190,9 +171,9 @@ def focus_window(hwnd: int) -> bool:
     return bool(user32.SetForegroundWindow(hwnd))
 
 
-def lock_laptop() -> None:
-    import ctypes
-    ctypes.windll.user32.LockWorkStation()
+def lock_laptop() -> bool:
+    from .. import platform
+    return platform.lock_screen()
 
 
 # --------------------------------------------------------------------------------------- monitors

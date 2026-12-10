@@ -55,6 +55,21 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
 | 5 | Camera presence, auto-lock, gestures (item 8), the hotkey, what's playing, media keys. | Medium–large |
 | 6 | Polish: fonts, icon (`.icns`), wording everywhere, a GitHub Actions check that runs the tests on Windows and macOS. Then the GitHub repo. | Small |
 
+## Progress
+
+- **Stage 1: code written and tested offline (`tests/test_macos_stage1.py`). Not done until it has
+  run on a real Mac.** `jarvis/platform/` (`__init__.py`, `windows.py`, `mac.py`); the Mac setup
+  scripts (`Setup JARVIS.command`, `Start JARVIS.command`) and `docs/SETUP_MAC.md`; the safety items
+  2-5 in `policy.py`. Also: a click, drag, typing or shortcut where the window can't be looked up
+  (any non-Windows system, for now) asks first. On the Mac, the splash, the pointing overlay, the
+  camera (presence, auto-lock, gestures), the hotkey, media keys, desktop control and texting are off
+  with "Not on Mac yet". Gestures' "JARVIS's own windows" check refuses instead of returning nothing.
+  - To check on the Mac: notifications, `pmset displaysleepnow` actually locking (needs "Require
+    password: Immediately"), the LaunchAgent at login, the Microphone prompt, and pywebview's WebKit
+    window with the orb.
+  - Intel Macs: `onnxruntime` 1.32 and `mediapipe` 1.3 only ship arm64 wheels, so voice and camera
+    may not install there.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

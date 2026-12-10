@@ -29,6 +29,34 @@ from ..presence import LOOK_AWAY  # noqa: E402
 ORB_W, ORB_H = 360, 84
 
 
+# Settings that turn the webcam on. Not on the Mac yet: switching them on there says so instead.
+CAMERA_PREFS = ("camera", "gestures")
+
+
+def _camera_supported() -> bool:
+    from ..camera import supported
+    return supported()
+
+
+def camera_not_here() -> str:
+    from ..camera import NOT_ON_MAC
+    return NOT_ON_MAC
+
+
+class NoGestureActions:
+    """Stands in for WindowsActions where gestures can't act yet (the Mac): every action does nothing."""
+
+    def wake(self) -> None: ...
+    def move_cursor(self, x, y) -> None: ...
+    def mouse_down(self) -> bool: return False
+    def mouse_up(self) -> None: ...
+    def scroll(self, *a, **k) -> None: ...
+    def pause_media(self) -> None: ...
+    def stop_speaking(self) -> None: ...
+    def cursor_pos(self): return None
+    def screen_rect(self): return None
+
+
 def available() -> bool:
     try:
         import webview  # noqa: F401
@@ -184,12 +212,15 @@ class AppUI:
         # Stage 4: hand gestures through the same camera (off by default). A gesture never approves
         # anything: while JARVIS is asking, the controller only moves the pointer.
         from ..gestures import HAND_CONNECTIONS, GestureController, GestureEngine, HandModel, HandTracker
-        from ..gesture_actions import WindowsActions
         from ..overlay import HandOutline
         self.hand_model = HandModel()
+        if sys.platform == "win32":
+            from ..gesture_actions import WindowsActions
+            actions = WindowsActions(wake=self._gesture_wake, stop_speaking=self._gesture_hush)
+        else:
+            actions = NoGestureActions()             # gestures aren't on the Mac yet (the camera never opens)
         self.gesture_ctrl = GestureController(
-            self.prefs, WindowsActions(wake=self._gesture_wake, stop_speaking=self._gesture_hush),
-            state=self._gesture_state, own_windows=self._own_rects)
+            self.prefs, actions, state=self._gesture_state, own_windows=self._own_rects)
         self.gesture_engine = GestureEngine(self.gesture_ctrl, HandTracker(model=self.hand_model))
         self.camera.subscribe(self.gesture_engine.on_frame)
         self.hand_outline = HandOutline(HAND_CONNECTIONS)
@@ -287,8 +318,9 @@ class AppUI:
     def run(self) -> None:
         storage = self.data_dir / "webview"
         fresh_pages(storage)
-        self.webview.start(self._started, gui="edgechromium", http_server=True, private_mode=False,
-                           storage_path=str(storage))
+        # Windows: Edge WebView2. Mac: None lets pywebview use WebKit (Cocoa), the Mac's own engine.
+        self.webview.start(self._started, gui="edgechromium" if sys.platform == "win32" else None,
+                           http_server=True, private_mode=False, storage_path=str(storage))
         self.closed = True
 
     # ------------------------------------------------------------------ HUD mode
@@ -409,9 +441,11 @@ class AppUI:
                 pass
 
     def _own_rects(self) -> list:
-        """Screen rectangles of JARVIS's own visible windows: gestures never click or drag on them."""
+        """Screen rectangles of JARVIS's own visible windows: gestures never click or drag on them.
+        Off Windows it can't tell yet, so it raises: the controller then treats every point as JARVIS's
+        own window and never clicks (an empty list would mean "no JARVIS windows": fail open)."""
         if sys.platform != "win32":
-            return []
+            raise RuntimeError("JARVIS's windows can't be found on this system yet")
         import ctypes
         from ctypes import wintypes
         user32 = ctypes.windll.user32
@@ -1102,7 +1136,10 @@ class Api:
 
     # settings
     def set_pref(self, key: str, value) -> dict:
-        return self._ui.prefs.set(str(key), value)
+        key = str(key)
+        if key in CAMERA_PREFS and value and not _camera_supported():
+            return {**self._ui.prefs.values, "error": camera_not_here()}
+        return self._ui.prefs.set(key, value)
 
     # --- the voice (Settings > Voice) --------------------------------------------------------------
     def voice_options(self) -> dict:
@@ -1174,6 +1211,8 @@ class Api:
     def gestures_toggle(self) -> dict:
         """The orb's hand button: gestures on or off (the camera follows)."""
         p = self._ui.prefs
+        if not p.get("gestures") and not _camera_supported():
+            return {**p.values, "gestures": False, "error": camera_not_here()}
         return p.set("gestures", not p.get("gestures"))
 
     def camera_off(self) -> dict:
@@ -1196,16 +1235,18 @@ class Api:
     def about(self) -> dict:
         """Read-only facts for the Settings panel. Nothing from settings.cfg."""
         u = self._ui
+        from .. import platform
         info = {"voice": u.speaker.voice_label if u.speaker is not None else "Ryan (British)",
-                "wake": "Hey Jarvis, or Ctrl+Alt+J", "data": str(u.data_dir)}
+                "wake": "Hey Jarvis, or Ctrl+Alt+J" if platform.is_windows() else "Hey Jarvis",
+                "data": str(u.data_dir), "os": platform.os_name()}
         try:
             from ..quiet import quiet_now
             info["quiet_now"] = bool(quiet_now(u.cfg)) if u.cfg is not None else False
         except Exception:
             info["quiet_now"] = False
         try:
-            startup = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup"
-            info["starts_with_windows"] = (startup / "JARVIS.lnk").exists() or (startup / "JARVIS.bat").exists()
+            # the page's key keeps its old name; on a Mac it means "starts at login"
+            info["starts_with_windows"] = platform.startup_status() in ("on", "outdated")
         except Exception:
             info["starts_with_windows"] = False
         return info

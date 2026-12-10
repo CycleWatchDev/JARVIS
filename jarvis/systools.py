@@ -22,6 +22,12 @@ MEDIA_KEYS = {
 }
 
 
+OPEN_APP_WIN = ("Open a file, folder, or app/protocol (e.g. 'spotify:', 'ms-settings:', a full path). "
+                "For apps by name, prefer the windows App tool.")
+OPEN_APP_MAC = ("Open a file, folder, link (e.g. 'spotify:') or an app by its name (e.g. 'Safari', "
+                "'Notes', or a full path to a .app). Opening an app or program asks the user first.")
+
+
 def _text(s: str) -> dict:
     return {"content": [{"type": "text", "text": s}]}
 
@@ -66,7 +72,9 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetc
     if overlay is None:
         from .overlay import OVERLAY as overlay
     memory = Memory(store)
-    launcher = launcher or (os.startfile if sys.platform == "win32" else (lambda p: subprocess.Popen(["xdg-open", p])))
+    if launcher is None:
+        from . import platform as plat
+        launcher = plat.open_target                      # os.startfile on Windows, `open` on a Mac
 
     @tool("now", "Current local date and time.", {})
     async def now(args):
@@ -135,6 +143,8 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetc
               "required": ["marks"]})
     async def point_on_screen(args):
         from .overlay import to_screen
+        if not getattr(overlay, "available", lambda: True)():
+            return _text("Pointing at the screen isn't on the Mac yet. Describe where it is in words instead.")
         if not shot.get("bbox"):
             return _text("Look at the screen first (look_at_screen), then point at what you saw.")
         marks = args.get("marks") or []
@@ -198,8 +208,7 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetc
         opener(results)
         return _text(f"Couldn't pick a video automatically; opened YouTube's results for '{query}'.")
 
-    @tool("open_app", "Open a file, folder, or app/protocol (e.g. 'spotify:', 'ms-settings:', "
-          "a full path). For apps by name, prefer the windows App tool.", {"target": str})
+    @tool("open_app", OPEN_APP_MAC if sys.platform == "darwin" else OPEN_APP_WIN, {"target": str})
     async def open_app(args):
         try:
             launcher(args["target"])

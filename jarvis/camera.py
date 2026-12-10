@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import sys
 import threading
 import time
 import urllib.request
@@ -117,13 +118,29 @@ class ModelFile:
             self._thread.start()
 
 
+# The camera, presence and gestures aren't on the Mac yet (Mac Stage 5): the webcam never opens there.
+NOT_ON_MAC = "Not on Mac yet: the camera, presence and hand gestures come in a later update."
+
+
+def supported() -> bool:
+    return sys.platform != "darwin"
+
+
 def wanted(prefs) -> bool:
-    return bool(prefs.get("camera") or prefs.get("gestures"))
+    return supported() and bool(prefs.get("camera") or prefs.get("gestures"))
+
+
+def _backend(cv2) -> int:
+    if sys.platform == "darwin":
+        return cv2.CAP_AVFOUNDATION                          # the Mac's own camera framework
+    if sys.platform == "win32":
+        return cv2.CAP_DSHOW                                 # DirectShow opens fast on Windows
+    return cv2.CAP_ANY
 
 
 def _open_cv(index: int):
     import cv2
-    cap = cv2.VideoCapture(int(index), cv2.CAP_DSHOW)       # DirectShow opens fast on Windows
+    cap = cv2.VideoCapture(int(index), _backend(cv2))
     if not cap.isOpened():
         cap.release()
         return None
@@ -211,12 +228,17 @@ class Camera:
 
     def sync(self) -> None:
         """Starts or stops the webcam to match Settings."""
+        if not supported():
+            self.error = NOT_ON_MAC
         if wanted(self.prefs):
             self.start()
         else:
             self.stop()
 
     def start(self) -> None:
+        if not supported():
+            self.error = NOT_ON_MAC
+            return
         with self._lock:
             if self.running() or self._shut:
                 return
@@ -294,6 +316,6 @@ class Camera:
             self._light(False)
 
     def status(self) -> dict:
-        return {"on": self.on, "wanted": wanted(self.prefs), "error": self.error,
+        return {"on": self.on, "wanted": wanted(self.prefs), "error": self.error if supported() else NOT_ON_MAC,
                 "index": int(self.prefs.get("camera_index") or 0),
                 "live": bool(self.on and self.last_frame and self.clock() - self.last_frame < 2.0)}

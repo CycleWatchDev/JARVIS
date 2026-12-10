@@ -1,0 +1,68 @@
+# JARVIS on a Mac: setup (Stage 1)
+
+This is the first Mac version. It covers the basics. Controlling the Mac, pointing at the screen,
+texting and the camera come in later stages (see `docs/MACOS.md`). What it can't do yet, it says so
+("Not on Mac yet") instead of half-working.
+
+## What you need
+
+- A Mac with **Apple Silicon** (M1 or newer) is best. On an Intel Mac, JARVIS runs, but voice may not
+  install (two of its packages only ship for Apple Silicon). You can still type to it.
+- **Python 3.12**. Setup finds it for you, and tells you how to get it if it's missing:
+  `brew install python@3.12` (with [Homebrew](https://brew.sh)), or the macOS installer from
+  [python.org](https://www.python.org/downloads/macos/).
+- Your **Claude account** (the same one as the Claude app). JARVIS signs in with it. It never uses an
+  API key.
+- Claude Code. If it's missing, setup prints the install command for you to run yourself in Terminal:
+  `curl -fsSL https://claude.ai/install.sh | bash`
+
+## Steps
+
+1. Copy the JARVIS folder (or the `.zip`) onto the Mac and unzip it. Double-clicking the zip in
+   Finder unzips it.
+2. In the folder, **right-click `Setup JARVIS.command` and choose Open**, then click **Open** again.
+   macOS blocks double-clicking a downloaded script the first time (this is Gatekeeper). If there's
+   no Open button, go to System Settings > Privacy & Security, scroll down, and click **Open Anyway**.
+   - If it says you "do not have appropriate access privileges", the zip lost the files' "can run"
+     setting. Open Terminal, type `cd ` (with a space), drag the JARVIS folder onto the Terminal
+     window, press Return, then run: `chmod +x *.command` and try again.
+3. Setup finds Python 3.12, makes JARVIS's own environment (`.venv`), and installs everything. This
+   takes a few minutes the first time. Voice is optional: if it fails, JARVIS still works by typing.
+4. Setup then asks its questions: sign in to Claude (a browser page opens), connect Schoology, add any
+   other calendars, and whether to start JARVIS when you log in.
+5. JARVIS starts. The first time it listens, macOS asks to let **Terminal** use the
+   **Microphone**: click **OK**. If you click Don't Allow by mistake, turn it back on in System
+   Settings > Privacy & Security > Microphone. When JARVIS starts at login instead of from Terminal,
+   macOS may ask again, this time for Python.
+
+After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
+
+## What works in Stage 1
+
+- The app window, the orb, the app's pages, and HUD mode
+- Talking ("Hey Jarvis") and typing, with the Ryan voice
+- School sync, briefings, reminders (as Mac notifications), and memory
+- The Safety page and every safety rule. JARVIS still asks before sending, deleting, running commands
+  or changing settings. It never moves money or types passwords.
+- Opening files, folders, links and apps ("open Notes"). Opening an app or program asks you first.
+- Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
+  item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
+
+## Not on the Mac yet
+
+- Clicking, typing and controlling other apps (Stage 3)
+- "What's on my screen?" with pointing marks (Stage 2)
+- Texting through Messages (Stage 4)
+- The camera: presence, auto-lock, welcome back and hand gestures (Stage 5). Switching them on
+  says "Not on Mac yet".
+- The talk hotkey (Ctrl+Alt+J on Windows; Cmd+Option+J on the Mac later) and media keys (Stage 5)
+- The startup splash. The app window appears after a few seconds instead.
+
+## If something goes wrong
+
+Send Claude:
+
+1. Everything in the Terminal window (select all, then copy), and
+2. the log file `~/.jarvis/logs/jarvis.log`. In Finder: Go > Go to Folder, type `~/.jarvis/logs`.
+
+**Never send `settings.cfg`.** It holds your private Schoology calendar link.

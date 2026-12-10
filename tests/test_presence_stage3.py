@@ -309,11 +309,18 @@ def test_gestures_alone_never_run_the_face_check(tmp_path):
 
 
 def test_auto_lock_only_ever_locks():
-    src = (Path(pres.__file__)).read_text(encoding="utf-8")
-    code = re.sub(r'""".*?"""', "", src, flags=re.S)
-    assert "LockWorkStation" in code
-    for word in ("LogonUser", "SwitchDesktop", "CredUI", "password", "SendInput", "keybd_event", "unlock("):
-        assert word not in code, word
+    # presence locks through jarvis.platform (Windows: LockWorkStation; Mac: pmset), so all three are checked
+    from jarvis.platform import mac, windows
+    codes = {}
+    for mod in (pres, windows, mac):
+        src = (Path(mod.__file__)).read_text(encoding="utf-8")
+        codes[mod.__name__] = re.sub(r'""".*?"""', "", src, flags=re.S)
+    assert "platform.lock_screen()" in codes[pres.__name__]
+    assert "LockWorkStation" in codes[windows.__name__]
+    assert '["pmset", "displaysleepnow"]' in codes[mac.__name__]
+    for name, code in codes.items():
+        for word in ("LogonUser", "SwitchDesktop", "CredUI", "password", "SendInput", "keybd_event", "unlock("):
+            assert word not in code, (name, word)
 
 
 def test_the_face_model_is_pinned(tmp_path):

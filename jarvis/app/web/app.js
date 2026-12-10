@@ -444,7 +444,11 @@
 
   // ------------------------------------------------------------------ settings
   // Reusable controls: every one stores through set_pref, which only takes known keys and values.
-  const setPref = async (key, value) => { prefs = await api().set_pref(key, value); return prefs; };
+  const setPref = async (key, value) => {
+    const r = await api().set_pref(key, value);
+    if (r && r.error) { toast(r.error); delete r.error; }      // e.g. the camera on a Mac: "Not on Mac yet"
+    prefs = r; return prefs;
+  };
   function settingRow(body, label, sub) {
     const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t1", label));
     if (sub) tx.append(el("div", "t2 wrap", sub)); r.append(tx); body.append(r); return r;
@@ -843,8 +847,9 @@
     info("Voice", s.voice || "");
     info("Wake", s.wake || "");
     info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
-    info("Starts with Windows", s.starts_with_windows ? "Yes" : "No");
-    info("Keys", "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
+    const mac = s.os === "Mac";
+    info(mac ? "Starts at login" : "Starts with Windows", s.starts_with_windows ? "Yes" : "No");
+    info("Keys", mac ? "Ctrl+K command bar · Esc stop · / type" : "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
   }
 
 

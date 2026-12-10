@@ -7,11 +7,11 @@ tzdata>=2024.1                    # Windows has no built-in time-zone database f
 pypdf>=4.0
 python-docx>=1.0
 python-pptx>=0.6
-plyer>=2.1
+plyer>=2.1; sys_platform == "win32"            # Windows toasts (a Mac uses Notification Center)
 psutil>=5.9
-pywebview>=5.0                    # the JARVIS app window (uses Windows' built-in Edge WebView2)
-pyvda>=0.5                        # keeps the orb on every virtual desktop
-keyboard>=0.13
+pywebview>=5.0                    # the JARVIS app window (Windows: Edge WebView2; Mac: WebKit, via PyObjC)
+pyvda>=0.5; sys_platform == "win32"   # keeps the orb on every virtual desktop
+keyboard>=0.13; sys_platform == "win32"   # the Ctrl+Alt+J hotkey and media keys (needs root on a Mac)
 edge-tts>=7.4
 miniaudio>=1.59
 numpy

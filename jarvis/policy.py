@@ -78,6 +78,10 @@ FS_DESTROY_MODES = {"delete", "move"}
 DOC_EXTS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".csv", ".xls", ".xlsx", ".ods",
             ".ppt", ".pptx", ".odp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic",
             ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mp4", ".mov", ".mkv", ".avi", ".webm", ".epub"}
+# Mac programs, installers and scripts. An .app (and .workflow) is a folder, so "it's a folder, fine
+# to open" must never apply to these: opening one runs it.
+MAC_PROGRAM_EXTS = {".app", ".command", ".tool", ".workflow", ".scpt", ".applescript", ".pkg", ".mpkg",
+                    ".dmg", ".terminal", ".scptd", ".action"}
 # app links that only bring up an app or a settings page
 APP_SCHEMES = {"spotify", "ms-settings", "calculator", "ms-calculator", "ms-clock", "ms-photos",
                "ms-screenclip"}
@@ -86,7 +90,8 @@ APP_SCHEMES = {"spotify", "ms-settings", "calculator", "ms-calculator", "ms-cloc
 PRIVATE_FILE = re.compile(
     r"settings\.cfg|(^|[\\/\s\"'=:])\.env(\.|\b)|\.credentials\.json|\.git-credentials|\.claude\.json|"
     r"[\\/]\.ssh([\\/]|\b)|\bid_(rsa|ed25519|ecdsa|dsa)\b|\.(pem|pfx|p12|kdbx|key)\b|Login Data|"
-    r"[\\/]Cookies\b|[\\/]Local State\b", re.I)
+    r"[\\/]Cookies\b|[\\/]Local State\b|"
+    r"Library[\\/]+Keychains|\.keychain(-db)?\b", re.I)                 # the Mac Keychain
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 TOKEN_RUN = re.compile(r"[A-Za-z0-9_\-+/=%]{48,}")
 CARD = re.compile(r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)")
@@ -98,6 +103,10 @@ MESSAGING_PROGRAMS = {
     "whatsapp.root.exe": "WhatsApp", "discord.exe": "Discord", "slack.exe": "Slack",
     "telegram.exe": "Telegram", "signal.exe": "Signal", "messenger.exe": "Messenger",
     "thunderbird.exe": "Thunderbird", "skype.exe": "Skype", "zoom.exe": "Zoom",
+    # the same apps on a Mac, by the app name a Mac lookup gives (lower case, no .app)
+    "messages": "Messages", "mail": "Mail", "facetime": "FaceTime", "slack": "Slack", "discord": "Discord",
+    "whatsapp": "WhatsApp", "telegram": "Telegram", "signal": "Signal", "microsoft teams": "Teams",
+    "microsoft outlook": "Outlook", "zoom.us": "Zoom", "messenger": "Messenger", "thunderbird": "Thunderbird",
 }
 MESSAGING_TITLE = re.compile(
     r"\b(phone link|outlook|teams|gmail|inbox|mail|messages|messenger|whatsapp|discord|slack|telegram|"
@@ -109,6 +118,13 @@ SHOPPING_TITLE = re.compile(
     r"payment|paypal|venmo|cash app|zelle|amazon|ebay|walmart|etsy|temu|shein|bank|robinhood|webull|"
     r"coinbase|binance|kraken|e\*?trade|fidelity|schwab|td ameritrade|interactive brokers)\b", re.I)
 RISKY_KEYS = [{"enter"}, {"return"}, {"delete"}, {"del"}, {"alt", "s"}, {"ctrl", "d"}]
+# The Mac's versions: Cmd+Return sends in Mail and chat apps, Cmd+Shift+D sends in Mail, Cmd+Delete /
+# Cmd+Backspace delete (Finder: move to Trash), Cmd+D is "Don't Save" in save dialogs. Every spelling
+# of the Command key a tool might use.
+MAC_COMMAND_KEYS = ("cmd", "command", "meta", "⌘")
+RISKY_KEYS += [{cmd, key} for cmd in MAC_COMMAND_KEYS
+               for key in ("return", "enter", "delete", "backspace", "d")]
+RISKY_KEYS += [{cmd, "shift", "d"} for cmd in MAC_COMMAND_KEYS]
 
 
 def connectors_allowed(name: str, allow: str | None = None) -> bool:
@@ -218,6 +234,8 @@ def open_target_risk(target: str) -> str:
             return ""
         return f"'{scheme}:' links can start programs"
     p = Path(os.path.expandvars(os.path.expanduser(t)))
+    if p.suffix.lower() in MAC_PROGRAM_EXTS or t.rstrip("/\\").lower().endswith(tuple(MAC_PROGRAM_EXTS)):
+        return "it may be a program or script"       # a Mac app is a folder: checked before is_dir()
     if p.suffix.lower() in DOC_EXTS:
         return ""
     try:
@@ -339,6 +357,26 @@ def _clicks_in_messaging_app(name: str, args: dict) -> str:
     return ""
 
 
+def _window_unknown(name: str, args: dict) -> bool:
+    """Off Windows, window_lookup can't see which app is in front or under the pointer yet (it
+    returns nothing), so the messaging and shopping checks would quietly pass. A click, drag, typing
+    or shortcut there asks instead (fail closed) until the Mac lookup exists."""
+    if sys.platform == "win32":
+        return False
+    drag = args.get("drag")
+    acts = name in ("Click", "MultiSelect", "Type", "MultiEdit", "Shortcut") or (
+        name == "Move" and (drag is True or str(drag).lower() == "true"))
+    if not acts:
+        return False
+    loc = args.get("loc")
+    if isinstance(loc, str):
+        try:
+            loc = json.loads(loc)
+        except ValueError:
+            loc = None
+    return not window_lookup(loc)
+
+
 def risky_shortcut(keys: str) -> bool:
     """Keys that send, submit, run or delete in common apps (Enter, Ctrl+Enter, Alt+S in Outlook,
     Delete and Shift+Delete, Ctrl+D)."""
@@ -371,6 +409,8 @@ def _decide(server: str, name: str, args: dict) -> Decision:
             return Decision(CONFIRM, "press Enter (sends, submits or runs)")
         if name == "Shortcut" and risky_shortcut(args.get("shortcut") or args.get("keys")):
             return Decision(CONFIRM, "a key that sends, submits or deletes")
+        if _window_unknown(name, args):
+            return Decision(CONFIRM, "can't tell which app this would land in on this computer")
         app = _clicks_in_messaging_app(name, args)
         if app:
             return Decision(CONFIRM, f"a click in {app} can send a message")

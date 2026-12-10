@@ -28,8 +28,8 @@ class Notifier:
         print(f"\n[JARVIS] {title}\n{body}\n", flush=True)
         if self.cfg.desktop_notifications:
             try:
-                from plyer import notification
-                notification.notify(title=title[:64], message=body[:250], app_name="JARVIS", timeout=15)
+                from . import platform              # Windows: a toast (plyer); Mac: Notification Center
+                platform.notify(title[:64], body[:250])
             except Exception as exc:  # no desktop backend available
                 log.debug("desktop notification unavailable: %s", exc)
         if self.cfg.ntfy_topic:

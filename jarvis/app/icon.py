@@ -81,6 +81,8 @@ def launcher() -> tuple[Path, str]:
 
 
 def shortcut_paths() -> list[Path]:
+    if sys.platform != "win32":
+        return []                    # Windows shortcuts (.lnk); a Mac uses Start JARVIS.command and the Dock
     out = []
     try:
         desk = subprocess.run(["powershell", "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
@@ -98,6 +100,8 @@ def _ps_quote(s: str) -> str:
 
 
 def make_shortcut(lnk: Path, ico: Path) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows shortcuts can only be made on Windows.")
     exe, args = launcher()
     lnk.parent.mkdir(parents=True, exist_ok=True)
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + _ps_quote(lnk) + ");"
@@ -121,6 +125,8 @@ def _set_app_id(lnk: Path) -> None:
 
 
 def install(data_dir: Path | None = None) -> list[Path]:
+    if sys.platform != "win32":
+        return []
     ico = ensure_icon(data_dir)
     made = []
     for lnk in shortcut_paths():

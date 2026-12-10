@@ -15,6 +15,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from typing import AsyncIterator, Callable
@@ -129,11 +130,30 @@ MIC_BLOCKED_HINT = ("Windows is giving JARVIS silence from the microphone. Check
                     "security > Microphone > 'Let desktop apps access your microphone'.")
 
 
+def listed_devices(devs: list[dict]) -> list[dict]:
+    """The devices `audio` lists. Windows lists each device once per audio system: show the MME one.
+    A Mac has one audio system (Core Audio), so every device is shown."""
+    if sys.platform == "win32":
+        return [d for d in devs if d["api"] == "MME" and "Mapper" not in d["name"]]
+    return list(devs)
+
+
+_said_hotkey = False
+
+
+def _hotkey_off_on_mac() -> None:
+    """The `keyboard` package needs root on a Mac; the Mac hotkey (Cmd+Option+J) comes in a later stage."""
+    global _said_hotkey
+    if not _said_hotkey:
+        _said_hotkey = True
+        log.info("no talk hotkey on the Mac yet: say \"Hey Jarvis\" or use the app's Talk button")
+
+
 def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: str = "base.en") -> int:
     """`python -m jarvis audio`: devices, chosen mic/speaker, models; optionally a spoken + mic test."""
     import sounddevice as sd
     devs = audio_devices()
-    mme = [d for d in devs if d["api"] == "MME" and "Mapper" not in d["name"]]
+    mme = listed_devices(devs)
     din, dout = sd.default.device
     mic = pick_device(os.environ.get("JARVIS_MIC"), "input", devs)
     spk = pick_device(os.environ.get("JARVIS_SPEAKER"), "output", devs)
@@ -784,11 +804,14 @@ class Ears:
                 self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         except Exception as exc:
             log.warning("wake word unavailable (%s); use %s or type in the HUD", exc, hotkey)
-        try:
-            import keyboard
-            keyboard.add_hotkey(hotkey, self.wake.set)
-        except Exception as exc:
-            log.warning("hotkey unavailable: %s", exc)
+        if sys.platform == "darwin":
+            _hotkey_off_on_mac()
+        else:
+            try:
+                import keyboard
+                keyboard.add_hotkey(hotkey, self.wake.set)
+            except Exception as exc:
+                log.warning("hotkey unavailable: %s", exc)
         self.device = device if device is not None else pick_device(os.environ.get("JARVIS_MIC"), "input")
         try:
             self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME,

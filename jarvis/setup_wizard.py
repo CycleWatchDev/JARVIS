@@ -65,6 +65,9 @@ def write_env(path: Path, updates: dict[str, str]) -> None:
 
 
 # ---- Claude sign-in -----------------------------------------------------------
+# On a Mac the wizard only shows this; the user runs it themselves.
+MAC_CLAUDE_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash"
+
 def claude_cli() -> str | None:
     try:
         import claude_agent_sdk
@@ -90,6 +93,10 @@ def claude_login() -> bool:
         say("Using the API key in .env.")
         return True
     cli = claude_cli()
+    if not cli and sys.platform == "darwin":
+        say("Claude Code isn't installed. In Terminal, run this, then run setup again:")
+        say(f"    {MAC_CLAUDE_INSTALL}")
+        return False
     if not cli and sys.platform == "win32" and ask("Claude Code isn't installed. Install it now?"):
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                         "irm https://claude.ai/install.ps1 | iex"])
@@ -191,35 +198,19 @@ def add_to_claude_desktop(cfg_path: Path, python: str, env_file: Path) -> None:
     cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def startup_folder() -> Path:
-    return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup"
-
-
-def startup_file() -> Path:
-    """A shortcut to the JARVIS app (pythonw, the arc-reactor icon): no console window at sign-in."""
-    return startup_folder() / "JARVIS.lnk"
-
-
-def old_startup_file() -> Path:
-    """The old launcher: a .bat that ran Start JARVIS.bat, leaving a console window on the taskbar."""
-    return startup_folder() / "JARVIS.bat"
+# Starting at sign-in lives in jarvis.platform now (Windows: a Startup-folder shortcut; Mac: a
+# LaunchAgent). The Windows names still work from here.
+from .platform.windows import old_startup_file, startup_file, startup_folder  # noqa: E402,F401
 
 
 def set_startup(on: bool) -> Path:
-    sf = startup_file()
-    if on:
-        from .app.icon import ensure_icon, make_shortcut
-        make_shortcut(sf, ensure_icon())
-    elif sf.exists():
-        sf.unlink()
-    old_startup_file().unlink(missing_ok=True)
-    return sf
+    from . import platform
+    return platform.set_startup(on)
 
 
 def startup_status() -> str:
-    if startup_file().exists():
-        return "on"
-    return "outdated" if old_startup_file().exists() else "off"
+    from . import platform
+    return platform.startup_status()
 
 
 def make_shortcuts(startup: bool, desktop: bool) -> None:
@@ -292,6 +283,12 @@ def run() -> int:
         for c in configs:
             add_to_claude_desktop(c, python, env_path)
         say("Done. Fully quit and reopen the Claude app to see it.")
+    if sys.platform == "darwin":
+        if ask("Start JARVIS automatically when you log in to this Mac?", True):
+            set_startup(True)
+            say("JARVIS will start when you log in.")
+        print("\nAll set. Double-click 'Start JARVIS.command' and say \"Hey Jarvis\".\n")
+        return 0
     make_shortcuts(startup=ask("Start JARVIS automatically when Windows starts?", True),
                    desktop=ask("Put a JARVIS shortcut on your desktop?", True))
     print("\nAll set. Double-click 'Start JARVIS' and say \"Hey Jarvis\".\n")

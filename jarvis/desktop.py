@@ -114,6 +114,9 @@ def explain(error: str | None, state: str | None = None) -> str:
 
 def install(data_dir: Path, upgrade: bool = False, timeout: float = 900, log=print) -> bool:
     """Install (or upgrade) Windows-MCP into ~/.jarvis/uv. Tries twice; returns success."""
+    if sys.platform != "win32":
+        log("Desktop control (Windows-MCP) is Windows only. On a Mac it comes in a later update.")
+        return False
     uv = _scripts_tool("uv")
     if not uv:
         log("uv isn't installed in JARVIS's Python (pip install -r requirements.txt).")
