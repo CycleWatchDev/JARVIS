@@ -53,7 +53,11 @@ OWN_SELF_CONFIRM = {"send_text"}
 WIN_SAFE = {"App", "Screenshot", "Snapshot", "Wait", "WaitFor", "Scrape", "DisplayInventory",
             "ControlStatus", "Notification", "Click", "Type", "Scroll", "Move", "Shortcut",
             "MultiSelect", "MultiEdit"}
-WIN_CONFIRM = {"PowerShell", "Process", "Registry"}
+WIN_CONFIRM = {"PowerShell", "Process", "Registry", "AppleScript"}
+# Desktop control: Windows-MCP ("windows") and the Mac's own tools ("mac", mac_tools.py: the same tool
+# and argument names). Every desktop rule below applies to both. AppleScript is the Mac's PowerShell.
+DESKTOP_SERVERS = ("windows", "mac")
+COMMAND_TOOLS = ("PowerShell", "Registry", "AppleScript")       # run commands: ask; refused after outside content
 WIN_READ = {"Screenshot", "Snapshot", "Wait", "WaitFor", "DisplayInventory", "ControlStatus", "Scroll"}
 WIN_NAVIGATE = {"Click", "Scroll", "Move", "Wait", "WaitFor", "Shortcut", "App", "Notification"}
 
@@ -107,6 +111,7 @@ MESSAGING_PROGRAMS = {
     "messages": "Messages", "mail": "Mail", "facetime": "FaceTime", "slack": "Slack", "discord": "Discord",
     "whatsapp": "WhatsApp", "telegram": "Telegram", "signal": "Signal", "microsoft teams": "Teams",
     "microsoft outlook": "Outlook", "zoom.us": "Zoom", "messenger": "Messenger", "thunderbird": "Thunderbird",
+    "phone": "Phone",                 # macOS 26's Phone app: iPhone calls and voicemail
 }
 MESSAGING_TITLE = re.compile(
     r"\b(phone link|outlook|teams|gmail|inbox|mail|messages|messenger|whatsapp|discord|slack|telegram|"
@@ -266,7 +271,15 @@ def _presses_enter(name: str, args: dict) -> bool:
 
 def window_lookup(loc=None) -> list[tuple[str, str]]:
     """(program file name, window title) of the foreground window and of the window under `loc`.
-    Windows only; [] elsewhere or on any error (tests replace this function)."""
+    On a Mac: (app name, window title), with loc in the last look_at_screen picture's pixels
+    (platform/mac_control.py). [] elsewhere, on any error, or whenever a Mac click's target can't be
+    told for sure, so _window_unknown asks (tests replace this function)."""
+    if sys.platform == "darwin":
+        try:
+            from .platform.mac_control import window_lookup as mac_lookup
+            return mac_lookup(loc)
+        except Exception:
+            return []
     if sys.platform != "win32":
         return []
     try:
@@ -358,9 +371,10 @@ def _clicks_in_messaging_app(name: str, args: dict) -> str:
 
 
 def _window_unknown(name: str, args: dict) -> bool:
-    """Off Windows, window_lookup can't see which app is in front or under the pointer yet (it
-    returns nothing), so the messaging and shopping checks would quietly pass. A click, drag, typing
-    or shortcut there asks instead (fail closed) until the Mac lookup exists."""
+    """Off Windows, window_lookup returns nothing whenever it can't say for sure which app is in
+    front or under the pointer (on a Mac: no screen picture to map the point, no window there, a
+    browser whose page title macOS hides, or no PyObjC). The messaging and shopping checks would then
+    quietly pass, so a click, drag, typing or shortcut there asks instead (fail closed)."""
     if sys.platform == "win32":
         return False
     drag = args.get("drag")
@@ -398,7 +412,7 @@ def _decide(server: str, name: str, args: dict) -> Decision:
             return Decision(ALLOW, "asks the user itself before sending")
         return Decision(ALLOW) if name in SAFE_OWN else Decision(CONFIRM, "unlisted JARVIS tool")
 
-    if server == "windows":
+    if server in DESKTOP_SERVERS:
         mode = _mode(args)
         # App's launch_executable runs any program with any arguments (powershell.exe -c ...): a command.
         if name == "App" and mode not in ("", "launch", "switch", "resize"):
@@ -461,7 +475,7 @@ def is_read(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     if server == "jarvis":
         return name in OWN_READ
-    if server == "windows":
+    if server in DESKTOP_SERVERS:
         mode = _mode(args)
         return (name in WIN_READ or (name == "Process" and mode == "list")
                 or (name == "FileSystem" and mode in FS_READ_MODES)
@@ -477,7 +491,7 @@ def is_navigation(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     if server == "jarvis":
         return name in OWN_NAVIGATE
-    if server == "windows":
+    if server in DESKTOP_SERVERS:
         if name == "Move":
             drag = args.get("drag")
             return not (drag is True or str(drag).lower() == "true")
@@ -495,8 +509,8 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
         return (name == "forget_note" or name in OWN_SELF_CONFIRM
                 or (name == "open_app" and bool(open_target_risk(args.get("target"))))
                 or (name == "open_url" and bool(url_risk(args.get("url")))))
-    if server == "windows":
-        return (name in ("PowerShell", "Registry")
+    if server in DESKTOP_SERVERS:
+        return (name in COMMAND_TOOLS
                 or (name == "Process" and mode != "list")
                 or (name == "App" and mode not in ("", "launch", "switch", "resize"))
                 or (name == "FileSystem" and mode in FS_DESTROY_MODES)
@@ -532,8 +546,8 @@ def decide(tool: str, args: dict) -> Decision:
 
 def _passes_text_on(server: str, name: str, args: dict) -> bool:
     """Tools whose arguments end up typed into an app, saved, or sent to someone."""
-    if server == "windows":
-        return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification")
+    if server in DESKTOP_SERVERS:
+        return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification", "AppleScript")
     if server == "jarvis":
         return name in ("remember", "add_task", "set_reminder", "send_text")
     if not server:
@@ -555,7 +569,7 @@ def taint_source(tool: str, args: dict) -> str:
         if name == "look_at_screen":
             return "the screen"
         return ""
-    if server == "windows":
+    if server in DESKTOP_SERVERS:
         mode = _mode(args)
         if name in ("Snapshot", "Screenshot", "WaitFor"):
             return "the screen"
@@ -565,7 +579,7 @@ def taint_source(tool: str, args: dict) -> str:
             return "a file"
         if name == "Clipboard" and mode != "set":
             return "the clipboard"
-        if name in ("PowerShell", "Registry") or (name == "App" and mode == "launch_executable"):
+        if name in COMMAND_TOOLS or (name == "App" and mode == "launch_executable"):
             return "command output"
         return ""
     if server.startswith("claude_ai_"):
@@ -624,28 +638,30 @@ def describe(tool: str, args: dict) -> str:
     args = args if isinstance(args, dict) else {}
     app = server.replace("claude_ai_", "").replace("_", " ") if server else ""
     host = lambda u: urlsplit(str(u) if "://" in str(u) else "https://" + str(u)).netloc or str(u)[:40]
-    if server == "windows" and name == "PowerShell":
+    if server in DESKTOP_SERVERS and name == "PowerShell":
         cmd = str(args.get("command") or args.get("script") or "")
         return f"run a PowerShell command: {cmd[:160]}"
-    if server == "windows" and name == "Process":
+    if server in DESKTOP_SERVERS and name == "AppleScript":
+        return f"run an AppleScript: {str(args.get('script') or '')[:160]}"
+    if server in DESKTOP_SERVERS and name == "Process":
         what = "end" if str(args.get("mode")) == "kill" else (args.get("mode") or "manage")
         return f"{what} a process: {args.get('name') or args.get('pid') or ''}"
-    if server == "windows" and name == "App":
+    if server in DESKTOP_SERVERS and name == "App":
         if _mode(args) in ("", "launch", "switch", "resize"):
             return f"{_mode(args) or 'launch'} the app {args.get('name') or ''}".strip()
         a = args.get("args")
         a = " ".join(a) if isinstance(a, list) else (a or "")
         return f"run a program: {args.get('executable') or args.get('name') or '?'} {a}"[:200].strip()
-    if server == "windows" and name == "FileSystem":
+    if server in DESKTOP_SERVERS and name == "FileSystem":
         return f"{args.get('mode') or 'change'} {args.get('path') or args.get('source') or 'a file'}"
-    if server == "windows" and name == "Type":
+    if server in DESKTOP_SERVERS and name == "Type":
         enter = " and press Enter" if _presses_enter(name, args) else ""
         return f"type \"{str(args.get('text') or '')[:100]}\"{enter}"
-    if server == "windows" and name == "MultiEdit":
+    if server in DESKTOP_SERVERS and name == "MultiEdit":
         return "fill in several text fields" + (" including a line break" if _presses_enter(name, args) else "")
-    if server == "windows" and name == "Shortcut":
+    if server in DESKTOP_SERVERS and name == "Shortcut":
         return f"press {args.get('shortcut') or args.get('keys') or 'a key'}"
-    if server == "windows" and name in ("Click", "MultiSelect", "Move"):
+    if server in DESKTOP_SERVERS and name in ("Click", "MultiSelect", "Move"):
         where = args.get("label") if args.get("label") is not None else args.get("loc") or args.get("locs")
         app = _clicks_in_messaging_app(name, args)
         verb = "drag" if name == "Move" else "click"
@@ -655,9 +671,9 @@ def describe(tool: str, args: dict) -> str:
         if shop:
             return f"{verb} on a {shop.lower()} page at {where}, which could buy, pay or trade"
         return f"{verb} on the screen at {where}"
-    if server == "windows" and name == "Clipboard":
+    if server in DESKTOP_SERVERS and name == "Clipboard":
         return f"put this on the clipboard: {str(args.get('text') or '')[:80]}"
-    if server == "windows" and name == "Scrape":
+    if server in DESKTOP_SERVERS and name == "Scrape":
         return f"read a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"
     if not server and name == "WebFetch":
         return f"fetch a page on {host(args.get('url'))}: {str(args.get('url'))[:160]}"

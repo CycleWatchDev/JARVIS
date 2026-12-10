@@ -23,11 +23,12 @@ APP_DIRS = ("/Applications", "~/Applications", "/System/Applications",
             "/System/Applications/Utilities", "/Applications/Utilities")
 
 
-def run(cmd: list[str], timeout: float = 15) -> subprocess.CompletedProcess:
-    """Runs one macOS command: list arguments, no shell, output captured, never raises on a bad exit."""
+def run(cmd: list[str], timeout: float = 15, input: str | None = None) -> subprocess.CompletedProcess:
+    """Runs one macOS command: list arguments, no shell, output captured, never raises on a bad exit.
+    `input` is sent to the command (pbcopy)."""
     if not isinstance(cmd, list) or not all(isinstance(a, str) for a in cmd):
         raise TypeError("commands are lists of strings (no shell)")
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, input=input)
 
 
 def _check(r, what: str) -> None:

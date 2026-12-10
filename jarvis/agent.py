@@ -239,11 +239,14 @@ MAC_PERSONA = [
      "  run PowerShell, control media and volume (the `windows` and `jarvis` tools). Take a Snapshot or\n"
      "  Screenshot to see the screen before clicking; prefer keyboard shortcuts and app launching over\n"
      "  pixel-hunting.\n",
-     "- The Mac: open files, folders, links and apps by name (`open_app`), look at the screen and point at\n"
-     "  things on it (`look_at_screen`, `point_on_screen`), and check battery, memory and storage (the\n"
-     "  `jarvis` tools). Clicking, typing, controlling other apps, media keys and texting aren't on the Mac\n"
-     "  yet: if asked, say so plainly and don't look for another way.\n"),
-    (" (another tool, PowerShell instead of the\n  file tool)", " (another tool)"),
+     "- The Mac: open files, folders, links and apps (`open_app`, or the `mac` App tool), look at the\n"
+     "  screen and point at things on it (`look_at_screen`, `point_on_screen`), click, type, scroll and press\n"
+     "  shortcuts (the `mac` tools: Click, Type, Scroll, Move, Shortcut; Mac shortcuts use cmd), and check\n"
+     "  battery, memory and storage (the `jarvis` tools). Always look_at_screen first: Click, Move, Scroll\n"
+     "  and Type take x, y in that picture's pixels. Prefer shortcuts and opening apps by name over\n"
+     "  pixel-hunting. AppleScript always needs a yes; use it only when nothing else does the job. Media\n"
+     "  keys and texting aren't on the Mac yet: if asked, say so plainly and don't look for another way.\n"),
+    (" (another tool, PowerShell instead of the\n  file tool)", " (another tool, AppleScript instead of a click)"),
     ("- For a quick look that changes nothing (which process is that, what's in a folder), prefer the\n"
      "  read-only tools (Process list, FileSystem read, Snapshot) over PowerShell, which always needs a yes.\n",
      ""),
@@ -262,6 +265,15 @@ def adjust_persona(text: str, platform: str | None = None) -> str:
     for old, new in MAC_PERSONA:
         text = text.replace(old, new)
     return text
+
+
+def _mac_server() -> dict | None:
+    """The Mac's desktop control (mac_tools.py): in JARVIS's own process, Mac only. The same switch
+    as Windows-MCP turns it off (JARVIS_DESKTOP_CONTROL=0)."""
+    if sys.platform != "darwin" or os.environ.get("JARVIS_DESKTOP_CONTROL", "1") == "0":
+        return None
+    from .mac_tools import SERVER as MAC, build_mac_tools
+    return create_sdk_mcp_server(name=MAC, version="1.0.0", tools=build_mac_tools())
 
 
 def persona_text(cfg: Config, store: Store) -> str:
@@ -380,6 +392,9 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     win = _windows_mcp_server(cfg)
     if win:
         servers["windows"] = {**win, "alwaysLoad": True}
+    mac_server = _mac_server()
+    if mac_server:
+        servers["mac"] = {**mac_server, "alwaysLoad": True}
     return ClaudeAgentOptions(
         system_prompt=persona_text(cfg, store),
         mcp_servers=servers,

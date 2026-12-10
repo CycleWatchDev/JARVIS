@@ -1,7 +1,7 @@
-# JARVIS on a Mac: setup (Stages 1 and 2)
+# JARVIS on a Mac: setup (Stages 1 to 3)
 
-This is the first Mac version. It covers the basics and screen help. Controlling the Mac,
-texting and the camera come in later stages (see `docs/MACOS.md`). What it can't do yet, it says so
+This is the first Mac version. It covers the basics, screen help and controlling the Mac.
+Texting and the camera come in later stages (see `docs/MACOS.md`). What it can't do yet, it says so
 ("Not on Mac yet") instead of half-working.
 
 ## What you need
@@ -38,6 +38,10 @@ texting and the camera come in later stages (see `docs/MACOS.md`). What it can't
    (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
    **Screen & System Audio Recording**, switch Terminal on (or Python, if JARVIS started at login),
    then quit JARVIS and start it again. macOS only lets an app see the screen after a restart.
+7. The first time you ask JARVIS to click or type, macOS asks to let **Terminal** control the computer
+   (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
+   **Accessibility**, switch Terminal on (or Python, if JARVIS started at login), then try again.
+   Turning it off there takes JARVIS's hands off the Mac at once.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
 
@@ -54,12 +58,17 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
   clicks pass straight through. They disappear by themselves after a few seconds, and JARVIS never
   sees its own marks in the next picture. The picture is sent to Claude in that request and isn't
   kept: macOS's screenshot tool writes it to a private temporary folder that is deleted at once.
+- Controlling the Mac (Stage 3): clicking, typing, scrolling, dragging and shortcuts in any app, with
+  the same rules as on Windows. JARVIS looks at the screen before it clicks. It asks first before it
+  presses Return (that sends or submits), presses Cmd+Return, Cmd+Delete or other send/delete keys,
+  clicks in Messages, Mail, FaceTime, Phone or a chat app, or clicks on a shopping, payment or bank
+  page. When it can't tell which app a click would land in (in a browser, macOS only shows page
+  titles with Screen Recording on), it asks too. AppleScript always asks.
 - Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
   item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
 
 ## Not on the Mac yet
 
-- Clicking, typing and controlling other apps (Stage 3)
 - Texting through Messages (Stage 4)
 - The camera: presence, auto-lock, welcome back and hand gestures (Stage 5). Switching them on
   says "Not on Mac yet".

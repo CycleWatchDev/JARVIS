@@ -81,6 +81,21 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
   - To check on the Mac: the Screen Recording prompt, that `-R` captures the right display with two
     screens, and that the marks land on the thing JARVIS means (on a Retina screen too).
 
+- **Stage 3: code written and tested offline (`tests/test_macos_stage3.py`). Not done until it has
+  run on a real Mac.** `jarvis/mac_tools.py` is the `mac` tool server, in JARVIS's own process (Mac
+  only; `JARVIS_DESKTOP_CONTROL=0` turns it off like Windows-MCP). Its tools keep Windows-MCP's names
+  and arguments (App, Click, Move, Scroll, Type, Shortcut, Wait, Clipboard), so every desktop rule in
+  `policy.py` applies to both servers (`DESKTOP_SERVERS`); AppleScript is treated exactly like
+  PowerShell (always asks, refused after outside content, counts as passing text on).
+  `jarvis/platform/mac_control.py` posts Quartz mouse and key events after checking Accessibility
+  permission (`CGPreflightPostEventAccess`), maps x, y from the last look_at_screen picture to points,
+  and looks up the frontmost app and the window under a click (`CGWindowListCopyWindowInfo`). The
+  lookup fails closed: no picture, no window there, or a browser window with a hidden title gives
+  nothing, and the click asks first. Messaging apps add macOS's Phone app.
+  - To check on the Mac: the Accessibility prompt, that clicks land where the picture says (Retina,
+    two displays), typing in another keyboard layout, Cmd shortcuts, and that a click in Messages
+    or on a checkout page asks first.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and
