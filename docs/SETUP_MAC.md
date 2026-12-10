@@ -1,6 +1,6 @@
-# JARVIS on a Mac: setup (Stage 1)
+# JARVIS on a Mac: setup (Stages 1 and 2)
 
-This is the first Mac version. It covers the basics. Controlling the Mac, pointing at the screen,
+This is the first Mac version. It covers the basics and screen help. Controlling the Mac,
 texting and the camera come in later stages (see `docs/MACOS.md`). What it can't do yet, it says so
 ("Not on Mac yet") instead of half-working.
 
@@ -34,10 +34,14 @@ texting and the camera come in later stages (see `docs/MACOS.md`). What it can't
    **Microphone**: click **OK**. If you click Don't Allow by mistake, turn it back on in System
    Settings > Privacy & Security > Microphone. When JARVIS starts at login instead of from Terminal,
    macOS may ask again, this time for Python.
+6. The first time you ask "what's on my screen?", macOS asks to let **Terminal** record the screen
+   (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
+   **Screen & System Audio Recording**, switch Terminal on (or Python, if JARVIS started at login),
+   then quit JARVIS and start it again. macOS only lets an app see the screen after a restart.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
 
-## What works in Stage 1
+## What works
 
 - The app window, the orb, the app's pages, and HUD mode
 - Talking ("Hey Jarvis") and typing, with the Ryan voice
@@ -45,13 +49,17 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
 - The Safety page and every safety rule. JARVIS still asks before sending, deleting, running commands
   or changing settings. It never moves money or types passwords.
 - Opening files, folders, links and apps ("open Notes"). Opening an app or program asks you first.
+- Screen help (Stage 2): "what's on my screen?" and "where do I click?". JARVIS looks at the screen the
+  mouse is on and can point at things with glowing rings and labels. The marks are small windows that
+  clicks pass straight through. They disappear by themselves after a few seconds, and JARVIS never
+  sees its own marks in the next picture. The picture is sent to Claude in that request and isn't
+  kept: macOS's screenshot tool writes it to a private temporary folder that is deleted at once.
 - Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
   item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
 
 ## Not on the Mac yet
 
 - Clicking, typing and controlling other apps (Stage 3)
-- "What's on my screen?" with pointing marks (Stage 2)
 - Texting through Messages (Stage 4)
 - The camera: presence, auto-lock, welcome back and hand gestures (Stage 5). Switching them on
   says "Not on Mac yet".

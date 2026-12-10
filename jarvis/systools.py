@@ -144,7 +144,8 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetc
     async def point_on_screen(args):
         from .overlay import to_screen
         if not getattr(overlay, "available", lambda: True)():
-            return _text("Pointing at the screen isn't on the Mac yet. Describe where it is in words instead.")
+            return _text("Pointing at the screen needs the JARVIS app window open right now. Describe where "
+                         "it is in words instead.")
         if not shot.get("bbox"):
             return _text("Look at the screen first (look_at_screen), then point at what you saw.")
         marks = args.get("marks") or []

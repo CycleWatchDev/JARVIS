@@ -70,6 +70,17 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
   - Intel Macs: `onnxruntime` 1.32 and `mediapipe` 1.3 only ship arm64 wheels, so voice and camera
     may not install there.
 
+- **Stage 2: code written and tested offline (`tests/test_macos_stage2.py`). Not done until it has
+  run on a real Mac.** Screen pictures: Quartz finds the display under the mouse (points, top-left
+  origin), `screencapture -x -R` takes it into a private temporary folder that is deleted at once,
+  and Screen Recording permission is checked first (`CGPreflightScreenCaptureAccess`). Pointing:
+  `jarvis/platform/mac_overlay.py` draws each mark in its own small AppKit window (never
+  full-screen, click-through, not focusable, above other windows, left out of screen captures,
+  drawn once, closed after its seconds), made on the main thread through PyObjC's `callAfter`.
+  PyObjC (Cocoa, Quartz) installs on the Mac only.
+  - To check on the Mac: the Screen Recording prompt, that `-R` captures the right display with two
+    screens, and that the marks land on the thing JARVIS means (on a Retina screen too).
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

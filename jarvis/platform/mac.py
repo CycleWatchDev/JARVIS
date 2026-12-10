@@ -165,6 +165,90 @@ def startup_status() -> str:
     return "on" if data.get("ProgramArguments") == agent_plist()["ProgramArguments"] else "outdated"
 
 
+# ------------------------------------------------------------------------------------- the screen (Stage 2)
+
+SCREEN_PERMISSION = (
+    "macOS hasn't allowed JARVIS to see the screen yet. Open System Settings > Privacy & Security > "
+    "Screen & System Audio Recording, switch on Terminal (or Python, if JARVIS started at login), "
+    "then quit and restart JARVIS.")
+
+
+def _quartz():
+    try:
+        import Quartz                     # pyobjc-framework-Quartz (requirements.txt, Mac only)
+        return Quartz
+    except Exception:
+        return None
+
+
+def screen_access(quartz=None) -> bool | None:
+    """Has macOS allowed this app to record the screen? None if it can't be asked (no PyObjC)."""
+    q = quartz or _quartz()
+    if q is None or not hasattr(q, "CGPreflightScreenCaptureAccess"):
+        return None
+    try:
+        return bool(q.CGPreflightScreenCaptureAccess())
+    except Exception:
+        return None
+
+
+def monitor_under_cursor(quartz=None) -> tuple[int, int, int, int] | None:
+    """(left, top, right, bottom) of the display the mouse is on, in points, with (0, 0) at the
+    top-left of the main display (Quartz's global coordinates; the same ones `screencapture -R` and
+    the pointing overlay use). None if it can't tell (no PyObjC): then the main display is used."""
+    q = quartz or _quartz()
+    if q is None:
+        return None
+    try:
+        loc = q.CGEventGetLocation(q.CGEventCreate(None))
+        display = None
+        try:
+            err, ids, count = q.CGGetDisplaysWithPoint(loc, 1, None, None)
+            if not err and count:
+                display = ids[0]
+        except Exception:
+            pass
+        if display is None:
+            display = q.CGMainDisplayID()
+        b = q.CGDisplayBounds(display)
+        left, top = int(round(b.origin.x)), int(round(b.origin.y))
+        return (left, top, left + int(round(b.size.width)), top + int(round(b.size.height)))
+    except Exception:
+        return None
+
+
+def grab_screen(bbox=None, quartz=None):
+    """A picture of the screen (the display in `bbox`, else the main display), as a PIL image.
+
+    `screencapture` writes to a file: it goes in a private temporary folder and is deleted at once,
+    never kept. Without Screen Recording permission macOS shows only the wallpaper, so that is
+    checked first (and asked for, once)."""
+    q = quartz or _quartz()
+    if screen_access(q) is False:
+        try:
+            q.CGRequestScreenCaptureAccess()          # macOS shows its own prompt, once
+        except Exception:
+            pass
+        raise PermissionError(SCREEN_PERMISSION)
+    import tempfile
+    from PIL import Image
+    with tempfile.TemporaryDirectory(prefix="jarvis-screen-") as d:
+        f = os.path.join(d, "screen.png")
+        cmd = ["screencapture", "-x", "-t", "png"]
+        if bbox is not None:
+            left, top, right, bottom = (int(v) for v in bbox)
+            cmd += ["-R", f"{left},{top},{right - left},{bottom - top}"]
+        else:
+            cmd += ["-m"]                             # the main display
+        cmd.append(f)
+        _check(run(cmd, timeout=20), "see the screen")
+        if not os.path.exists(f):
+            raise PermissionError(SCREEN_PERMISSION)
+        with Image.open(f) as img:
+            img.load()
+            return img.copy()
+
+
 # ------------------------------------------------------------------------------------- apps
 
 def find_apps(dirs: list[Path | str] | None = None) -> list[dict]:

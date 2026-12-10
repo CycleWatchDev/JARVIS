@@ -239,9 +239,10 @@ MAC_PERSONA = [
      "  run PowerShell, control media and volume (the `windows` and `jarvis` tools). Take a Snapshot or\n"
      "  Screenshot to see the screen before clicking; prefer keyboard shortcuts and app launching over\n"
      "  pixel-hunting.\n",
-     "- The Mac: open files, folders, links and apps by name (`open_app`), and check battery, memory and\n"
-     "  storage (the `jarvis` tools). Clicking, typing, controlling other apps, media keys and texting aren't\n"
-     "  on the Mac yet: if asked, say so plainly and don't look for another way.\n"),
+     "- The Mac: open files, folders, links and apps by name (`open_app`), look at the screen and point at\n"
+     "  things on it (`look_at_screen`, `point_on_screen`), and check battery, memory and storage (the\n"
+     "  `jarvis` tools). Clicking, typing, controlling other apps, media keys and texting aren't on the Mac\n"
+     "  yet: if asked, say so plainly and don't look for another way.\n"),
     (" (another tool, PowerShell instead of the\n  file tool)", " (another tool)"),
     ("- For a quick look that changes nothing (which process is that, what's in a folder), prefer the\n"
      "  read-only tools (Process list, FileSystem read, Snapshot) over PowerShell, which always needs a yes.\n",

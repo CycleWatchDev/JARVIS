@@ -1,7 +1,8 @@
 """The screen helper: a picture of the screen the mouse is on, for JARVIS to look at.
 
 Used by the look_at_screen tool (systools.py) and the orb's Screen button. The picture goes only to
-Claude, in the same request; it is never saved to disk. What's on the screen is outside content, so
+Claude, in the same request; it is never kept on disk (on a Mac, `screencapture` writes it to a private
+temporary folder that is deleted straight away). What's on the screen is outside content, so
 policy.py treats the request as tainted afterwards (anything risky then needs your yes).
 """
 from __future__ import annotations
@@ -48,8 +49,17 @@ def _grab(bbox):
     return ImageGrab.grab(bbox=bbox, all_screens=True)
 
 
-def capture(grab=_grab, monitor=monitor_under_cursor) -> tuple[str, int, int]:
-    """(base64 JPEG, width, height) of the screen the mouse is on, shrunk to MAX_SIDE."""
+def capture(grab=None, monitor=None) -> tuple[str, int, int]:
+    """(base64 JPEG, width, height) of the screen the mouse is on, shrunk to MAX_SIDE.
+    Windows: Pillow's screen grab, in pixels. Mac: `screencapture`, with the display found in points
+    (jarvis.platform.mac), so the pointing overlay lands where the picture showed."""
+    if sys.platform == "darwin":
+        from .platform import mac
+        grab = grab or mac.grab_screen
+        monitor = monitor or mac.monitor_under_cursor
+    else:
+        grab = grab or _grab
+        monitor = monitor or monitor_under_cursor
     bbox = monitor()
     img = grab(bbox)
     img = img.convert("RGB")

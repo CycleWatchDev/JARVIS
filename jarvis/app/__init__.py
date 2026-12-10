@@ -301,6 +301,13 @@ class AppUI:
         if self.closed:
             return
         self.closed = True
+        if sys.platform == "darwin":
+            try:
+                from ..overlay import OVERLAY
+                OVERLAY.clear()
+                OVERLAY.mac().app_running = False
+            except Exception:
+                pass
         try:
             self.camera.shutdown(wait=1.0)
         except Exception:
@@ -584,6 +591,9 @@ class AppUI:
         except Exception:
             pass
         threading.Thread(target=self._sender, name="jarvis-app-push", daemon=True).start()
+        if sys.platform == "darwin":                 # the Cocoa loop is up: the Mac's pointing marks can be drawn
+            from ..overlay import OVERLAY
+            OVERLAY.mac().app_running = True
         if not self.closed:                         # never open the webcam for a JARVIS that is closing
             threading.Thread(target=self.camera.sync, name="jarvis-camera-start", daemon=True).start()
         threading.Thread(target=self._outline_loop, name="jarvis-hand-outline-feed", daemon=True).start()

@@ -6,7 +6,8 @@ straight through it to the app underneath, it never takes focus, and it's left o
 captures, so JARVIS's next look at the screen doesn't see its own marks. Marks fade after a few
 seconds.
 
-Tk runs in its own thread (like the splash), fed by a queue.
+Tk runs in its own thread (like the splash), fed by a queue. On a Mac, Tk can't run outside the main
+thread, so the marks are small native windows instead (jarvis/platform/mac_overlay.py).
 """
 from __future__ import annotations
 
@@ -41,26 +42,38 @@ class Overlay:
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self.shown_until = 0.0
+        self._mac = None                  # the Mac's marks, made when first needed (mac())
 
     # --- called from any thread ---------------------------------------------------------------
-    @staticmethod
-    def available() -> bool:
-        """False on a Mac: Tk windows there must live on the main thread (a Tk thread kills the app),
-        so pointing waits for the PyObjC click-through overlay (Mac Stage 2)."""
-        return sys.platform != "darwin"
+    def mac(self):
+        """The Mac's marks (jarvis.platform.mac_overlay): small native windows made on the main thread.
+        Tk can't be used there: a Tk thread kills the app on a Mac."""
+        if self._mac is None:
+            from .platform.mac_overlay import MacOverlay
+            self._mac = MacOverlay()
+        return self._mac
+
+    def available(self) -> bool:
+        """Can marks be drawn now? On a Mac: once the JARVIS app is running, with PyObjC."""
+        if sys.platform == "darwin":
+            return self.mac().available()
+        return True
 
     def show(self, bbox: tuple[int, int, int, int], marks: list[dict], seconds: float = DEFAULT_SECONDS) -> None:
-        if not self.available():
-            return
         seconds = max(3.0, min(float(seconds or DEFAULT_SECONDS), MAX_SECONDS))
+        if sys.platform == "darwin":
+            if self.mac().available():
+                self.shown_until = time.time() + seconds
+                self.mac().show(bbox, marks[:MAX_MARKS], seconds)
+            return
         self.shown_until = time.time() + seconds
         self._start()
         self._q.put(("show", bbox, marks[:MAX_MARKS], seconds))
 
     def hand(self, points, connections) -> None:
         """The gesture hand outline (HandOutline); None hides it."""
-        if not self.available():
-            return
+        if sys.platform == "darwin":
+            return                       # gestures (and their outline) come to the Mac in Stage 5
         if points is not None:
             self._start()
         if self._thread is not None:
@@ -70,6 +83,8 @@ class Overlay:
         """Removes the marks; True if some were showing."""
         was = time.time() < self.shown_until
         self.shown_until = 0.0
+        if sys.platform == "darwin":
+            return self.mac().clear() or was
         if self._thread is not None:
             self._q.put(("clear",))
         return was

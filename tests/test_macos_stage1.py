@@ -254,10 +254,11 @@ def _tools(tmp_path, **kw):
     return lambda n, **a: asyncio.run(tools[n].handler(a))["content"][0]["text"]
 
 
-def test_pointing_says_not_on_mac_yet(on_mac, tmp_path):
+def test_pointing_needs_the_app_on_a_mac(on_mac, tmp_path):
+    # Stage 2 draws marks on a Mac, but only once the app's Cocoa loop is running (never from a Tk thread)
     from jarvis.overlay import Overlay
     run = _tools(tmp_path, overlay=Overlay(), last_shot={"bbox": (0, 0, 100, 100), "size": (100, 100)})
-    assert "isn't on the Mac yet" in run("point_on_screen", marks=[{"x": 5, "y": 5}])
+    assert "needs the JARVIS app window open" in run("point_on_screen", marks=[{"x": 5, "y": 5}])
 
 
 def test_open_app_tool_uses_open_on_a_mac(on_mac, tmp_path):
