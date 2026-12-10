@@ -73,7 +73,8 @@ class Overlay:
     def hand(self, points, connections) -> None:
         """The gesture hand outline (HandOutline); None hides it."""
         if sys.platform == "darwin":
-            return                       # gestures (and their outline) come to the Mac in Stage 5
+            self.mac().hand(points, connections)       # one small AppKit window (mac_overlay.py)
+            return
         if points is not None:
             self._start()
         if self._thread is not None:

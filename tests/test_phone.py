@@ -236,7 +236,8 @@ def _options_spy(tmp_path, monkeypatch, confirmer=None):
         return real_handler(conf, log=log, turn=turn)
 
     def server(name, version, tools):
-        seen["tool_names"] = [t.name for t in tools]
+        if name == agent.SERVER:                  # JARVIS's own tools (on a Mac, the `mac` server is built too)
+            seen["tool_names"] = [t.name for t in tools]
         return real_server(name=name, version=version, tools=tools)
     monkeypatch.setattr(phone, "build_phone_tools", tools)
     monkeypatch.setattr(agent, "make_permission_handler", handler)

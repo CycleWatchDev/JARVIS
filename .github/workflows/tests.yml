@@ -1,0 +1,57 @@
+# JARVIS's tests on Windows and on a Mac, on every push and pull request (Mac Stage 6, docs/MACOS.md).
+# Offline: no secrets, no settings.cfg, no Claude sign-in. The tests fake the network, the camera,
+# the microphone and every click or key, so nothing on the runner is controlled for real.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Tests
+        run: python -m pytest -q
+
+  macos:
+    runs-on: macos-latest          # Apple Silicon: onnxruntime and mediapipe only ship arm64 wheels
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Mac tests (must pass)
+        run: python -m pytest -q tests/test_macos_stage1.py tests/test_macos_stage2.py tests/test_macos_stage3.py tests/test_macos_stage4.py tests/test_macos_stage5.py tests/test_macos_stage6.py tests/test_phone.py
+      # The rest of the suite was written on Windows: some tests expect Windows' answers (for example,
+      # Windows desktop clicks that go ahead, which a Mac asks about). It runs here so the results show
+      # what's left; make it required once it passes on a Mac.
+      - name: Full suite (not required yet)
+        continue-on-error: true
+        run: python -m pytest -q

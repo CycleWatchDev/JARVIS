@@ -14,9 +14,9 @@
   --red: #ff626e;
   --green: #5effc4;
   --radius: 16px;
-  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, ui-monospace, monospace;
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
 
@@ -269,7 +269,7 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .hint-text { padding: 2px 10px 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .safety-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 4px 12px; }
 .safety-stat { padding: 10px 8px; border-radius: 10px; background: rgba(110, 220, 255, .05); border: 1px solid rgba(110, 220, 255, .12); text-align: center; }
-.safety-stat .n { font: 600 20px "Cascadia Mono", Consolas, monospace; color: #4fd1ff; }
+.safety-stat .n { font: 600 20px "Cascadia Mono", Consolas, "SF Mono", Menlo, ui-monospace, monospace; color: #4fd1ff; }
 .safety-stat.refused .n { color: #ff626e; } .safety-stat.approved .n { color: #6be4a0; } .safety-stat.declined .n { color: #ffb85c; }
 .safety-stat .l { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
 .safety-tag { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; vertical-align: 1px; }

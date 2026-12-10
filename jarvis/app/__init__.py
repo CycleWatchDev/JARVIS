@@ -328,6 +328,9 @@ class AppUI:
     def run(self) -> None:
         storage = self.data_dir / "webview"
         fresh_pages(storage)
+        if sys.platform == "darwin":                 # "JARVIS" and the arc reactor, not "Python", in the Dock
+            from .icon import mac_name_and_icon
+            mac_name_and_icon(self.data_dir)
         # Windows: Edge WebView2. Mac: None lets pywebview use WebKit (Cocoa), the Mac's own engine.
         self.webview.start(self._started, gui="edgechromium" if sys.platform == "win32" else None,
                            http_server=True, private_mode=False, storage_path=str(storage))

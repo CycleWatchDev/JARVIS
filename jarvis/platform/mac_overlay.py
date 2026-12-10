@@ -15,11 +15,16 @@ Like the Windows marks, and never more:
 Coordinates: marks arrive in points relative to the display's top-left corner (screen.py's bbox is in
 Quartz's global points, top-left origin). AppKit windows use bottom-left origin: `cocoa_rect` flips.
 `mark_layout` is pure Python, so the geometry is tested on any OS; the AppKit part needs a real Mac.
+
+The gesture hand outline (Stage 6) is one more window of the same kind, sized to just the hand
+(`hand_box`; a box bigger than 40% of the screen isn't drawn) and moved as the hand moves. Only the
+newest hand is drawn: a main-thread call is queued only after the previous one ran.
 """
 from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 
 log = logging.getLogger(__name__)
@@ -117,6 +122,13 @@ class MacOverlay:
         self.shown_until = 0.0
         self._token = 0
         self._windows: list = []         # touched on the main thread only
+        # the gesture hand outline: the latest points, drawn by at most one pending main-thread call
+        self._hand_pts = None
+        self._hand_conn: tuple = ()
+        self._hand_pending = False
+        self._hand_lock = threading.Lock()
+        self._hand_win = None            # main thread only
+        self._hand_view = None
 
     def available(self) -> bool:
         return bool(self.app_running) and self._ready()
@@ -128,6 +140,21 @@ class MacOverlay:
         self._token += 1
         self.shown_until = time.time() + seconds
         self._on_main(self._show_main, tuple(bbox), [dict(m) for m in marks][:6], float(seconds), self._token)
+
+    def hand(self, points, connections) -> None:
+        """The gesture hand outline; None hides it. Frames come ~16 a second: only the newest is
+        drawn, and a new main-thread call is queued only when the last one has run."""
+        with self._hand_lock:
+            self._hand_pts = [(float(x), float(y)) for x, y in points] if points else None
+            self._hand_conn = tuple(connections or ())
+            if self._hand_pending or not self.available():
+                return
+            self._hand_pending = True
+        try:
+            self._on_main(self._hand_main)
+        except Exception:
+            with self._hand_lock:
+                self._hand_pending = False
 
     def clear(self) -> bool:
         was = time.time() < self.shown_until
@@ -149,6 +176,30 @@ class MacOverlay:
                 w.close()
             except Exception:
                 pass
+
+    def _hand_main(self) -> None:
+        with self._hand_lock:
+            pts, conn, self._hand_pending = self._hand_pts, self._hand_conn, False
+        try:
+            import AppKit
+            screens = AppKit.NSScreen.screens()
+            box = hand_box(pts, screens[0].frame().size if screens else None)
+            if box is None:
+                if self._hand_win is not None:
+                    self._hand_win.orderOut_(None)
+                return
+            left, top, w, h = box
+            main_h = screens[0].frame().size.height
+            x, y, _, _ = cocoa_rect((left, top, left + w, top + h), main_h)
+            if self._hand_win is None:
+                self._hand_win, self._hand_view = _hand_window(AppKit)
+            self._hand_view.jarvis_hand = ([(px - left, py - top) for px, py in pts], conn)
+            self._hand_win.setFrame_display_(AppKit.NSMakeRect(x, y, w, h), False)
+            self._hand_view.setFrame_(AppKit.NSMakeRect(0, 0, w, h))
+            self._hand_view.setNeedsDisplay_(True)
+            self._hand_win.orderFrontRegardless()
+        except Exception as exc:
+            log.debug("hand outline: %s", type(exc).__name__)
 
     def _expire(self, token: int) -> None:
         if token == self._token:
@@ -175,6 +226,27 @@ class MacOverlay:
         except Exception as exc:
             log.warning("couldn't draw the pointing marks: %s", type(exc).__name__)
             self._close_main()
+
+
+HAND_PAD = 24
+HAND_MAX_SHARE = 0.4      # a hand box bigger than this share of the screen isn't drawn (hand at the lens)
+
+
+def hand_box(points, screen_size=None) -> tuple[int, int, int, int] | None:
+    """(left, top, width, height) in global points for the outline window, just big enough for the
+    hand; None for no hand, or a box too big to be a hand (never anything near full-screen)."""
+    if not points:
+        return None
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    left, top = int(min(xs)) - HAND_PAD, int(min(ys)) - HAND_PAD
+    w, h = int(max(xs)) - left + HAND_PAD, int(max(ys)) - top + HAND_PAD
+    if w <= 0 or h <= 0 or w > 4000 or h > 4000:
+        return None
+    if screen_size is not None:
+        sw, sh = float(screen_size.width), float(screen_size.height)
+        if sw > 0 and sh > 0 and w * h > HAND_MAX_SHARE * sw * sh:
+            return None
+    return left, top, w, h
 
 
 # ------------------------------------------------------------------------------- AppKit (a real Mac only)
@@ -207,6 +279,44 @@ def _view_class(AppKit):
                     pass
         _VIEW = JarvisPointView
     return _VIEW
+
+
+_HAND_VIEW = None
+
+
+def _hand_view_class(AppKit):
+    global _HAND_VIEW
+    if _HAND_VIEW is None:
+        class JarvisHandView(AppKit.NSView):
+            def isFlipped(self):
+                return True
+
+            def drawRect_(self, rect):
+                try:
+                    _draw_hand(AppKit, *self.jarvis_hand)
+                except Exception:
+                    pass
+        _HAND_VIEW = JarvisHandView
+    return _HAND_VIEW
+
+
+HAND_LINE = (47, 143, 176)
+
+
+def _draw_hand(AppKit, pts, conn) -> None:
+    P = AppKit.NSBezierPath
+    _rgb(AppKit, HAND_LINE, 0.9).setStroke()
+    for a, b in conn:
+        if a < len(pts) and b < len(pts):
+            p = P.bezierPath()
+            p.moveToPoint_(AppKit.NSMakePoint(*pts[a]))
+            p.lineToPoint_(AppKit.NSMakePoint(*pts[b]))
+            p.setLineWidth_(2)
+            p.stroke()
+    for i, (x, y) in enumerate(pts):
+        r = 4 if i in (4, 8) else 2                    # thumb and index tips, like on Windows
+        _rgb(AppKit, CYAN if i in (4, 8) else HAND_LINE).setFill()
+        P.bezierPathWithOvalInRect_(AppKit.NSMakeRect(x - r, y - r, 2 * r, 2 * r)).fill()
 
 
 def _draw(AppKit, lay: dict, astr, many: bool) -> None:
@@ -243,8 +353,26 @@ def _const(AppKit, name: str, default: int) -> int:
     return getattr(AppKit, name, default)
 
 
+def _hand_window(AppKit):
+    """The outline's one window: the same click-through, unfocusable, uncaptured kind as the marks."""
+    win = _bare_window(AppKit, 0, 0, 10, 10)
+    view = _hand_view_class(AppKit).alloc().initWithFrame_(AppKit.NSMakeRect(0, 0, 10, 10))
+    view.jarvis_hand = ([], ())
+    win.setContentView_(view)
+    return win, view
+
+
 def _window(AppKit, lay: dict, astr, many: bool, main_h: float):
     x, y, w, h = cocoa_rect(lay["frame"], main_h)
+    win = _bare_window(AppKit, x, y, w, h)
+    view = _view_class(AppKit).alloc().initWithFrame_(AppKit.NSMakeRect(0, 0, w, h))
+    view.jarvis_mark = (lay, astr, many)
+    win.setContentView_(view)
+    win.orderFrontRegardless()                         # shown without taking focus
+    return win
+
+
+def _bare_window(AppKit, x, y, w, h):
     win = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
         AppKit.NSMakeRect(x, y, w, h), _const(AppKit, "NSWindowStyleMaskBorderless", 0),
         _const(AppKit, "NSBackingStoreBuffered", 2), False)
@@ -262,8 +390,4 @@ def _window(AppKit, lay: dict, astr, many: bool, main_h: float):
         win.setSharingType_(_const(AppKit, "NSWindowSharingNone", 0))   # not in screen pictures
     except Exception:
         pass
-    view = _view_class(AppKit).alloc().initWithFrame_(AppKit.NSMakeRect(0, 0, w, h))
-    view.jarvis_mark = (lay, astr, many)
-    win.setContentView_(view)
-    win.orderFrontRegardless()                         # shown without taking focus
     return win

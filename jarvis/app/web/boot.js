@@ -80,7 +80,7 @@
       ctx.restore();
       if (locking) {
         ctx.fillStyle = `rgba(255,184,92,${a})`;
-        ctx.font = "500 12px 'Cascadia Mono', Consolas, monospace";
+        ctx.font = "500 12px 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace";
         ctx.textAlign = "center";
         ctx.fillText("T A R G E T   L O C K", cx, cy - r * 1.3);
       }

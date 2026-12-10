@@ -1,4 +1,4 @@
-# JARVIS on a Mac: setup (Stages 1 to 5)
+# JARVIS on a Mac: setup
 
 This is the first Mac version. It covers the basics, screen help, controlling the Mac, texting,
 the camera (presence, auto-lock, hand gestures), the talk hotkey and media keys (see `docs/MACOS.md`).
@@ -88,16 +88,20 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
   presence (welcome back, and the HUD closing when you look away), auto-lock when you've been gone
   (it only ever locks, never unlocks), and hand gestures (move the pointer, pinch to click or drag,
   scroll, open palm to pause). A gesture never answers JARVIS's questions. Pictures stay in memory on
-  this Mac. The faint hand outline isn't drawn on a Mac yet.
+  this Mac. Settings > Gestures > Show hand outline draws a faint outline of your hand where the
+  pointer is (a small click-through window, just the size of the hand).
 - The talk hotkey Cmd+Option+J, and media keys: "pause the music", "next song", "volume up". The HUD
   shows what's playing in Music or Spotify (macOS asks once to let JARVIS see each app). Songs in a
   browser don't show: macOS doesn't let other apps read them.
+- JARVIS looks like a Mac app: "JARVIS" and the arc reactor in the Dock and the menu bar (instead of
+  Python), the Mac's own fonts, and Mac keys in the app (Cmd+K for the command bar).
 - Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
   item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
 
 ## Not on the Mac yet
 
-- The hand outline drawn on the screen while gestures are on
+- Typing PowerShell, Windows desktop control (Windows-MCP), Phone Link, and the Desktop / Start menu
+  shortcuts: they're Windows things. The Mac has its own versions above.
 - The startup splash. The app window appears after a few seconds instead.
 
 ## If something goes wrong

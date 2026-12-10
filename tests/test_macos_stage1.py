@@ -538,6 +538,7 @@ def test_off_windows_an_unknown_window_never_means_allow(tool, args, monkeypatch
 
 
 def test_unknown_window_rule_leaves_windows_and_harmless_moves_alone(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
     assert decide("mcp__windows__Click", {"loc": [5, 5]}).action == ALLOW          # Windows: as before
     monkeypatch.setattr(sys, "platform", "darwin")
     assert decide("mcp__windows__Scroll", {"loc": [5, 5]}).action == ALLOW
@@ -574,6 +575,7 @@ def test_persona_text_follows_the_os(monkeypatch, tmp_path):
     from jarvis.store import Store
     st = Store(tmp_path / "x.db", "America/Chicago")
     cfg = Config(timezone="America/Chicago", data_dir=tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
     assert "PowerShell" in agent.persona_text(cfg, st)
     monkeypatch.setattr(sys, "platform", "darwin")
     assert "PowerShell" not in agent.persona_text(cfg, st)

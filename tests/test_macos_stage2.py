@@ -292,8 +292,8 @@ def test_overlay_uses_the_mac_marks_on_a_mac(on_mac, monkeypatch):
     o.show((0, 0, 100, 100), [{"x": 5, "y": 5, "w": 0, "h": 0, "label": "x"}] * 8, 999)
     ((fn, (bbox, marks, seconds, token)),) = m.now
     assert seconds == MAX_SECONDS and len(marks) == 6 and o._thread is None      # no Tk thread
-    o.hand([(1, 1)] * 21, [])                  # the hand outline waits for Stage 5
-    assert o._thread is None and len(m.now) == 1
+    o.hand([(1, 1)] * 21, [])                  # Stage 6: the outline is the Mac overlay's too
+    assert o._thread is None and len(m.now) == 2 and m.now[1][0] == mac_o._hand_main
     assert o.clear() is True
 
 

@@ -125,6 +125,18 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
     hand points on a Retina screen, pinch-drag, Cmd+Option+J in Chrome (it must not open the
     developer console), media keys, and what's playing.
 
+- **Stage 6: code written and tested offline (`tests/test_macos_stage6.py`). Not done until it has
+  run on a real Mac.** Polish: the Mac's fonts after the Windows ones in every font stack (Windows
+  unchanged); Mac wording in the app (auto-lock, welcome back, now playing, Cmd+K, the mic button),
+  the microphone hints, the boot screen and the Claude app's description of JARVIS; "JARVIS" and the
+  arc reactor (`.icns`, drawn by `icon.py`) in the Dock and menu bar; the gesture hand outline on a
+  Mac (one small click-through AppKit window sized to the hand). `.github/workflows/tests.yml` runs
+  the tests on Windows (all required) and on a Mac (the Mac stage tests and `test_phone.py`
+  required; the rest reported, not required, until it passes there: run as a pretend Mac, 51 of
+  1097 tests expect Windows' answers). Six tests that quietly assumed Windows now say so.
+  - Not done: the GitHub repo. The workflow runs once the code is on GitHub.
+  - To check on the Mac: the Dock and menu bar name and icon, fonts, the hand outline.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

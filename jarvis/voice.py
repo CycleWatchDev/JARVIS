@@ -128,6 +128,13 @@ def explain_audio_error(exc: Exception) -> str:
 
 MIC_BLOCKED_HINT = ("Windows is giving JARVIS silence from the microphone. Check Settings > Privacy & "
                     "security > Microphone > 'Let desktop apps access your microphone'.")
+MIC_BLOCKED_HINT_MAC = ("macOS is giving JARVIS silence from the microphone. Open System Settings > Privacy & "
+                        "Security > Microphone and switch on Terminal (or Python, if JARVIS started at login), "
+                        "then restart JARVIS.")
+
+
+def mic_blocked_hint() -> str:
+    return MIC_BLOCKED_HINT_MAC if sys.platform == "darwin" else MIC_BLOCKED_HINT
 
 
 def listed_devices(devs: list[dict]) -> list[dict]:
@@ -196,7 +203,7 @@ def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: s
         a = audio[:, 0].astype(np.float32) / 32768.0
         peak, rms = float(np.abs(a).max()) if a.size else 0.0, float(np.sqrt(np.mean(a ** 2))) if a.size else 0.0
         if peak == 0:
-            print("Mic: complete silence. " + MIC_BLOCKED_HINT)
+            print("Mic: complete silence. " + mic_blocked_hint())
             ok = 1
         else:
             print(f"Mic: working (loudest {peak:.0%}, average {rms:.1%})" +

@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const api = () => window.pywebview.api;
+  const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");   // WebKit on a Mac
   let camOn = false, reactor, state = "idle", lastJarvis = null, chatEmpty = true, panel = null, panelData = [], prefs = {};
   let pal = { items: [], sel: 0, apps: [], files: [], windows: [] };
   const seen = new Set();                 // chat ids already on screen
@@ -597,7 +598,7 @@
     { k: "battery", n: "Battery", d: "Charge, and whether it's plugged in" },
     { k: "cpu", n: "CPU", d: "How hard the processor is working" },
     { k: "memory", n: "Memory", d: "How much RAM is in use" },
-    { k: "music", n: "Now playing", d: "Whatever Windows says is playing" },
+    { k: "music", n: "Now playing", d: IS_MAC ? "What's playing in Music or Spotify" : "Whatever Windows says is playing" },
   ];
   function hudValue(k, d) {
     const on = (d.tiles || []).includes(k);
@@ -732,9 +733,11 @@
       });
       cam.append(pv);
       const gr = panelBox(root, "Welcome back", "“Welcome back, sir. You have 2 things today.” When you come back after a minute or more away.");
-      toggleCtl(gr, "presence_greet", "Greet me", "Not while Windows is locked, not in quiet hours, and not while JARVIS is busy.");
+      toggleCtl(gr, "presence_greet", "Greet me", `Not while ${IS_MAC ? "the Mac" : "Windows"} is locked, not in quiet hours, and not while JARVIS is busy.`);
       sliderCtl(gr, "greet_cooldown", "At most every", "So he doesn't greet you every time you get a drink.", 1, 240, 1, (v) => v + " min");
-      const lk = panelBox(root, "Auto-lock", "Locks Windows (like Win+L) when you've walked away.");
+      const lk = panelBox(root, "Auto-lock", IS_MAC
+        ? "Locks the Mac when you've walked away, by turning the display off. Set System Settings › Lock Screen › Require password to Immediately, or the screen only goes dark."
+        : "Locks Windows (like Win+L) when you've walked away.");
       toggleCtl(lk, "auto_lock", "Lock when I leave", "It only ever locks. It never unlocks, signs in or touches a password. If the camera stops, it doesn't lock.", again);
       sliderCtl(lk, "lock_delay", "After", "How long nobody's in view before it locks.", 10, 900, 10, secs);
       const hd = panelBox(root, "HUD");
@@ -849,7 +852,7 @@
     info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
     const mac = s.os === "Mac";
     info(mac ? "Starts at login" : "Starts with Windows", s.starts_with_windows ? "Yes" : "No");
-    info("Keys", mac ? "Cmd+Option+J talk · Ctrl+K command bar · Esc stop · / type" : "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
+    info("Keys", mac ? "Cmd+Option+J talk · Cmd+K command bar · Esc stop · / type" : "Ctrl+K command bar · Ctrl+Alt+J talk · Esc stop · / type");
   }
 
 
@@ -1096,6 +1099,10 @@
       if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { e.preventDefault(); api().stop(); }
     });
     $("mic").onclick = () => api().listen();
+    if (IS_MAC) {                                   // the Mac's keys: Cmd+K, Cmd+Option+J
+      $("mic").title = "Talk (Cmd+Option+J)";
+      const k = $("openPal").querySelector("kbd"); if (k) k.textContent = "⌘K";
+    }
     $("coreWrap").onclick = () => api().listen();
     $("bShrink").onclick = () => api().shrink();
     $("bClose").onclick = () => api().shrink();

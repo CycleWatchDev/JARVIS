@@ -1,11 +1,11 @@
 /* HUD mode: the same cyan/amber glass as the app, full screen. --a = animation strength (0..1). */
 :root { --cyan: #4fd1ff; --cyan-hi: #bff4ff; --amber: #ffb85c; --red: #ff626e; --green: #5effc4; --text: #d9f5ff;
   --muted: #7fa9ba; --faint: #45697a; --line: rgba(110, 220, 255, .16); --line-hi: rgba(110, 220, 255, .4);
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace; --display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, ui-monospace, monospace; --display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
   --ease: cubic-bezier(.2, .8, .2, 1); --a: .7; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #020508; color: var(--text); cursor: default;
-  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
 
 #veil { position: fixed; inset: 0; background: radial-gradient(1100px 700px at 50% 50%, rgba(8, 40, 58, .78), rgba(2, 7, 11, .9) 70%);
   opacity: 0; transition: opacity calc(.25s + .35s * var(--a)) ease; }

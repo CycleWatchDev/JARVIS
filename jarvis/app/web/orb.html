@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none;
-    font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #d9f5ff; -webkit-font-smoothing: antialiased; }
+    font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; color: #d9f5ff; -webkit-font-smoothing: antialiased; }
   .pill { position: absolute; inset: 6px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 6px; border-radius: 40px;
     background: rgba(3, 11, 17, .86); border: 1px solid rgba(110, 220, 255, .22);
     box-shadow: 0 8px 30px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .04); }
@@ -14,7 +14,7 @@
     background: linear-gradient(90deg, transparent, rgba(79, 209, 255, .8), transparent); }
   #orb { width: 66px; height: 66px; flex: none; cursor: pointer; border-radius: 50%; }
   .txt { flex: 1; min-width: 0; }
-  .k { font: 600 9px "Cascadia Mono", Consolas, monospace; letter-spacing: .3em; color: #4fd1ff; text-transform: uppercase; }
+  .k { font: 600 9px "Cascadia Mono", Consolas, "SF Mono", Menlo, ui-monospace, monospace; letter-spacing: .3em; color: #4fd1ff; text-transform: uppercase; }
   .k.thinking { color: #ffb85c; } .k.confirm { color: #ff626e; }
   #line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e8faff; margin-top: 2px; }
   .btns { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; padding: 6px 6px 6px 28px;
@@ -26,7 +26,7 @@
   .btns button.stop { background: rgba(255, 98, 110, .16); color: #ffc9ce; }
   svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .cam { position: absolute; left: 10px; top: 9px; display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 8px;
-    border: 1px solid rgba(255, 98, 110, .55); background: rgba(40, 6, 10, .85); color: #ffc9ce; font: 600 8px/12px Consolas, monospace; letter-spacing: .12em; cursor: pointer; z-index: 5; }
+    border: 1px solid rgba(255, 98, 110, .55); background: rgba(40, 6, 10, .85); color: #ffc9ce; font: 600 8px/12px Consolas, "SF Mono", Menlo, ui-monospace, monospace; letter-spacing: .12em; cursor: pointer; z-index: 5; }
   .cam i { width: 6px; height: 6px; border-radius: 50%; background: #ff626e; box-shadow: 0 0 8px #ff626e; animation: camblink 2s ease-in-out infinite; }
   .cam[hidden] { display: none; }
   @keyframes camblink { 50% { opacity: .45; } }

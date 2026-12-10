@@ -159,13 +159,14 @@ def run_voice(cfg, store, args) -> int:
             ears = Ears(args.whisper, on_level=level)
             ears.attach_speaker(speaker, prefs)      # barge-in: talk over JARVIS to cut him off
             report("SPEECH RECOGNITION", "ONLINE")
-            report("WAKE WORD", "ARMED" if ears.oww else "HOTKEY ONLY (CTRL+ALT+J)", bool(ears.oww))
+            keys = "CMD+OPTION+J" if sys.platform == "darwin" else "CTRL+ALT+J"
+            report("WAKE WORD", "ARMED" if ears.oww else f"HOTKEY ONLY ({keys})", bool(ears.oww))
             import time as _t
             _t.sleep(2.2)
             if ears.mic_blocked:
-                from .voice import MIC_BLOCKED_HINT
-                report("MICROPHONE", "BLOCKED BY WINDOWS", False)
-                print(MIC_BLOCKED_HINT)
+                from .voice import mic_blocked_hint
+                report("MICROPHONE", "BLOCKED BY " + ("MACOS" if sys.platform == "darwin" else "WINDOWS"), False)
+                print(mic_blocked_hint())
         except Exception as exc:
             report("MICROPHONE", "UNAVAILABLE", False)
             print(f"{exc} Type in the HUD instead.")
@@ -285,7 +286,7 @@ def main(argv=None) -> int:
     sp.add_argument("--test", action="store_true", help="score a few clips against the voiceprint")
     sp = sub.add_parser("desktop", help="set up desktop control (Windows-MCP)")
     sp.add_argument("action", choices=["install", "upgrade", "status"])
-    sp = sub.add_parser("startup", help="start JARVIS when you sign in to Windows")
+    sp = sub.add_parser("startup", help="start JARVIS when you sign in")
     sp.add_argument("action", choices=["on", "off", "status"])
     sub.add_parser("shortcuts", help="put a JARVIS icon on the Desktop and in the Start menu")
     sp = sub.add_parser("voice")

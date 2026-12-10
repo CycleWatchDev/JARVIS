@@ -72,6 +72,48 @@ def ensure_icon(data_dir: Path | None = None) -> Path:
     return p
 
 
+def icns_path(data_dir: Path | None = None) -> Path:
+    base = Path(data_dir) if data_dir else Path(os.path.expanduser("~")) / ".jarvis"
+    return base / f"jarvis-v{ICON_VERSION}.icns"
+
+
+def ensure_icns(data_dir: Path | None = None) -> Path:
+    """The Mac's icon file (.icns, every size up to 1024), drawn like the Windows one."""
+    p = icns_path(data_dir)
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        draw(1024).save(tmp, format="ICNS")
+        tmp.replace(p)
+    return p
+
+
+def mac_name_and_icon(data_dir: Path | None = None, appkit=None, foundation=None, on_main=None) -> bool:
+    """On a Mac: "JARVIS" instead of "Python" in the menu bar, and the arc reactor in the Dock.
+    The name must be set before the Cocoa app starts; the icon is set on the main thread. Any
+    failure leaves Python's own name and icon (nothing else depends on them)."""
+    try:
+        if foundation is None:
+            import Foundation as foundation
+        info = foundation.NSBundle.mainBundle().infoDictionary()
+        if info is not None:
+            info["CFBundleName"] = "JARVIS"
+        if appkit is None:
+            import AppKit as appkit
+        path = str(ensure_icns(data_dir))
+
+        def set_icon():
+            img = appkit.NSImage.alloc().initWithContentsOfFile_(path)
+            if img is not None:
+                appkit.NSApplication.sharedApplication().setApplicationIconImage_(img)
+        if on_main is None:
+            from PyObjCTools.AppHelper import callAfter as on_main
+        on_main(set_icon)
+        return True
+    except Exception:
+        return False
+
+
 def launcher() -> tuple[Path, str]:
     """pythonw from the project's virtual environment, so no console window opens."""
     exe = PROJECT_ROOT / ".venv" / "Scripts" / "pythonw.exe"

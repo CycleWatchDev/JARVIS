@@ -392,6 +392,7 @@ def test_wait_is_capped():
 # ============================================================================ wiring
 
 def test_the_mac_server_is_mac_only(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
     assert agent._mac_server() is None                                 # Windows
     monkeypatch.setattr(sys, "platform", "darwin")
     s = agent._mac_server()
@@ -406,6 +407,7 @@ def test_build_options_adds_mac_tools_on_a_mac(monkeypatch, tmp_path):
     monkeypatch.setattr(agent, "_windows_mcp_server", lambda cfg: None)
     cfg = Config(timezone="America/Chicago", data_dir=tmp_path)
     st = Store(tmp_path / "x.db", "America/Chicago")
+    monkeypatch.setattr(sys, "platform", "win32")
     assert "mac" not in agent.build_options(cfg, st).mcp_servers
     monkeypatch.setattr(sys, "platform", "darwin")
     servers = agent.build_options(cfg, st).mcp_servers

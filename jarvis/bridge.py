@@ -245,6 +245,9 @@ class BridgeHost:
             return {"ok": False, "summary": "JARVIS can't hear on the laptop right now: its microphone "
                                             "isn't working."}
         if getattr(self.ears, "mic_blocked", False):
+            if sys.platform == "darwin":
+                return {"ok": False, "summary": "macOS is blocking the microphone. Turn it on in System "
+                                                "Settings > Privacy & Security > Microphone."}
             return {"ok": False, "summary": "Windows is blocking the microphone. Turn it on in Settings > "
                                             "Privacy & security > Microphone."}
         if self.busy:
