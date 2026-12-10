@@ -1,7 +1,7 @@
-# JARVIS on a Mac: setup (Stages 1 to 3)
+# JARVIS on a Mac: setup (Stages 1 to 4)
 
-This is the first Mac version. It covers the basics, screen help and controlling the Mac.
-Texting and the camera come in later stages (see `docs/MACOS.md`). What it can't do yet, it says so
+This is the first Mac version. It covers the basics, screen help, controlling the Mac and
+texting. The camera comes in a later stage (see `docs/MACOS.md`). What it can't do yet, it says so
 ("Not on Mac yet") instead of half-working.
 
 ## What you need
@@ -42,6 +42,14 @@ Texting and the camera come in later stages (see `docs/MACOS.md`). What it can't
    (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
    **Accessibility**, switch Terminal on (or Python, if JARVIS started at login), then try again.
    Turning it off there takes JARVIS's hands off the Mac at once.
+8. Texting goes through the **Messages** app, so sign in to Messages with your Apple Account first.
+   For texts to Android phones, also turn on Text Message Forwarding on your iPhone (Settings > Apps >
+   Messages > Text Message Forwarding) and pick this Mac. The first time JARVIS sends a text, macOS
+   asks to let **Terminal** control **Messages**: click **OK**. (If you clicked Don't Allow: System
+   Settings > Privacy & Security > **Automation** > Terminal > switch on Messages.)
+9. To text people by name, open **Text someone** in the JARVIS app and press **Import from Contacts**.
+   JARVIS copies only names and phone numbers from the Contacts app into its own list on this Mac.
+   macOS asks once to let Terminal use Contacts.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
 
@@ -64,12 +72,15 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
   clicks in Messages, Mail, FaceTime, Phone or a chat app, or clicks on a shopping, payment or bank
   page. When it can't tell which app a click would land in (in a browser, macOS only shows page
   titles with Screen Recording on), it asks too. AppleScript always asks.
+- Texting (Stage 4): "text Mom on my way", or Text someone in the app. JARVIS always shows or says
+  exactly who and what first and sends through Messages only on your yes. Messages has no draft to
+  check, so JARVIS holds the text itself until you answer: a no sends nothing. It never texts any
+  other way (clicking in Messages or an AppleScript that drives Messages or FaceTime is refused).
 - Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
   item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
 
 ## Not on the Mac yet
 
-- Texting through Messages (Stage 4)
 - The camera: presence, auto-lock, welcome back and hand gestures (Stage 5). Switching them on
   says "Not on Mac yet".
 - The talk hotkey (Ctrl+Alt+J on Windows; Cmd+Option+J on the Mac later) and media keys (Stage 5)

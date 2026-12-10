@@ -40,9 +40,14 @@ class Texting:
     @property
     def phone(self):
         if self._phone is None:
-            from ..phone import PhoneLink
-            self._phone = PhoneLink()
+            from ..phone import default_phone
+            self._phone = default_phone()
         return self._phone
+
+    @property
+    def app(self) -> str:
+        import sys
+        return "Messages" if sys.platform == "darwin" else "Phone Link"
 
     # --- contacts -----------------------------------------------------------------------------
     def contacts(self) -> dict:
@@ -50,11 +55,11 @@ class Texting:
         from ..contacts import cards_from_vcard
         p = self.path
         if not p.exists():
-            return {"contacts": [], "file": False}
+            return {"contacts": [], "file": False, "app": self.app}
         try:
             cards = cards_from_vcard(p.read_text(encoding="utf-8-sig", errors="replace"))
         except OSError:
-            return {"contacts": [], "file": True, "error": "Couldn't open the contacts file."}
+            return {"contacts": [], "file": True, "app": self.app, "error": "Couldn't open the contacts file."}
         seen, out = set(), []
         for c in sorted(cards, key=lambda c: c["name"].casefold()):
             if not c["numbers"] or c["name"].casefold() in seen:
@@ -62,7 +67,7 @@ class Texting:
             seen.add(c["name"].casefold())
             cell = next((n for k, n in c["numbers"] if k == "cell"), c["numbers"][0][1])
             out.append({"name": c["name"], "ending": _digits(cell)[-4:]})
-        return {"contacts": out[:1000], "file": True}
+        return {"contacts": out[:1000], "file": True, "app": self.app}
 
     def add_contact(self, name: str, number: str) -> dict:
         from ..phone import normalize_number
@@ -157,6 +162,28 @@ class Texting:
         self._write(have + added)
         return {"ok": True, "count": len(added), "replaced": bool(replace)}
 
+    def import_mac(self, replace: bool = False, cards=None) -> dict:
+        """Mac only: adds the people in the Contacts app (names and phone numbers, nothing else) to
+        JARVIS's contacts, or with replace makes them the only ones (the old file is kept as a backup)."""
+        import sys
+        from ..phone import PhoneError
+        if cards is None:
+            if sys.platform != "darwin":
+                return {"ok": False, "error": "Importing from the Contacts app is for Macs."}
+            from ..platform.mac_messages import contact_cards
+            try:
+                cards = contact_cards()
+            except PhoneError as exc:
+                return {"ok": False, "error": str(exc)}
+        new = [c for c in cards if c.get("numbers")]
+        if not new:
+            return {"ok": False, "error": "The Contacts app has nobody with a phone number."}
+        have = [] if replace else self._cards()
+        names = {c["name"].casefold() for c in have}
+        added = [c for c in new if c["name"].casefold() not in names and not names.add(c["name"].casefold())]
+        self._write(have + added)
+        return {"ok": True, "count": len(added), "replaced": bool(replace)}
+
     # --- sending ------------------------------------------------------------------------------
     def prepare(self, to: str, message: str) -> dict:
         """Finds who, drafts the text in Phone Link, and returns a one-use token for the confirm
@@ -179,6 +206,8 @@ class Texting:
         except PhoneError as exc:
             return {"ok": False, "error": str(exc)}
         except Exception:
+            if self.app != "Phone Link":
+                return {"ok": False, "error": f"{self.app} didn't respond, so nothing was sent."}
             return {"ok": False, "error": "Phone Link didn't open the way I expected, so nothing was sent. "
                                           "Is your phone connected in Phone Link?"}
         token = secrets.token_urlsafe(16)
@@ -197,16 +226,21 @@ class Texting:
             return {"ok": False, "error": "That text expired. Start it again."}
         name = job["label"].split(" (")[0]
         if not yes:
+            if not getattr(self.phone, "keeps_draft", True):
+                self.phone.forget()
+                return {"ok": True, "sent": False, "summary": "Not sent."}
             return {"ok": True, "sent": False, "summary": "Not sent. The draft is still in Phone Link."}
         try:
-            if not self.phone.drafted(job["message"]):
-                return {"ok": False, "error": "The draft in Phone Link changed, so I didn't send it."}
+            same = (self.phone.drafted(job["message"]) if getattr(self.phone, "keeps_draft", True)
+                    else self.phone.drafted(job["message"], job["number"]))      # Mac: the same person too
+            if not same:
+                return {"ok": False, "error": f"The draft in {self.app} changed, so I didn't send it."}
             sent = self.phone.send()
         except PhoneError as exc:
             return {"ok": False, "error": str(exc)}
         except Exception:
-            return {"ok": False, "error": "Phone Link didn't respond; check your phone to see whether it went."}
+            return {"ok": False, "error": f"{self.app} didn't respond; check your phone to see whether it went."}
         if not sent:
-            return {"ok": False, "error": f"I pressed Send for {name}, but Phone Link didn't confirm it. "
+            return {"ok": False, "error": f"I pressed Send for {name}, but {self.app} didn't confirm it. "
                                           "Check your phone."}
         return {"ok": True, "sent": True, "summary": f"Sent to {name}."}

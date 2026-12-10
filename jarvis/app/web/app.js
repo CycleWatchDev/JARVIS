@@ -858,7 +858,9 @@
   function renderText(body) {
     const d = panelData || { contacts: [] };
     const contacts = d.contacts || [];
-    const help = el("div", "t2", "Texts go from your phone through Phone Link. Pick a contact or type a number; "
+    const onMac = d.app === "Messages";
+    const help = el("div", "t2", (onMac ? "Texts go through the Messages app on this Mac. "
+      : "Texts go from your phone through Phone Link. ") + "Pick a contact or type a number; "
       + "you'll see exactly who and what before anything is sent.");
     help.style.cssText = "padding:0 6px 12px;white-space:normal;color:var(--muted);font-size:12px";
     body.append(help);
@@ -896,7 +898,7 @@
     const err = el("div", "t2"); err.style.cssText = "padding:6px 8px;white-space:normal;color:var(--amber);font-size:12px;min-height:8px";
     const go = el("button", "btn primary-btn", "Review and send");
     go.onclick = async () => {
-      err.textContent = ""; go.disabled = true; go.textContent = "Opening Phone Link…";
+      err.textContent = ""; go.disabled = true; go.textContent = onMac ? "Checking…" : "Opening Phone Link…";
       let r;
       try { r = await api().text_prepare(to.value, msg.value); } catch (e) { r = { ok: false, error: "Something went wrong. Try again." }; }
       go.disabled = false; go.textContent = "Review and send";
@@ -938,9 +940,23 @@
     const impAdd = el("button", "mini", "Import .vcf: add to my contacts"); impAdd.onclick = () => doImport(false);
     const impRep = el("button", "mini danger", "Import .vcf: replace all"); impRep.onclick = () => doImport(true);
     impRow.append(impAdd, impRep);
+    if (onMac) {
+      const impMac = el("button", "mini", "Import from Contacts");
+      impMac.onclick = async () => {
+        if (!(await confirmBox("Import from Contacts?", "JARVIS copies the names and phone numbers of the people in "
+          + "your Contacts app into its own contacts on this Mac (nothing else). macOS may ask first.", "Import"))) return;
+        const r = await api().text_import_mac(false);
+        if (r && r.ok) { toast(`Added ${r.count} new contacts.`); panelData = await api().text_contacts(); renderPanel(); }
+        else if (r && r.error) toast(r.error);
+      };
+      impRow.prepend(impMac);
+    }
     body.append(impRow);
     if (!contacts.length) {
-      const how = el("div", "t2", "No contacts on this laptop yet. Phone Link keeps your phone's contacts locked, so "
+      const how = el("div", "t2", onMac
+        ? "No contacts in JARVIS yet. Press Import from Contacts to bring in the people from this Mac's Contacts app, "
+          + "or save people above."
+        : "No contacts on this laptop yet. Phone Link keeps your phone's contacts locked, so "
         + "JARVIS can't read them. Save people above, or export your contacts as a .vcf file "
         + "(iPhone: iCloud.com › Contacts › Export vCard; Android: Contacts › Settings › Export) and import it.");
       how.style.cssText = "padding:4px 8px;white-space:normal;color:var(--faint);font-size:12px";
@@ -992,7 +1008,7 @@
   const COMMANDS = [
     { name: "Ask JARVIS", sub: "Send what you typed", run: (q) => q && api().submit(q), needs: true },
     { name: "Add to task queue", sub: "Do it after the current job", run: async (q) => { if (q) { await api().queue_add(q); toast("Added to the queue"); } }, needs: true },
-    { name: "Text someone", sub: "Through Phone Link. You see exactly what's sent first.", run: () => openPanel("text"), prefix: "text" },
+    { name: "Text someone", sub: "You see exactly what's sent first.", run: () => openPanel("text"), prefix: "text" },
     { name: "What's due this week?", run: () => api().submit("What's due this week?") },
     { name: "What's on my screen?", run: () => api().submit("What's on my screen?") },
     { name: "Summarize my unread email", run: () => openPanel("gmail") },

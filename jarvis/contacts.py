@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import quopri
 import re
+import sys
 from pathlib import Path
 
 MAX_CONTACTS = 1000
@@ -97,6 +98,9 @@ def find_contact(query: str, path: Path | None = None) -> dict:
     if not q:
         return {"error": "Who should I text?"}
     if not p.exists():
+        if sys.platform == "darwin":
+            return {"error": "I don't have your contacts yet, so I need the phone number. (To text by name, "
+                             "open Text someone in the JARVIS app and press Import from Contacts.)"}
         return {"error": "I don't have your contacts on this laptop, so I need the phone number. (To text "
                          f"by name, export your contacts from your phone as a .vcf file and save it as {p}.)"}
     try:
@@ -152,6 +156,11 @@ def list_contacts(path: Path | None = None) -> dict:
     """{contacts: [{name}]} and, when there are none, a plain `note` saying why."""
     p = path or contacts_file()
     if not p.exists():
+        if sys.platform == "darwin":
+            return {"contacts": [], "note": (
+                "JARVIS has no contacts yet. Open Text someone in the JARVIS app and press Import from "
+                "Contacts to bring in the names and numbers from this Mac's Contacts app. Until then, "
+                "type the phone number instead of a name.")}
         return {"contacts": [], "note": (
             "Phone Link keeps your contacts encrypted, so JARVIS can't read them. To text by name, "
             f"export your contacts from your phone as a .vcf file and save it as {p}. Until then, "

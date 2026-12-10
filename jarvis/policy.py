@@ -58,6 +58,10 @@ WIN_CONFIRM = {"PowerShell", "Process", "Registry", "AppleScript"}
 # and argument names). Every desktop rule below applies to both. AppleScript is the Mac's PowerShell.
 DESKTOP_SERVERS = ("windows", "mac")
 COMMAND_TOOLS = ("PowerShell", "Registry", "AppleScript")       # run commands: ask; refused after outside content
+# AppleScript that drives Messages or FaceTime could text or call someone without send_text's own
+# question: refused outright (texts go through send_text, which asks with the exact words).
+MESSAGING_SCRIPT = re.compile(
+    r"\b(app|application)\s+(id\s+)?\"(messages|facetime|phone|com\.apple\.(ichat|mobilesms|facetime))\"", re.I)
 WIN_READ = {"Screenshot", "Snapshot", "Wait", "WaitFor", "DisplayInventory", "ControlStatus", "Scroll"}
 WIN_NAVIGATE = {"Click", "Scroll", "Move", "Wait", "WaitFor", "Shortcut", "App", "Notification"}
 
@@ -414,6 +418,8 @@ def _decide(server: str, name: str, args: dict) -> Decision:
 
     if server in DESKTOP_SERVERS:
         mode = _mode(args)
+        if name == "AppleScript" and MESSAGING_SCRIPT.search(str(args.get("script") or "")):
+            return Decision(DENY, "texts and calls go through send_text, which asks with the exact words")
         # App's launch_executable runs any program with any arguments (powershell.exe -c ...): a command.
         if name == "App" and mode not in ("", "launch", "switch", "resize"):
             return Decision(CONFIRM, f"run a program ({mode})")

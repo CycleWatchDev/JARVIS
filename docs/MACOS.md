@@ -96,6 +96,18 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
     two displays), typing in another keyboard layout, Cmd shortcuts, and that a click in Messages
     or on a checkout page asks first.
 
+- **Stage 4: code written and tested offline (`tests/test_macos_stage4.py`). Not done until it has
+  run on a real Mac.** `jarvis/platform/mac_messages.py`: `MacMessages` keeps phone.py's steps
+  (draft, ask with the exact words, check the draft, send). Because Messages' AppleScript `send`
+  sends at once, the draft is held by JARVIS, the check covers the number as well as the words, and
+  `send()` sends each draft once (number and message go to osascript as arguments, never into the
+  script). A no forgets the draft. `send_text` and the app's Text someone use it on a Mac
+  (`phone.default_phone()`); Windows wording is unchanged. Contacts: Import from Contacts copies only
+  names and phone numbers from the Contacts app into `~/.jarvis/contacts.vcf`. `policy.py` refuses
+  AppleScript that drives Messages, FaceTime or Phone.
+  - To check on the Mac: the Automation prompts (Messages, Contacts), iMessage vs SMS (Text Message
+    Forwarding), and what Messages does with a number that has no iMessage.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

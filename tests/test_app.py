@@ -306,7 +306,7 @@ def texting(tmp_path, monkeypatch):
 
 
 def test_saving_a_contact_makes_the_name_work(texting):
-    assert texting.contacts() == {"contacts": [], "file": False}
+    assert texting.contacts() == {"contacts": [], "file": False, "app": "Phone Link"}
     assert texting.add_contact("Mum", "(555) 555-0142")["ok"]
     assert not texting.add_contact("mum", "5555550000")["ok"]            # no duplicates
     assert not texting.add_contact("Bob", "not a number")["ok"]

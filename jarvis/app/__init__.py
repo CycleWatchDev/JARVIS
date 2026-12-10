@@ -1127,6 +1127,10 @@ class Api:
         return self._ui.texting.import_file(picked[0] if isinstance(picked, (list, tuple)) else picked,
                                             replace=bool(replace))
 
+    def text_import_mac(self, replace: bool = False) -> dict:
+        """Mac: names and phone numbers from the Contacts app (macOS asks the user the first time)."""
+        return self._ui.texting.import_mac(replace=bool(replace))
+
     # queue
     def queue_add(self, text: str) -> list[dict]:
         self._ui.queue.add(text)

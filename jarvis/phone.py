@@ -80,9 +80,20 @@ SEND_ID = re.compile(r"send(message|sms|text)?button|^send$", re.I)
 BOX_HINT = re.compile(r"message|compose|text", re.I)
 
 
+def default_phone():
+    """Phone Link on Windows; the Messages app on a Mac (platform/mac_messages.py, the same steps)."""
+    if sys.platform == "darwin":
+        from .platform.mac_messages import MacMessages
+        return MacMessages()
+    return PhoneLink()
+
+
 class PhoneLink:
     """Drives the Phone Link window through UI Automation (no mouse, no screenshots). Every method
     runs in a worker thread; each initialises COM for itself."""
+
+    app = "Phone Link"
+    keeps_draft = True           # a "no" leaves the draft in Phone Link, unsent
 
     def __init__(self, launcher=None, timeout: float = 20.0):
         self.launch = launcher or (os.startfile if sys.platform == "win32" else None)
@@ -244,12 +255,19 @@ def build_phone_tools(confirmer, phone=None, contacts_path=None):
     """`confirmer` is looked up on every call (the Claude app bridge swaps its .ask while a page task
     runs). Without one, nothing is ever sent."""
     import asyncio
-    phone = phone or PhoneLink()
+    phone = phone or default_phone()
+    app = getattr(phone, "app", "Phone Link")
+    if getattr(phone, "keeps_draft", True):
+        how = (f"Text someone from the user's phone through {app}. `to`: a contact name or a phone number. "
+               f"`message`: the exact text, in the user's own words. JARVIS drafts it in {app}, asks the "
+               f"user out loud, and sends only on a yes. Always use this to text; never click through "
+               f"{app} yourself.")
+    else:
+        how = (f"Text someone through the {app} app. `to`: a contact name or a phone number. `message`: the "
+               "exact text, in the user's own words. JARVIS asks the user with the exact words first and "
+               f"sends only on a yes. Always use this to text; never click through {app} yourself.")
 
-    @tool("send_text", "Text someone from the user's phone through Phone Link. `to`: a contact name or "
-          "a phone number. `message`: the exact text, in the user's own words. JARVIS drafts it in "
-          "Phone Link, asks the user out loud, and sends only on a yes. Always use this to text; never "
-          "click through Phone Link yourself.", {
+    @tool("send_text", how, {
               "to": Annotated[str, "contact name or phone number"],
               "message": Annotated[str, "the exact message"]})
     async def send_text(args):
@@ -267,26 +285,32 @@ def build_phone_tools(confirmer, phone=None, contacts_path=None):
         except PhoneError as exc:
             return _err(str(exc))
         except Exception:
-            return _err("Phone Link didn't respond the way I expected, so nothing was sent.")
+            return _err(f"{app} didn't respond the way I expected, so nothing was sent.")
         ok = bool(confirmer) and await confirmer.ask(f'text {who["label"]}: "{message}"')
         audit = getattr(confirmer, "journal", None)
         if audit:                                     # the wording stays out of the log
             audit.record("approved" if ok else "declined", f'text {who["label"].split(" (")[0]}',
                          "texts always need your yes")
         if not ok:
-            return _text("The user didn't say yes, so the text wasn't sent; the draft is still in Phone "
-                         "Link. Don't retry or send it another way.")
+            if not getattr(phone, "keeps_draft", True):
+                phone.forget()
+                return _text("The user didn't say yes, so the text wasn't sent. Don't retry or send it "
+                             "another way.")
+            return _text(f"The user didn't say yes, so the text wasn't sent; the draft is still in {app}. "
+                         "Don't retry or send it another way.")
         try:
-            if not await asyncio.to_thread(phone.drafted, message):
-                return _err("The draft in Phone Link changed before I could send it, so I didn't send it.")
+            check = (phone.drafted, message) if getattr(phone, "keeps_draft", True) else (
+                phone.drafted, message, who["number"])               # Mac: the same person too
+            if not await asyncio.to_thread(*check):
+                return _err(f"The draft in {app} changed before I could send it, so I didn't send it.")
             sent = await asyncio.to_thread(phone.send)
         except PhoneError as exc:
             return _err(str(exc))
         except Exception:
-            return _err("Phone Link didn't respond the way I expected; check your phone to see whether "
+            return _err(f"{app} didn't respond the way I expected; check your phone to see whether "
                         "it went.")
         if not sent:
-            return _text(f"I pressed Send for {who['label'].split(' (')[0]}, but Phone Link didn't confirm "
+            return _text(f"I pressed Send for {who['label'].split(' (')[0]}, but {app} didn't confirm "
                          "it; check your phone.")
         return _text(f"Sent to {who['label'].split(' (')[0]}.")
 
@@ -298,6 +322,10 @@ def main(argv: list[str] | None = None) -> int:
     python -m jarvis.phone check                     what Phone Link shows (ids, never message text)
     python -m jarvis.phone draft "<to>" "<message>"  open the draft only, to see it's right"""
     argv = sys.argv[1:] if argv is None else argv
+    if sys.platform == "darwin":
+        print("This helper is for Phone Link on Windows. On a Mac, JARVIS texts through Messages: "
+              "ask it to text someone, or use Text someone in the app. It always asks first.")
+        return 2
     p = PhoneLink()
     if argv[:1] == ["check"]:
         for line in p.inspect():
