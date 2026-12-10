@@ -138,15 +138,16 @@ def listed_devices(devs: list[dict]) -> list[dict]:
     return list(devs)
 
 
-_said_hotkey = False
-
-
-def _hotkey_off_on_mac() -> None:
-    """The `keyboard` package needs root on a Mac; the Mac hotkey (Cmd+Option+J) comes in a later stage."""
-    global _said_hotkey
-    if not _said_hotkey:
-        _said_hotkey = True
-        log.info("no talk hotkey on the Mac yet: say \"Hey Jarvis\" or use the app's Talk button")
+def _mac_hotkey(on_press):
+    """Cmd+Option+J on a Mac (platform/mac_hotkey.py: a Quartz event tap, no root). The `keyboard`
+    package needs root there, so it's never used on a Mac. Returns the MacHotkey, or None."""
+    try:
+        from .platform.mac_hotkey import MacHotkey
+        hk = MacHotkey(on_press)
+        return hk if hk.start() else None
+    except Exception as exc:
+        log.warning("hotkey unavailable: %s", type(exc).__name__)
+        return None
 
 
 def audio_check(listen_seconds: float = 0, speak: bool = False, whisper_model: str = "base.en") -> int:
@@ -804,8 +805,9 @@ class Ears:
                 self.oww = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         except Exception as exc:
             log.warning("wake word unavailable (%s); use %s or type in the HUD", exc, hotkey)
+        self.mac_hotkey = None
         if sys.platform == "darwin":
-            _hotkey_off_on_mac()
+            self.mac_hotkey = _mac_hotkey(self.wake.set)
         else:
             try:
                 import keyboard

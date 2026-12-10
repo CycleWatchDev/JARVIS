@@ -174,6 +174,9 @@ class NowPlaying:
 
     @staticmethod
     def _powershell() -> str:
+        if sys.platform == "darwin":                 # Music and Spotify, if running (platform/mac_media.py)
+            from .platform.mac_media import now_playing_json
+            return now_playing_json()
         if sys.platform != "win32":
             return ""
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _MEDIA_PS],

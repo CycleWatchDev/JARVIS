@@ -118,12 +118,13 @@ class ModelFile:
             self._thread.start()
 
 
-# The camera, presence and gestures aren't on the Mac yet (Mac Stage 5): the webcam never opens there.
-NOT_ON_MAC = "Not on Mac yet: the camera, presence and hand gestures come in a later update."
+# Mac Stage 5 turned the camera on for Macs (AVFoundation; macOS asks for Camera permission once).
+# NOT_ON_MAC stays for any other system where the webcam never opens.
+NOT_ON_MAC = "Not on this computer: the camera, presence and hand gestures work on Windows and Macs."
 
 
 def supported() -> bool:
-    return sys.platform != "darwin"
+    return sys.platform in ("win32", "darwin")
 
 
 def wanted(prefs) -> bool:

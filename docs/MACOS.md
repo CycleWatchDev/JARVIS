@@ -108,6 +108,23 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
   - To check on the Mac: the Automation prompts (Messages, Contacts), iMessage vs SMS (Text Message
     Forwarding), and what Messages does with a number that has no iMessage.
 
+- **Stage 5: code written and tested offline (`tests/test_macos_stage5.py`). Not done until it has
+  run on a real Mac.** The camera opens on a Mac (AVFoundation). `platform/mac.py`'s
+  `screen_locked()` reads Quartz's session info (`CGSSessionScreenIsLocked`; off the console or can't
+  tell = locked), so welcome back works and is never said at a lock screen; auto-lock still only
+  turns the display off (`pmset displaysleepnow`). Gestures: `platform/mac_gestures.py` (`MacActions`,
+  Quartz events; drags post left-dragged events; scrolling stays in its window; Accessibility checked
+  every few seconds, logged once). Item 8: `_own_rects` on a Mac returns each shown window's bounds
+  from Quartz (`windowNumber`) and raises when it can't, so a pinch never clicks JARVIS's windows.
+  Hotkey: `platform/mac_hotkey.py`, a Quartz event tap for exactly Cmd+Option+J (swallowed; every
+  other key passes untouched and unrecorded). Media: `platform/mac_media.py`, the keyboard's own
+  media key events, and what's playing in Music or Spotify (only when already running).
+  - Not on a Mac yet: the faint hand outline (a Tk overlay on Windows).
+  - To check on the Mac: the Camera prompt, that the session-lock check matches the real lock
+    screen, that auto-lock locks with "Require password: Immediately", the pointer landing where the
+    hand points on a Retina screen, pinch-drag, Cmd+Option+J in Chrome (it must not open the
+    developer console), media keys, and what's playing.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

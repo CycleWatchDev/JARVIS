@@ -267,7 +267,9 @@ def test_open_app_tool_uses_open_on_a_mac(on_mac, tmp_path):
     assert on_mac.calls == [["open", "-a", "Calculator"]]
 
 
-def test_camera_never_opens_on_a_mac(on_mac, tmp_path):
+def test_camera_never_opens_on_other_systems(monkeypatch, tmp_path):
+    # Stage 5 turned the camera on for Macs (tests/test_macos_stage5.py); elsewhere it stays shut
+    monkeypatch.setattr(sys, "platform", "linux")
     from jarvis import camera
     from jarvis.prefs import Prefs
     prefs = Prefs(tmp_path)
@@ -277,7 +279,7 @@ def test_camera_never_opens_on_a_mac(on_mac, tmp_path):
     cam.sync()
     assert not cam.running() and not cam.on and opened == []
     assert cam.status()["error"] == camera.NOT_ON_MAC and cam.status()["wanted"] is False
-    assert "Not on Mac yet" in camera.NOT_ON_MAC
+    assert "Not on this computer" in camera.NOT_ON_MAC
 
 
 def test_camera_backend_per_os(monkeypatch):
@@ -297,15 +299,16 @@ class _UI:
         self._lists = {}
 
 
-def test_camera_settings_say_not_on_mac_yet(on_mac, tmp_path):
+def test_camera_settings_say_not_here_on_other_systems(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "linux")
     from jarvis.app import Api
     ui = _UI(tmp_path)
     api = Api(ui)
     for key in ("camera", "gestures"):
         r = api.set_pref(key, True)
-        assert r["error"].startswith("Not on Mac yet") and r[key] is False and ui.prefs.get(key) is False
+        assert r["error"].startswith("Not on this computer") and r[key] is False and ui.prefs.get(key) is False
     r = api.gestures_toggle()
-    assert r["error"].startswith("Not on Mac yet") and ui.prefs.get("gestures") is False
+    assert r["error"].startswith("Not on this computer") and ui.prefs.get("gestures") is False
     assert "error" not in api.set_pref("camera", False)     # switching off is always fine
     assert "error" not in api.set_pref("follow", True)
 
@@ -348,8 +351,8 @@ def mac_app(on_mac, tmp_path, monkeypatch):
 
 
 def test_the_app_starts_on_a_mac_without_windows_actions(mac_app):
-    from jarvis.app import NoGestureActions
-    assert isinstance(mac_app.gesture_ctrl.actions, NoGestureActions)
+    from jarvis.platform.mac_gestures import MacActions
+    assert isinstance(mac_app.gesture_ctrl.actions, MacActions)        # Stage 5: the Mac's own
 
 
 def test_the_app_uses_webkit_on_a_mac(mac_app):
@@ -420,19 +423,17 @@ def test_audio_devices_listed_per_os(monkeypatch):
     assert [d["index"] for d in listed_devices(devs)] == [2]
 
 
-def test_no_hotkey_on_a_mac_is_logged_once(monkeypatch, caplog):
-    import logging
+def test_mac_hotkey_failing_is_not_fatal(monkeypatch):
+    # Stage 5 replaced the Stage 1 placeholder with the real Cmd+Option+J (tests/test_macos_stage5.py)
     from jarvis import voice
-    monkeypatch.setattr(voice, "_said_hotkey", False)
-    with caplog.at_level(logging.INFO, logger="jarvis.voice"):
-        voice._hotkey_off_on_mac()
-        voice._hotkey_off_on_mac()
-    assert sum("hotkey" in r.getMessage() for r in caplog.records) == 1
+    from jarvis.platform import mac_hotkey
+    monkeypatch.setattr(mac_hotkey, "_quartz", lambda: None)
+    assert voice._mac_hotkey(lambda: None) is None
 
 
 def test_ears_skip_the_keyboard_hotkey_on_a_mac():
     src = (ROOT / "jarvis" / "voice.py").read_text(encoding="utf-8")
-    i = src.index('if sys.platform == "darwin":\n            _hotkey_off_on_mac()')
+    i = src.index('if sys.platform == "darwin":\n            self.mac_hotkey = _mac_hotkey(self.wake.set)')
     assert src.index("keyboard.add_hotkey", i) > i
 
 

@@ -244,8 +244,8 @@ MAC_PERSONA = [
      "  shortcuts (the `mac` tools: Click, Type, Scroll, Move, Shortcut; Mac shortcuts use cmd), and check\n"
      "  battery, memory and storage (the `jarvis` tools). Always look_at_screen first: Click, Move, Scroll\n"
      "  and Type take x, y in that picture's pixels. Prefer shortcuts and opening apps by name over\n"
-     "  pixel-hunting. AppleScript always needs a yes; use it only when nothing else does the job. Media\n"
-     "  keys aren't on the Mac yet: if asked, say so plainly and don't look for another way.\n"),
+     "  pixel-hunting. AppleScript always needs a yes; use it only when nothing else does the job. Play,\n"
+     "  pause, skip and volume go through the `media` tool.\n"),
     (" (another tool, PowerShell instead of the\n  file tool)", " (another tool, AppleScript instead of a click)"),
     ("- For a quick look that changes nothing (which process is that, what's in a folder), prefer the\n"
      "  read-only tools (Process list, FileSystem read, Snapshot) over PowerShell, which always needs a yes.\n",

@@ -1,8 +1,8 @@
-# JARVIS on a Mac: setup (Stages 1 to 4)
+# JARVIS on a Mac: setup (Stages 1 to 5)
 
-This is the first Mac version. It covers the basics, screen help, controlling the Mac and
-texting. The camera comes in a later stage (see `docs/MACOS.md`). What it can't do yet, it says so
-("Not on Mac yet") instead of half-working.
+This is the first Mac version. It covers the basics, screen help, controlling the Mac, texting,
+the camera (presence, auto-lock, hand gestures), the talk hotkey and media keys (see `docs/MACOS.md`).
+What it can't do yet, it says so instead of half-working.
 
 ## What you need
 
@@ -50,6 +50,14 @@ texting. The camera comes in a later stage (see `docs/MACOS.md`). What it can't 
 9. To text people by name, open **Text someone** in the JARVIS app and press **Import from Contacts**.
    JARVIS copies only names and phone numbers from the Contacts app into its own list on this Mac.
    macOS asks once to let Terminal use Contacts.
+10. The camera is off until you switch on Camera or Gestures in JARVIS's Settings. The first time,
+    macOS asks to let **Terminal** use the **Camera**: click **OK**, then switch the setting off and
+    on again. (If you clicked Don't Allow: System Settings > Privacy & Security > Camera.)
+11. **For auto-lock to really lock the Mac**, set System Settings > Lock Screen > "Require password
+    after screen saver begins or display is turned off" to **Immediately**. JARVIS locks by turning
+    the display off; without that setting the screen only goes dark.
+12. The talk hotkey **Cmd+Option+J** uses the same Accessibility switch as step 7. Restart JARVIS
+    after switching it on. Gestures use it too, to move the pointer.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
 
@@ -76,14 +84,20 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
   exactly who and what first and sends through Messages only on your yes. Messages has no draft to
   check, so JARVIS holds the text itself until you answer: a no sends nothing. It never texts any
   other way (clicking in Messages or an AppleScript that drives Messages or FaceTime is refused).
+- The camera (Stage 5), off until you switch it on, with the same light in the app when it's on:
+  presence (welcome back, and the HUD closing when you look away), auto-lock when you've been gone
+  (it only ever locks, never unlocks), and hand gestures (move the pointer, pinch to click or drag,
+  scroll, open palm to pause). A gesture never answers JARVIS's questions. Pictures stay in memory on
+  this Mac. The faint hand outline isn't drawn on a Mac yet.
+- The talk hotkey Cmd+Option+J, and media keys: "pause the music", "next song", "volume up". The HUD
+  shows what's playing in Music or Spotify (macOS asks once to let JARVIS see each app). Songs in a
+  browser don't show: macOS doesn't let other apps read them.
 - Starting at login: `python -m jarvis startup on`, `startup off`, or `startup status`. It's a login
   item that macOS runs for you (`~/Library/LaunchAgents/com.jarvis.assistant.plist`).
 
 ## Not on the Mac yet
 
-- The camera: presence, auto-lock, welcome back and hand gestures (Stage 5). Switching them on
-  says "Not on Mac yet".
-- The talk hotkey (Ctrl+Alt+J on Windows; Cmd+Option+J on the Mac later) and media keys (Stage 5)
+- The hand outline drawn on the screen while gestures are on
 - The startup splash. The app window appears after a few seconds instead.
 
 ## If something goes wrong

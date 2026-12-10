@@ -178,7 +178,15 @@ def build_system_tools(store: Store, opener=webbrowser.open, launcher=None, fetc
         key = MEDIA_KEYS.get(args.get("action", ""))
         if not key:
             return _text("Unknown media action.")
-        ok = _press(key, max(1, min(int(args.get("times") or 1), 50)))
+        times = max(1, min(int(args.get("times") or 1), 50))
+        if sys.platform == "darwin":                 # the Mac's own media keys (platform/mac_media.py)
+            from .platform import mac_media
+            try:
+                ok = await asyncio.to_thread(mac_media.press, args.get("action", ""), times)
+            except (PermissionError, RuntimeError) as exc:
+                return _text(str(exc))
+            return _text("Done." if ok else "Media keys aren't available on this system.")
+        ok = _press(key, times)
         return _text("Done." if ok else "Media keys aren't available on this system.")
 
     @tool("open_url", "Open a web address in the default browser.", {"url": str})

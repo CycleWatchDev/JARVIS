@@ -217,8 +217,11 @@ class AppUI:
         if sys.platform == "win32":
             from ..gesture_actions import WindowsActions
             actions = WindowsActions(wake=self._gesture_wake, stop_speaking=self._gesture_hush)
+        elif sys.platform == "darwin":
+            from ..platform.mac_gestures import MacActions
+            actions = MacActions(wake=self._gesture_wake, stop_speaking=self._gesture_hush)
         else:
-            actions = NoGestureActions()             # gestures aren't on the Mac yet (the camera never opens)
+            actions = NoGestureActions()             # no gestures elsewhere (the camera never opens)
         self.gesture_ctrl = GestureController(
             self.prefs, actions, state=self._gesture_state, own_windows=self._own_rects)
         self.gesture_engine = GestureEngine(self.gesture_ctrl, HandTracker(model=self.hand_model))
@@ -451,6 +454,8 @@ class AppUI:
         """Screen rectangles of JARVIS's own visible windows: gestures never click or drag on them.
         Off Windows it can't tell yet, so it raises: the controller then treats every point as JARVIS's
         own window and never clicks (an empty list would mean "no JARVIS windows": fail open)."""
+        if sys.platform == "darwin":
+            return self._own_rects_mac()
         if sys.platform != "win32":
             raise RuntimeError("JARVIS's windows can't be found on this system yet")
         import ctypes
@@ -470,6 +475,35 @@ class AppUI:
             r = wintypes.RECT()
             if user32.GetWindowRect(hwnd, ctypes.byref(r)):
                 out.append((r.left, r.top, r.right, r.bottom))
+        return out
+
+    def _own_rects_mac(self, quartz=None) -> list:
+        """The Mac's version: each shown window's number (pywebview's native is the NSWindow), and its
+        bounds from Quartz in global points with a top-left origin, the same as the gesture pointer.
+        Any window it can't find raises, so the controller never clicks (fail closed)."""
+        q = quartz
+        if q is None:
+            try:
+                import Quartz as q
+            except Exception:
+                raise RuntimeError("JARVIS's windows can't be found without PyObjC") from None
+        out = []
+        for name, w, shown in (("main", self.main, not self.hidden), ("orb", self.orb, self.hidden),
+                               ("hud", self.hudwin, self.hud_open_now)):
+            if not shown:
+                continue
+            num = self._handles.get(name)
+            if num is None:
+                try:
+                    num = self._handles[name] = int(w.native.windowNumber())
+                except Exception:
+                    raise RuntimeError("window not ready")
+            info = list(q.CGWindowListCopyWindowInfo(q.kCGWindowListOptionIncludingWindow, num) or [])
+            if not info:
+                raise RuntimeError("window not found")
+            b = info[0].get("kCGWindowBounds") or {}
+            x, y = float(b.get("X", 0)), float(b.get("Y", 0))
+            out.append((int(x), int(y), int(x + float(b.get("Width", 0))), int(y + float(b.get("Height", 0)))))
         return out
 
     def _outline_loop(self) -> None:
@@ -1251,7 +1285,8 @@ class Api:
         u = self._ui
         from .. import platform
         info = {"voice": u.speaker.voice_label if u.speaker is not None else "Ryan (British)",
-                "wake": "Hey Jarvis, or Ctrl+Alt+J" if platform.is_windows() else "Hey Jarvis",
+                "wake": ("Hey Jarvis, or Ctrl+Alt+J" if platform.is_windows()
+                         else "Hey Jarvis, or Cmd+Option+J" if platform.is_mac() else "Hey Jarvis"),
                 "data": str(u.data_dir), "os": platform.os_name()}
         try:
             from ..quiet import quiet_now

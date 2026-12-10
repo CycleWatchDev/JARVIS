@@ -86,10 +86,22 @@ def lock_screen() -> bool:
     return getattr(r, "returncode", 1) == 0
 
 
-def screen_locked() -> bool:
-    """Is the lock screen up? There's no command for this; the real check (PyObjC, Quartz session
-    info) comes with presence in Stage 5. Until then: True, so nothing is ever said at a lock screen."""
-    return True
+def screen_locked(quartz=None) -> bool:
+    """Is the lock screen up? Quartz's session info says so (CGSSessionScreenIsLocked); a session
+    that isn't on the console (another user is using the Mac) counts as locked too. Whenever it
+    can't tell (no PyObjC, no session info): True, so nothing is ever said at a lock screen."""
+    q = quartz if quartz is not None else _quartz()
+    if q is None:
+        return True
+    try:
+        info = q.CGSessionCopyCurrentDictionary()
+    except Exception:
+        return True
+    if not info:
+        return True
+    if not bool(info.get("kCGSSessionOnConsoleKey", True)):
+        return True
+    return bool(info.get("CGSSessionScreenIsLocked", False))
 
 
 # ------------------------------------------------------------------------------------- notifications
