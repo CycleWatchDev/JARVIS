@@ -1,0 +1,66 @@
+# JARVIS on macOS: the plan
+
+One codebase, two versions. Everything that doesn't touch the computer is shared (the brain, the safety
+rules, memory, school sync, reminders, voice, the app pages, HUD mode). Only the parts that do touch the
+computer get a Windows version and a Mac version. The Windows version must keep working exactly as it
+does now. Every stage runs the full test suite on Windows before it's committed.
+
+The Mac code is written and tested offline on the Windows laptop (with fakes), then **checked on a real
+Mac** at the end of each stage. Nothing counts as working on the Mac until it has run there.
+
+## How the code is split
+
+- `jarvis/platform/` holds the per-OS pieces behind one small interface:
+  - `__init__.py`: `IS_WIN`, `IS_MAC`, and the shared helpers everything else calls (open a file, show
+    it in its folder, lock the laptop, is the screen locked, a desktop notification, start at login).
+  - `windows.py`: today's code, moved, not changed.
+  - `mac.py`: the Mac versions, built on macOS's own commands first (`open`, `osascript`, `pmset`,
+    `screencapture`, `launchctl`) so they can be tested here with fakes. PyObjC is used only where
+    no command exists (click-through overlay windows, mouse control for gestures, the screen-lock check).
+- Features that aren't ready on the Mac yet are **off with a clear message** ("Not on Mac yet"), never
+  half-working.
+- `requirements.txt` gets platform markers: Windows-only packages (`pyvda`, `keyboard`, `plyer`) install
+  only on Windows, and Mac-only packages (`pyobjc-*`) only on the Mac.
+
+## Safety comes first
+
+The Windows safety rules in `jarvis/policy.py` look things up with Windows calls. On a Mac those calls
+return nothing, so some rules would quietly **switch off** instead of protecting you. Each of these
+must fail **closed** (ask or refuse) on the Mac before the matching feature is turned on there:
+
+1. **Which app is in front / under a click** (`window_lookup`): on the Mac, find it with the frontmost
+   app and window list. Until then, clicks and typing in other apps aren't available on the Mac at all.
+2. **Messaging apps** (`MESSAGING_PROGRAMS`): add Messages, Mail, FaceTime, Slack, Discord, WhatsApp,
+   Telegram, Signal, Teams, Outlook, Zoom by their Mac names.
+3. **Risky keys** (`RISKY_KEYS`): add Cmd+Return, Cmd+Shift+D, Cmd+Delete, Cmd+D.
+4. **Programs** (`open_target_risk`): on a Mac, `.app` bundles are folders, so today they'd open without
+   asking. Treat `.app`, `.command`, `.tool`, `.workflow`, `.scpt`, `.applescript`, `.pkg`, `.dmg` and
+   `.terminal` as programs (ask first).
+5. **Private files** (`PRIVATE_FILE`): add the Mac Keychain (`~/Library/Keychains`, `*.keychain-db`).
+6. **Mac desktop-control tools**: a "run AppleScript / shell" tool is treated exactly like PowerShell
+   (always asks, refused after reading outside content).
+7. **Texting**: Messages' AppleScript `send` sends immediately, with no draft to check. The Mac version
+   must keep the same flow as Phone Link: show the exact text, ask, and only then send.
+8. **Gestures never click JARVIS's own windows** (`_own_rects`): on the Mac this must return the real
+   window rectangles or refuse, never "no windows".
+
+## Stages
+
+| Stage | What works on the Mac at the end | Size |
+|---|---|---|
+| 1 | Installs with a Mac setup script; JARVIS opens (app window, orb, pages, HUD); talk and type; "Hey Jarvis"; school sync, reminders (as Mac notifications), memory, Safety page; open files and apps; start at login. Mac-only safety rules (items 2-5 above) in place. | Medium |
+| 2 | Screen help: "what's on my screen?", and the pointing overlay (click-through, PyObjC). | Medium |
+| 3 | Controlling the Mac: a desktop-control tool (AppleScript and Accessibility) with its safety rules (items 1, 6). | Large |
+| 4 | Texting through Messages (item 7), contacts. | Medium |
+| 5 | Camera presence, auto-lock, gestures (item 8), the hotkey, what's playing, media keys. | Medium–large |
+| 6 | Polish: fonts, icon (`.icns`), wording everywhere, a GitHub Actions check that runs the tests on Windows and macOS. Then the GitHub repo. | Small |
+
+## Known Mac differences to plan for
+
+- **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and
+  automation. The setup guide walks through each one.
+- **Main thread:** on a Mac, Tk and AppKit windows only work on the main thread. The Windows version
+  runs the splash and overlay in background threads, so those must change on the Mac.
+- **Hotkey:** Ctrl+Alt+J becomes Cmd+Option+J, through a library that doesn't need admin rights.
+- **Locking:** macOS has no simple "lock now" call; the options depend on the "require password
+  immediately" setting, so auto-lock needs a real-Mac test.
