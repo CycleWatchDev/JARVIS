@@ -756,12 +756,22 @@
   ];
   const POSE_WORDS = { none: "No hand", point: "Pointing", fist: "Fist", palm: "Open palm", scroll: "Two fingers" };
   const GESTURE_NAMES = { drag: "Drag" };
+  // Where the hand sits: half out of view or too close, the camera guesses the joints it can't see
+  // (the thumb most of all), so clicks get missed.
+  const FIT_WORDS = {
+    close: "Your hand is very close to the camera. Move it back a little so all of it is in view.",
+    low: "Your hand is cut off at the bottom of the picture. Raise it a little.",
+    high: "Your hand is cut off at the top of the picture. Lower it a little.",
+    side: "Your hand is cut off at the side of the picture. Move it toward the middle.",
+    far: "Your hand is far from the camera. Bring it a little closer.",
+  };
   function gestSub(d) {
     if (!d.on) return "Off. Turn it on below, or with the hand button on the orb.";
     const m = d.model || {};
     if (m.downloading) return "Getting the hand model (" + Math.round((m.progress || 0) * 100) + "%)…";
     if (!m.ready) return m.error ? "The hand model didn't download: " + m.error : "Getting the hand model ready…";
     if (!(d.camera || {}).on) return (d.camera || {}).error || "Waiting for the camera…";
+    if (FIT_WORDS[d.fit]) return FIT_WORDS[d.fit];
     return "Watching for your hand · nothing saved";
   }
   function gestPaint(root, d) {

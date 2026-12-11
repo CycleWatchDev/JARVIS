@@ -302,6 +302,29 @@ def finger_states(lm) -> tuple[bool, bool, bool, bool]:
                  for pip, tip in FINGERS)
 
 
+# Where the hand sits in the picture. Too close or half out of view, the tracker guesses the joints it
+# can't see (the thumb most of all), so clicks are missed and the hand gets lost; too far, every joint
+# jitters. Hand size = wrist to middle knuckle, as a share of the picture.
+FIT_CLOSE, FIT_FAR, FIT_EDGE = 0.24, 0.055, 0.02
+FIT_WINDOW, FIT_SHARE = 1.0, 0.6         # s looked back over / share of those frames to say so
+
+
+def hand_fit(lm) -> str:
+    """"" when the hand sits well in the picture; else "close", "low", "high", "side" or "far"."""
+    if hand_scale(lm) > FIT_CLOSE:
+        return "close"
+    xs, ys = [p[0] for p in lm], [p[1] for p in lm]
+    if max(ys) > 1 - FIT_EDGE:
+        return "low"
+    if min(ys) < FIT_EDGE:
+        return "high"
+    if min(xs) < FIT_EDGE or max(xs) > 1 - FIT_EDGE:
+        return "side"
+    if hand_scale(lm) < FIT_FAR:
+        return "far"
+    return ""
+
+
 def thumb_out(lm) -> bool:
     return _d(lm[THUMB_TIP], lm[INDEX_MCP]) > 0.5 * hand_scale(lm)
 
@@ -644,6 +667,7 @@ class GestureController:
         self._pose = "none"
         self._pose_since = 0.0
         self._last_seen = -1e9
+        self._fits: deque = deque()          # (t, hand_fit) of recent frames with a hand
         self._handed: str | None = None
         self._traj: deque = deque()          # (t, x, y) of the palm while it is held up
         self._motion: deque = deque()        # (t, fingertips x) of an open hand, for the wave
@@ -779,6 +803,9 @@ class GestureController:
             return
         self._last_seen, self._handed, self._hand_at = t, hand.handedness, t
         lm = hand.landmarks
+        self._fits.append((t, hand_fit(lm)))
+        while self._fits and t - self._fits[0][0] > FIT_WINDOW:
+            self._fits.popleft()
         self._rect = self._screen()
         with self._lock:
             self._outline = (hand, t, self._rect)
@@ -1059,6 +1086,15 @@ class GestureController:
         if (now if now is not None else self._now) - t > max_age:
             return None
         return [self.cursor.to_screen(p[0], p[1], rect, clamp=False) for p in hand.landmarks]
+
+    def fit(self) -> str:
+        """How the hand sits in the picture lately (see hand_fit): "" when fine or when no hand is in
+        view. Says so only when most recent frames agree, so one odd frame never shows a hint."""
+        fits = [k for tt, k in list(self._fits) if self._now - tt <= FIT_WINDOW]
+        if not fits:
+            return ""
+        kind = max(set(fits), key=fits.count)
+        return kind if kind and fits.count(kind) >= FIT_SHARE * len(fits) else ""
 
     def pose(self) -> str:
         return self._pose

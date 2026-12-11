@@ -72,7 +72,8 @@ def test_the_orb_button_toggles_gestures_and_fetches_the_model(ui, monkeypatch):
     monkeypatch.setattr(ui.hand_model, "start_download", lambda: started.append(1))
     assert ui.api.gestures_toggle()["gestures"] is True and started == [1]
     st = ui.api.gesture_status()
-    assert set(st) == {"on", "camera", "model", "pose", "last"} and st["on"] is True
+    assert set(st) == {"on", "camera", "model", "pose", "fit", "last"} and st["on"] is True
+    assert st["fit"] == ""                       # no hand yet: no placement hint
     assert ui.api.gestures_toggle()["gestures"] is False
     ui.camera.stop()
 

@@ -219,3 +219,43 @@ def test_keep_scrolling_is_blocked_while_jarvis_asks():
     n = len(act.of("scroll"))
     run(ctrl, hold("two", cy=0.43), t, 1.5)
     assert len(act.of("scroll")) == n
+
+
+# ============================================================================== where the hand sits
+# A real camera check (2026-12-10) found taps missed while the hand was very close to the camera and
+# cut off at the bottom of the picture: the tracker guessed the thumb short of the finger. The
+# Gestures page now says how to move the hand.
+
+def test_a_hand_well_in_the_picture_needs_no_hint():
+    assert g.hand_fit(make_hand("point", cx=0.5, cy=0.5, s=0.15).landmarks) == ""
+
+
+def test_too_close_cut_off_and_far_are_told_apart():
+    assert g.hand_fit(make_hand("point", s=0.5).landmarks) == "close"
+    assert g.hand_fit(make_hand("point", cy=0.92, s=0.15).landmarks) == "low"
+    assert g.hand_fit(make_hand("point", cy=0.05, s=0.15).landmarks) == "high"
+    assert g.hand_fit(make_hand("point", cx=0.03, s=0.15).landmarks) == "side"
+    assert g.hand_fit(make_hand("point", s=0.04).landmarks) == "far"
+
+
+def test_the_hint_needs_most_recent_frames_and_goes_away():
+    ctrl, _ = controller()
+    t = run(ctrl, hold("point", s=0.15), 0.0, 1.0)
+    assert ctrl.fit() == ""
+    odd = lambda tt: make_hand("point", s=0.5) if int(tt * 30) % 5 == 0 else make_hand("point", s=0.15)
+    t = run(ctrl, odd, t, 1.0)
+    assert ctrl.fit() == ""                       # a few odd frames don't show a hint
+    t = run(ctrl, hold("point", s=0.5), t, 1.0)
+    assert ctrl.fit() == "close"
+    t = run(ctrl, lambda _t: None, t, 1.5)
+    assert ctrl.fit() == ""                       # hand gone: nothing to fix
+    run(ctrl, hold("point", cy=0.92, s=0.15), t, 1.0)
+    assert ctrl.fit() == "low"
+
+
+def test_the_gestures_page_has_words_for_every_hint():
+    from pathlib import Path
+    js = (Path(g.__file__).parent / "app" / "web" / "app.js").read_text(encoding="utf-8")
+    words = js[js.index("const FIT_WORDS"):js.index("};", js.index("const FIT_WORDS"))]
+    for kind in ("close", "low", "high", "side", "far"):
+        assert f"\n    {kind}: " in words, kind

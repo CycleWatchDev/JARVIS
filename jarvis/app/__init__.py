@@ -1256,6 +1256,7 @@ class Api:
         last = u.gesture_ctrl.last() or {}
         return {"on": bool(u.prefs.get("gestures")), "camera": u.camera.status(), "model": u.hand_model.status(),
                 "pose": u.gesture_ctrl.pose() if u.prefs.get("gestures") else "none",
+                "fit": u.gesture_ctrl.fit() if u.prefs.get("gestures") else "",
                 "last": {"gesture": str(last.get("gesture") or ""),
                          "ago": round(time.monotonic() - last["t"], 1) if last.get("t") else None}}
 

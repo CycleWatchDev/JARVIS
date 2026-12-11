@@ -166,6 +166,12 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
     started keep scrolling (bring the hand back to stop; it never scrolls back); only frames that
     really show two fingers scroll. A Mac notch is now 40 px, about Windows' three lines (it was one
     line, a third the speed).
+- **Real camera check (2026-12-10, Windows laptop webcam, 30 fps).** Taps were missed while the hand
+  was very close to the camera (wrist to middle knuckle about 30% of the picture) and cut off at the
+  bottom: the tracker put the thumb about 0.3 hand sizes short of the finger, so the press line was
+  never crossed. Farther back and fully in view, the hand was tracked almost every frame. The
+  thresholds stay as they are; the Gestures page now says when the hand is too close, cut off at an
+  edge or too far (`hand_fit`, shown once most of the last second's frames agree).
 - **Whole suite on a Mac.** Tests of Windows-only rules set `sys.platform` to win32 themselves;
   Windows-only features skip; `gesture_actions.py` imports without `ctypes.wintypes`. As a pretend Mac
   (sys.platform darwin from collection on) 1185 pass and 10 skip; the other 21 need what only a real
