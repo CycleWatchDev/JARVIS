@@ -9,7 +9,7 @@ It has no powers of its own. Every task goes to the JARVIS already running on th
 which uses its own safety policy and asks on the laptop, by voice or the HUD, before anything risky:
 sending, deleting, buying. When JARVIS isn't running it says so and does nothing.
 
-Run by the Claude app as:  python -m jarvis.laptop_mcp      (see CLAUDE_APP_SETUP.md)
+Run by the Claude app as:  python -m jarvis.laptop_mcp      (see docs/CLAUDE_APP_SETUP.md)
 Check it by hand:          python -m jarvis.laptop_mcp --status
                            python -m jarvis.laptop_mcp --task "open Notepad"
                            python -m jarvis.laptop_mcp --contacts      (how many names, not the names)
