@@ -62,7 +62,7 @@ If the automatic Schoology step doesn't work, setup switches to a copy method: h
 3. Setup uses your Mac's Python 3.12 or downloads a private copy (just say yes), installs everything, installs Claude Code if it's missing (it asks first), and asks you to sign in to Claude. Schoology is optional.
 4. At the end it walks you through the **Microphone**, **Screen Recording** and **Accessibility** permissions, so nothing needs a restart later. The **Camera** is asked for when you first switch on Camera or Gestures.
 
-The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_MAC.md](docs/SETUP_MAC.md).
+The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_MAC.md](docs/SETUP_MAC.md). Testing on a Mac? Work through the checklist in [docs/MAC_TESTING.md](docs/MAC_TESTING.md).
 
 ## Team
 

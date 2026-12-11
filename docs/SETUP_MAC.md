@@ -69,6 +69,10 @@ What it can't do yet, it says so instead of half-working.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
 
+**Testing JARVIS on your Mac?** [MAC_TESTING.md](MAC_TESTING.md) is a short checklist to go through
+one feature at a time, from "it opens" to gestures and texting, with what to send back when
+something doesn't work.
+
 ## What works
 
 - The app window, the orb, the app's pages, and HUD mode
