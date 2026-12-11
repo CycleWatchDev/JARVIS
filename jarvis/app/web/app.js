@@ -55,6 +55,17 @@
     ["queue", "Task queue", ""],
     ["activity", "Activity", ""],
   ];
+  // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
+  // [key, sidebar label, icon, [[page, tab label], ...]]
+  const GROUPS = [
+    ["talk", "Messages", "text", [["text", "Text"], ["gmail", "Gmail"]]],
+    ["memory", "Memory", "memory", [["memory", "Memory"]]],
+    ["computer", "This computer", "apps", [["apps", "Apps"], ["files", "Files"], ["downloads", "Downloads"], ["windows", "Windows"]]],
+    ["log", "Activity", "activity", [["queue", "Tasks"], ["activity", "Activity"], ["safety", "Safety"]]],
+    ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["hud", "HUD"], ["presence", "Presence"], ["gestures", "Gestures"]]],
+  ];
+  const groupOf = (k) => GROUPS.find((g) => g[3].some((t) => t[0] === k)) || null;
+  const lastTab = {};
   const STATE_TEXT = { idle: "Standing by", listening: "Listening", thinking: "Working", speaking: "Speaking", confirm: "Needs your yes", offline: "Offline" };
 
   // ------------------------------------------------------------------ helpers
@@ -211,17 +222,31 @@
   // ------------------------------------------------------------------ the rail and the drawer
   function buildRail() {
     const rail = $("rail");
-    PANELS.forEach(([k, label]) => {
-      const b = el("button"); b.dataset.panel = k; b.dataset.tip = label; b.innerHTML = icon(k);
-      b.onclick = () => (panel === k ? closePanel() : openPanel(k));
-      rail.append(b);
-    });
+    const groupButton = ([g, label, ic, tabs]) => {
+      const b = el("button"); b.dataset.group = g; b.dataset.tip = label; b.innerHTML = icon(ic);
+      b.onclick = () => {
+        const cur = groupOf(panel);
+        if (cur && cur[0] === g) closePanel();
+        else openPanel(lastTab[g] || tabs[0][0]);
+      };
+      return b;
+    };
+    GROUPS.filter((g) => g[0] !== "settings").forEach((g) => rail.append(groupButton(g)));
     rail.append(el("div", "grow"));
-    const s = el("button"); s.dataset.panel = "settings"; s.dataset.tip = "Settings"; s.innerHTML = icon("settings");
-    s.onclick = () => (panel === "settings" ? closePanel() : openPanel("settings"));
     const p = el("button"); p.dataset.tip = "Shut down JARVIS"; p.innerHTML = icon("power");
     p.onclick = askShutdown;
-    rail.append(s, p);
+    rail.append(groupButton(GROUPS.find((g) => g[0] === "settings")), p);
+  }
+  function buildTabs(k) {
+    const box = $("dTabs"); box.textContent = "";
+    const g = groupOf(k);
+    box.style.display = g && g[3].length > 1 ? "" : "none";
+    if (!g || g[3].length < 2) return;
+    g[3].forEach(([t, label]) => {
+      const b = el("button", "dtab" + (t === k ? " on" : ""), label);
+      b.onclick = () => { if (panel !== t) openPanel(t); };
+      box.append(b);
+    });
   }
   function closePanel() {
     panel = null; $("drawer").classList.remove("open");
@@ -229,10 +254,13 @@
   }
   async function openPanel(k, quiet) {
     panel = k;
-    document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.panel === k));
+    const g = groupOf(k);
+    if (g) lastTab[g[0]] = k;
+    document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", !!g && b.dataset.group === g[0]));
     $("drawer").classList.add("open");
-    const title = (PANELS.find((p) => p[0] === k) || [k, k === "settings" ? "Settings" : k])[1];
+    const title = g && g[3].length > 1 ? g[1] : (PANELS.find((p) => p[0] === k) || [k, k === "settings" ? "Settings" : k])[1];
     $("dTitle").textContent = title;
+    buildTabs(k);
     $("dSearchWrap").style.display = ["apps", "files", "downloads", "windows"].includes(k) ? "" : "none";
     $("drawer").classList.toggle("wide", k === "settings" || k in FEATURE_PAGES);
     if (!quiet) { $("dSearch").value = ""; $("dBody").textContent = ""; $("dBody").append(el("div", "empty", "Loading…")); }
@@ -240,7 +268,7 @@
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs(), pages: await loadPages() }
+        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
         : k in FEATURE_PAGES ? await FEATURE_PAGES[k].load()
         : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
@@ -494,13 +522,8 @@
 
   // ------------------------------------------------------------------ feature pages
   // Voice, HUD, presence and gestures each have a page (the rail) that is also their Settings section.
-  // render(body, data, compact): compact = inside Settings (no big preview at the top).
+  // render(body, data, compact): each is a tab under Settings (app.js: GROUPS).
   const FEATURE_PAGES = {};
-  async function loadPages() {
-    const out = {};
-    for (const k of Object.keys(FEATURE_PAGES)) { try { out[k] = await FEATURE_PAGES[k].load(); } catch (e) { out[k] = null; } }
-    return out;
-  }
   function hero(body, kicker, title, sub, viz) {
     const h = el("div", "hero"); const v = el("div", "hero-viz"); if (viz) viz(v);
     const t = el("div", "hero-txt"); t.append(el("div", "kicker", kicker), el("div", "hero-title", title));
@@ -844,14 +867,6 @@
     rep.append(repBtn);
     api().update_info().then((i) => { const t = upd.querySelector(".t2"); if (t && i) t.textContent = "JARVIS " + i.current; }).catch(() => {});
 
-    const pages = s.pages || {};
-    Object.keys(FEATURE_PAGES).forEach((k) => {
-      const head = el("div", "settings-head"); const meta = PANELS.find((p) => p[0] === k) || [k, k, ""];
-      const t = el("div", "txt"); t.append(el("div", "group-label", meta[1]), el("div", "t2", meta[2]));
-      const go = el("button", "mini", "Open page"); go.onclick = () => openPanel(k);
-      head.append(t, go); body.append(head);
-      FEATURE_PAGES[k].render(body, pages[k], true);
-    });
     section(body, "Launch song");
     (s.songs || []).forEach((song) => {
       const r = el("div", "row" + (song.on ? " sel" : ""));
