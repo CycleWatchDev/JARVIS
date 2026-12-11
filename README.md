@@ -64,6 +64,11 @@ If the automatic Schoology step doesn't work, setup switches to a copy method: h
 
 The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_MAC.md](docs/SETUP_MAC.md).
 
+## Team
+
+- [**CycleWatchDev**](https://github.com/CycleWatchDev), creator
+- [**PattersonSmith**](https://github.com/PattersonSmith), contributor
+
 ## Contributing
 
 Ideas and fixes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug, suggest a feature, or send a change.
