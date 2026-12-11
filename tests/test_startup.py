@@ -1,4 +1,6 @@
 """Starting with Windows: a Startup-folder shortcut to the JARVIS app (no console window)."""
+import sys
+
 import pytest
 
 from jarvis import setup_wizard as sw
@@ -19,6 +21,7 @@ def fake_shortcuts(tmp_path, monkeypatch):
     return made
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows Startup folder")
 def test_on_off_and_status(fake_shortcuts):
     assert sw.startup_status() == "off"
     sf = sw.set_startup(True)
@@ -28,6 +31,7 @@ def test_on_off_and_status(fake_shortcuts):
     assert sw.startup_status() == "off" and not sf.exists()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows Startup folder")
 def test_the_old_console_launcher_is_replaced(fake_shortcuts):
     old = sw.old_startup_file()
     old.parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +41,7 @@ def test_the_old_console_launcher_is_replaced(fake_shortcuts):
     assert not old.exists() and sw.startup_status() == "on"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows Startup folder")
 def test_the_startup_shortcut_opens_the_app_without_a_console(tmp_path, monkeypatch):
     from jarvis.app import icon
     ran = []

@@ -306,7 +306,8 @@ def texting(tmp_path, monkeypatch):
 
 
 def test_saving_a_contact_makes_the_name_work(texting):
-    assert texting.contacts() == {"contacts": [], "file": False, "app": "Phone Link"}
+    app = "Messages" if sys.platform == "darwin" else "Phone Link"     # texts go through that app
+    assert texting.contacts() == {"contacts": [], "file": False, "app": app}
     assert texting.add_contact("Mum", "(555) 555-0142")["ok"]
     assert not texting.add_contact("mum", "5555550000")["ok"]            # no duplicates
     assert not texting.add_contact("Bob", "not a number")["ok"]
@@ -395,6 +396,7 @@ def test_the_icon_is_drawn_at_every_size(tmp_path):
         assert {(16, 16), (32, 32), (256, 256)} <= set(im.info["sizes"])
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows shortcuts (the Mac's: test_macos_stage1)")
 def test_shortcuts_open_the_app_without_a_console(tmp_path, monkeypatch):
     from jarvis.app import icon
     ran = []

@@ -30,7 +30,8 @@ BROWSERS = {"safari", "google chrome", "firefox", "microsoft edge", "arc", "brav
 _NUM = {"kCGEventLeftMouseDown": 1, "kCGEventLeftMouseUp": 2, "kCGEventRightMouseDown": 3,
         "kCGEventRightMouseUp": 4, "kCGEventMouseMoved": 5, "kCGEventLeftMouseDragged": 6,
         "kCGMouseButtonLeft": 0, "kCGMouseButtonRight": 1, "kCGHIDEventTap": 0,
-        "kCGMouseEventClickState": 1, "kCGScrollEventUnitLine": 1}
+        "kCGMouseEventClickState": 1, "kCGScrollEventUnitLine": 1,
+        "kCGScrollEventUnitPixel": 0}
 FLAGS = {"cmd": 0x100000, "shift": 0x20000, "alt": 0x80000, "ctrl": 0x40000, "fn": 0x800000}
 MODIFIER_NAMES = {"cmd": "cmd", "command": "cmd", "meta": "cmd", "⌘": "cmd", "win": "cmd", "super": "cmd",
                   "shift": "shift", "⇧": "shift", "alt": "alt", "option": "alt", "opt": "alt", "⌥": "alt",
@@ -254,6 +255,14 @@ class MacInput:
         self._mouse("kCGEventMouseMoved", x, y)
         q = self.q
         ev = q.CGEventCreateScrollWheelEvent(None, _n(q, "kCGScrollEventUnitLine"), 2, -int(down), -int(right))
+        self._post(ev)
+
+    def scroll_pixels(self, x: float, y: float, up: int = 0) -> None:
+        """Smooth scrolling by pixels (the gestures): positive `up` scrolls the page up."""
+        self.require()
+        self._mouse("kCGEventMouseMoved", x, y)
+        q = self.q
+        ev = q.CGEventCreateScrollWheelEvent(None, _n(q, "kCGScrollEventUnitPixel"), 2, int(up), 0)
         self._post(ev)
 
     def press(self, combo: str) -> None:

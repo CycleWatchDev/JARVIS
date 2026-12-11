@@ -20,6 +20,7 @@ from .mac_control import MacInput, window_under
 
 log = logging.getLogger(__name__)
 SCROLL_RUN = 0.6          # s between notches that still count as the same scroll (as on Windows)
+NOTCH_PX = 40             # pixels for one wheel notch: about Windows' three lines of text
 RECHECK = 5.0             # s between permission checks while Accessibility is off
 
 
@@ -104,9 +105,10 @@ class MacActions:
             return None
         return None if w is None else w.get("kCGWindowNumber", id(w))
 
-    def scroll(self, notches: int) -> None:
-        n = max(-10, min(10, int(notches)))
-        if not n or not self._ok():
+    def scroll(self, notches: float) -> None:
+        """+ up, - down, in wheel notches (fractions too), sent as pixels so the page glides."""
+        px = int(round(max(-10.0, min(10.0, float(notches))) * NOTCH_PX))
+        if not px or not self._ok():
             return
         win, now = self._window_under_cursor(), self.clock()
         if win is None:
@@ -118,7 +120,7 @@ class MacActions:
             self._scroll_win = win
         self._scroll_t = now
         x, y = self.ctl.cursor()
-        self.ctl.scroll(x, y, down=-n)             # + notches is up, like the Windows wheel
+        self.ctl.scroll_pixels(x, y, up=px)        # + notches is up, like the Windows wheel
 
     def pause_media(self) -> None:
         if self._media is not None:

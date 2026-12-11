@@ -19,6 +19,13 @@ def _all_connectors(monkeypatch):
     monkeypatch.setenv("JARVIS_CONNECTORS", "all")     # the connector switch has its own tests
 
 
+@pytest.fixture
+def windows_rules(monkeypatch):
+    """These test Windows-MCP's rules as they are on Windows, whatever computer runs the tests: on a
+    Mac, a click whose app can't be told asks instead (tests/test_macos_*.py test that side)."""
+    monkeypatch.setattr("sys.platform", "win32")
+
+
 def act(tool, args=None):
     return decide(tool, args or {}).action
 
@@ -130,7 +137,7 @@ def test_rule5_forget_note_asks_first():
     (W + "Shortcut", {"shortcut": "ctrl+d"}, CONFIRM),              # Outlook delete
     (W + "Click", {"loc": [10, 20]}, ALLOW),
 ])
-def test_rule6_enter_send_delete_keys_ask_first(tool, args, expect):
+def test_rule6_enter_send_delete_keys_ask_first(tool, args, expect, windows_rules):
     assert act(tool, args) == expect
 
 
@@ -295,7 +302,7 @@ def test_rule10_card_numbers_are_refused(tool, args):
     assert d.action == DENY and "card numbers" in d.reason
 
 
-def test_rule10_other_numbers_are_fine():
+def test_rule10_other_numbers_are_fine(windows_rules):
     assert luhn_card(CARD) and not luhn_card("4111 1111 1111 1112") and not luhn_card("555-555-0100")
     assert act(W + "Type", {"loc": [1234, 5678], "text": "Room 4111, call 555-555-0100"}) == ALLOW
     assert act(W + "MultiSelect", {"locs": [[1111, 1111], [1111, 1111]]}) == ALLOW
@@ -418,7 +425,7 @@ def test_taint_typing_saving_and_account_changes_need_a_yes(tool, args):
 ])
 @pytest.mark.parametrize("source", [(W + "Snapshot", {}), (J + "list_work", {}),
                                     ("WebFetch", {"url": "https://x.example"})])
-def test_taint_plain_navigation_stays_automatic(tool, args, source):
+def test_taint_plain_navigation_stays_automatic(tool, args, source, windows_rules):
     """'Play a YouTube video' used to ask before every click and window switch once JARVIS had looked
     at the screen. Moving around the laptop can't send, delete, type or run anything."""
     t = Turn()
@@ -480,7 +487,7 @@ def test_taint_send_delete_command_refused_outright(tool, args):
     assert d.action == DENY and "your Gmail" in d.reason and "own words" in d.reason
 
 
-def test_taint_resets_for_a_new_request():
+def test_taint_resets_for_a_new_request(windows_rules):
     t = Turn()
     t.saw("WebFetch", {"url": "https://x.example"})
     assert t.decide(GMAIL + "send_message", {}).action == DENY
@@ -506,7 +513,7 @@ class Recorder:
         return self.answer
 
 
-def test_taint_in_the_permission_handler():
+def test_taint_in_the_permission_handler(windows_rules):
     """The handler records the taint the moment a reading tool is allowed, so the next call in the
     same request is already covered, then refuses sends without even asking."""
     from jarvis.agent import make_permission_handler

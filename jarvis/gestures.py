@@ -319,6 +319,13 @@ def thumb_gap(lm) -> float:
     return min(_d3(tip, lm[i]) for i in INDEX_JOINTS) / hand_scale(lm)
 
 
+def pinching(lm, f: float = 1.0) -> bool:
+    """The thumb on a pointing finger that the pinch has bent (or that let another finger lift a
+    little), but not folded into a fist: the finger's tip is still well away from the wrist."""
+    w = lm[WRIST]
+    return thumb_gap(lm) < THUMB_OPEN / f and _d(lm[INDEX_TIP], w) >= 0.75 * _d(lm[INDEX_PIP], w)
+
+
 def palm_center(lm) -> tuple[float, float]:
     return (sum(lm[i][0] for i in PALM_POINTS) / len(PALM_POINTS),
             sum(lm[i][1] for i in PALM_POINTS) / len(PALM_POINTS))
@@ -526,10 +533,23 @@ ACTION_NAMES = ("wake", "move_cursor", "mouse_down", "mouse_up", "scroll", "paus
 
 LOST_AFTER = 0.35        # s without a hand before everything lets go
 CLICK_COOLDOWN = 0.3
+# A quick tap seen in a single frame still clicks when frames are far apart (battery, a busy laptop:
+# that one frame stood for at least TAP_MIN_DT of real time) and the thumb was clearly on the finger.
+# At the full 30 frames a second, one frame alone is still treated as a flicker.
+TAP_MIN_DT, TAP_DEEP = 0.045, 0.8    # 30 fps frames are 33 ms apart: under the minimum
 CONFIRM_GRACE = 0.75     # s after a confirmation closes before clicks come back
 CLICK_LOOKBACK = 0.15    # s before the thumb moved: moving it tugs the hand, so press where it was
 HOLD_DEADZONE = 30       # px the hand must move, button held, before the press turns into a drag
-SCROLL_ARM, SCROLL_STEP, SCROLL_MAX = 0.15, 0.02, 5
+SCROLL_ARM, SCROLL_STEP, SCROLL_MAX = 0.15, 0.02, 3   # s to settle; picture-heights per notch; per frame
+SCROLL_QUANTUM = 0.25    # notches: scrolls go out in quarter notches, so the page glides
+# A quicker stroke scrolls farther (like mouse acceleration): from ACCEL_FROM picture-heights a second
+# the distance counts up to ACCEL_MAX times. Slow moves stay precise.
+SCROLL_ACCEL_FROM, SCROLL_ACCEL_SPAN, SCROLL_ACCEL_MAX = 0.3, 0.5, 2.5
+# Hold to keep scrolling: two fingers held still well above (or below) where the scroll started keep
+# the page moving, faster the farther away; back near the start stops it (and never scrolls back).
+HOLD_ZONE, HOLD_AFTER, HOLD_STILL = 0.12, 0.4, 0.12   # picture-heights; s held; picture-heights a second
+HOLD_STOP = 0.6          # x HOLD_ZONE: this close to the start, holding ends
+HOLD_GAIN, HOLD_MAX = 30.0, 10.0                    # notches a second per picture-height; at most
 SCROLL_EDGE = 0.06       # near the top/bottom of the picture the hand is half out of view: no scroll
 SCROLL_FAST = 1.2        # picture-heights a second: faster is the hand dropping away, not a scroll
 MOTION_GAP = 0.3         # s a wave may lose the open hand (motion blur) before it starts over
@@ -588,7 +608,9 @@ class GestureController:
         self.cursor = CursorFilter(mirror=mirror)
         self._scroll_filter = OneEuro(3.0, 0.3)
         self._debounce = PoseDebouncer()
-        self._thumb_deb = PoseDebouncer(hold=0.04, frames=2)
+        # two frames in a row: at 30 frames a second they're 33 ms apart, so the hold is 30 ms (a
+        # 40 ms hold needed a third frame and missed quick taps)
+        self._thumb_deb = PoseDebouncer(hold=0.03, frames=2)
         self._lock = threading.Lock()
         self._was_on = False
         self._rect: Rect = DEFAULT_RECT
@@ -632,12 +654,15 @@ class GestureController:
         self._thumb_deb.reset()
         self._thumb_raw = "open"
         self._thumb_moved_at = 0.0           # when the thumb last started onto / off the finger
+        self._tap: list | None = None        # [start t, frames, smallest gap, last open t] of a thumb-on
+        self._thumb_open_at = -1e9           # the last frame that saw the thumb off the finger
         self._scroll_last: tuple[float, float] | None = None
         self._pressed = False
         self._press_at: tuple[int, int] | None = None
         self._press_ref: tuple[int, int] | None = None
         self._press_moving = False
         self._scroll_ref: float | None = None
+        self._scroll_reset()
         self._scroll_filter.reset()
         self._palm_fired = False
         self.cursor.reset()
@@ -760,6 +785,8 @@ class GestureController:
 
         prev = self._pose
         raw = classify_pose(lm, sensitivity=sens)
+        if prev == "point" and raw in ("fist", "none") and pinching(lm, f):
+            raw = "point"            # a pinch bent the finger or lifted another: still pointing
         if raw != self._raw_prev:
             self._shape_at = t
         self._raw_prev = raw
@@ -778,15 +805,32 @@ class GestureController:
             if thumb != self._thumb_raw:
                 self._thumb_raw, self._thumb_moved_at = thumb, t
             before = self._thumb_deb.pose
+            tap = None
+            if thumb == "closed" and before != "closed":
+                if self._tap is None:
+                    self._tap = [t, 0, gap, self._thumb_open_at]
+                self._tap[1] += 1
+                self._tap[2] = min(self._tap[2], gap)
+            elif thumb != "closed":
+                tap, self._tap = self._tap, None
             now_thumb = self._thumb_deb.update(thumb, t)
+            if thumb == "open":
+                self._thumb_open_at = t
             ax, ay = aim_point(lm)
             sx, sy = self.cursor.update(ax, ay, t, self._rect)
             if "point" in on:
                 with self._lock:
                     self._pointer = (sx, sy, t)
             if before == "open" and now_thumb == "closed":
+                self._tap = None
                 self._press(t, on, blocked)          # only a thumb that was off and comes on clicks
             elif now_thumb == "open":
+                # one frame saw it: it counts when that frame stood for a real stretch of time (the
+                # thumb wasn't seen off for TAP_MIN_DT either side: slow camera or a dropped frame)
+                if (before == "open" and tap is not None and tap[1] == 1
+                        and max(tap[0] - tap[3], t - tap[0]) >= TAP_MIN_DT
+                        and tap[2] < TAP_DEEP * THUMB_CLOSE / f):
+                    self._press(t, on, blocked, since=tap[0])     # a quick tap between two frames
                 self._release()
             if "point" in on and thumb == now_thumb:   # the thumb mid-move: hold still
                 if self._pressed:
@@ -795,7 +839,7 @@ class GestureController:
                     self._move(sx, sy, t)
 
         # two fingers up: scroll by moving the hand up or down
-        if pose == "scroll" and "scroll" in on and not blocked:
+        if pose == "scroll" and raw == "scroll" and "scroll" in on and not blocked:
             self._scroll(lm, t, f)
 
         # a loosely open hand swinging side to side: the wave (motion blur may spoil a frame or two)
@@ -835,11 +879,11 @@ class GestureController:
             self._call("move_cursor", *aim)
             self._last_cursor = aim
 
-    def _press(self, t: float, on: set, blocked: bool) -> None:
+    def _press(self, t: float, on: set, blocked: bool, since: float | None = None) -> None:
         if "click" not in on or blocked or t - self._last_click < CLICK_COOLDOWN:
             return
         if "point" in on:
-            self._back_to_aim(self._thumb_moved_at)
+            self._back_to_aim(self._thumb_moved_at if since is None else since)
         pos = self._clear_pos()
         if pos is None:
             return                                   # not over JARVIS's windows, and not blind
@@ -868,22 +912,64 @@ class GestureController:
         self._call("move_cursor", x, y)
         self._last_cursor = (x, y)
 
+    def _scroll_reset(self) -> None:
+        self._scroll_anchor: float | None = None   # where this scroll started (filtered picture y)
+        self._scroll_hold = False                  # hold-to-keep-scrolling is on
+        self._scroll_still: float | None = None    # since when the hand has been still, away from the start
+        self._scroll_acc = 0.0                     # notches owed by the hold, not sent yet
+        self._scroll_v = 0.0                       # smoothed hand speed, picture-heights a second
+        self._scroll_dir = 0                       # +1 / -1 once a hold scrolled up / down this run
+
     def _scroll(self, lm, t: float, f: float) -> None:
         raw_y = (lm[INDEX_TIP][1] + lm[MIDDLE_TIP][1]) / 2
         y = self._scroll_filter(raw_y, t)
         last, self._scroll_last = self._scroll_last, (t, raw_y)
-        fast = last is not None and t > last[0] and abs(raw_y - last[1]) / (t - last[0]) > SCROLL_FAST
+        dt = t - last[0] if last is not None and t > last[0] else 0.0
+        speed = abs(raw_y - last[1]) / dt if dt else 0.0
+        fast = speed > SCROLL_FAST
         edge = not (SCROLL_EDGE < raw_y < 1 - SCROLL_EDGE)
         if self._scroll_ref is None or t - self._pose_since < SCROLL_ARM or fast or edge:
             self._scroll_ref = y                     # start over from here: dropping the hand away
-            return                                   # or leaving the picture never scrolls
-        step = SCROLL_STEP * f
-        n = int((self._scroll_ref - y) / step)       # image y grows downwards: hand up = scroll up
+            self._scroll_reset()                     # or leaving the picture never scrolls
+            self._scroll_anchor = y
+            return
+        self._scroll_v = 0.7 * self._scroll_v + 0.3 * speed
+        q, step = SCROLL_QUANTUM, SCROLL_STEP * f
+        off = self._scroll_anchor - y                # + = the hand is above where it started
+
+        # moving: image y grows downwards, so hand up = scroll up; quicker strokes go farther
+        gain = 1.0 + min(SCROLL_ACCEL_MAX - 1.0, max(0.0, (self._scroll_v - SCROLL_ACCEL_FROM) / SCROLL_ACCEL_SPAN))
+        moved = (self._scroll_ref - y) / step
+        zone = HOLD_ZONE * f
+        if self._scroll_dir and off * self._scroll_dir < -HOLD_STOP * zone:
+            self._scroll_dir = 0                     # past the start the other way: a new direction
+        if self._scroll_dir and moved * self._scroll_dir < 0:
+            self._scroll_ref, moved = y, 0.0         # coming back after a hold: never scroll back
+        n_move = max(-SCROLL_MAX, min(SCROLL_MAX, math.trunc(moved * gain / q) * q))
+        if n_move:
+            self._scroll_ref -= n_move / gain * step
+
+        # holding still away from the start: keep scrolling
+        if abs(off) <= HOLD_STOP * zone:
+            self._scroll_hold, self._scroll_still, self._scroll_acc = False, None, 0.0
+        elif abs(off) > zone and self._scroll_v < HOLD_STILL:
+            if self._scroll_still is None:
+                self._scroll_still = t
+            if t - self._scroll_still >= HOLD_AFTER:
+                self._scroll_hold, self._scroll_dir = True, (1 if off > 0 else -1)
+        elif not self._scroll_hold:
+            self._scroll_still = None
+        n_hold = 0.0
+        if self._scroll_hold:
+            rate = min(HOLD_MAX, HOLD_GAIN * (abs(off) - HOLD_STOP * zone))
+            self._scroll_acc += math.copysign(rate, off) * dt
+            n_hold = math.trunc(self._scroll_acc / q) * q
+            self._scroll_acc -= n_hold
+
+        n = max(-SCROLL_MAX, min(SCROLL_MAX, n_move + n_hold))
         if n:
-            n = max(-SCROLL_MAX, min(SCROLL_MAX, n))
             self._call("scroll", n)
-            self._scroll_ref -= n * step
-            self._fired("scroll", t, notches=n)
+            self._fired("scroll", t, notches=n, held=self._scroll_hold)
 
     def _wave_step(self, lm, t: float, f: float, on: set) -> None:
         self._open_last = t
@@ -906,8 +992,10 @@ class GestureController:
             self._release()
             self._thumb_deb.reset()
             self._thumb_raw = "open"
+            self._tap = None
         if prev == "scroll":
             self._scroll_ref = self._scroll_last = None
+            self._scroll_reset()
             self._scroll_filter.reset()
         if pose == "palm" and t - self._last_wave > 1.0:
             self._palm_fired = False

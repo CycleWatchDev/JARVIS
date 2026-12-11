@@ -154,6 +154,24 @@ must fail **closed** (ask or refuse) on the Mac before the matching feature is t
   - On Windows, the committed and new rules gave the same answer and question for ~11,700 generated
     calls; on the Mac, 785 calls changed, every one stricter.
 
+- **Gestures, both systems (`tests/test_gestures_feel.py`).**
+  - Clicking: a quick tap counts after two frames (the 40 ms hold needed three at 30 fps); a tap seen
+    in one frame counts when that frame stood for 45 ms or more (slow camera, dropped frame) and the
+    thumb was clearly on the finger; a pinch that bends the finger into a fist shape stays pointing
+    (a real fist still never clicks). In 300 simulated sessions (10-30 fps, 15% dropped frames, a
+    shaky hand): normal taps 81.3% -> 99.9% clicked, quick taps 22.5% -> 94.2%; pointing alone never
+    clicks.
+  - Scrolling: quarter-notch steps (pixels on a Mac, so the page glides), at most 3 notches a frame
+    (was 5); quicker strokes go farther; two fingers held still well above or below where the scroll
+    started keep scrolling (bring the hand back to stop; it never scrolls back); only frames that
+    really show two fingers scroll. A Mac notch is now 40 px, about Windows' three lines (it was one
+    line, a third the speed).
+- **Whole suite on a Mac.** Tests of Windows-only rules set `sys.platform` to win32 themselves;
+  Windows-only features skip; `gesture_actions.py` imports without `ctypes.wintypes`. As a pretend Mac
+  (sys.platform darwin from collection on) 1185 pass and 10 skip; the other 21 need what only a real
+  Mac has (Unix sockets for the Claude-app bridge, fcntl, Playwright's Mac driver). The GitHub check
+  now requires the whole suite on the Mac as well.
+
 ## Known Mac differences to plan for
 
 - **Permissions:** macOS asks once for the microphone, camera, screen recording, accessibility and

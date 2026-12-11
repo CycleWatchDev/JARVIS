@@ -205,11 +205,11 @@ def test_workflow_runs_windows_and_mac():
     code = "\n".join(line for line in wf.splitlines() if not line.lstrip().startswith("#"))
     for secret in ("secrets.", "settings.cfg", "SCHOOLOGY", "ANTHROPIC"):
         assert secret not in code, secret
-    mac_required = wf[wf.index("Mac tests (must pass)"):wf.index("Full suite (not required yet)")]
+    mac = wf[wf.index("runs-on: macos-latest"):]
     for n in range(1, 7):
-        assert f"tests/test_macos_stage{n}.py" in mac_required
-    assert "continue-on-error: true" in wf[wf.index("Full suite (not required yet)"):]
-    assert "continue-on-error" not in wf[:wf.index("Full suite (not required yet)")]   # Windows is required
+        assert f"tests/test_macos_stage{n}.py" in mac
+    assert "continue-on-error" not in wf                    # every test is required on both systems
+    assert mac.rstrip().endswith("run: python -m pytest -q")    # the whole suite runs on the Mac too
 
 
 def test_workflow_lists_files_that_exist():

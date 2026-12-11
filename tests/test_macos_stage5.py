@@ -110,7 +110,7 @@ class Q:
         ev["clicks"] = value
 
     def CGEventCreateScrollWheelEvent(self, src, unit, count, dy, dx):
-        return {"scroll": (dy, dx)}
+        return {"scroll": (dy, dx), "unit": unit}
 
     def CGEventPost(self, tap, ev):
         self.posted.append(ev)
@@ -163,7 +163,7 @@ def test_scroll_is_up_for_positive_and_stays_in_its_window():
     q = Q(windows=[WIN])
     a = actions(q)
     a.scroll(2)
-    assert q.posted[-1] == {"scroll": (2, 0)}                 # + is up, like the Windows wheel
+    assert q.posted[-1] == {"scroll": (2 * mg.NOTCH_PX, 0), "unit": 0}   # + is up, in pixels: it glides
     q.windows = [other]                                      # the pointer is now over another window
     a.tick(0.1)
     n = len(q.posted)
@@ -171,7 +171,13 @@ def test_scroll_is_up_for_positive_and_stays_in_its_window():
     assert len(q.posted) == n                                # same run: stopped
     a.tick(1.0)
     a.scroll(-1)
-    assert q.posted[-1] == {"scroll": (-1, 0)}               # a new run starts in the new window
+    assert q.posted[-1] == {"scroll": (-mg.NOTCH_PX, 0), "unit": 0}       # a new run starts in the new window
+    a.tick(1.0)
+    a.scroll(0.25)
+    assert q.posted[-1] == {"scroll": (mg.NOTCH_PX // 4, 0), "unit": 0}   # a quarter notch is a quarter
+    n = len(q.posted)
+    a.scroll(0.001)
+    assert len(q.posted) == n                                          # under a pixel: nothing
 
 
 def test_no_window_under_the_pointer_no_scroll():

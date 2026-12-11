@@ -18,8 +18,12 @@ import ctypes
 import logging
 import os
 import time
-from ctypes import wintypes
 from typing import Callable
+
+try:
+    from ctypes import wintypes          # for the Windows calls below (they only run on Windows)
+except (ImportError, ValueError):        # older Pythons can't import it elsewhere
+    wintypes = None
 
 log = logging.getLogger(__name__)
 
@@ -36,20 +40,23 @@ GA_ROOT = 2
 SCROLL_RUN = 0.6          # s between notches that still count as the same scroll
 
 ULONG_PTR = ctypes.c_size_t
+# Windows' LONG, DWORD and WORD by their exact sizes (the same layout as ctypes.wintypes), so this file
+# also imports on a Mac, where the tests load it and older Pythons can't import ctypes.wintypes.
+LONG, DWORD, WORD = ctypes.c_int32, ctypes.c_uint32, ctypes.c_uint16
 
 
 class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
-                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+    _fields_ = [("dx", LONG), ("dy", LONG), ("mouseData", DWORD),
+                ("dwFlags", DWORD), ("time", DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
 class KEYBDINPUT(ctypes.Structure):
-    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
-                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+    _fields_ = [("wVk", WORD), ("wScan", WORD), ("dwFlags", DWORD),
+                ("time", DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
 class HARDWAREINPUT(ctypes.Structure):
-    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+    _fields_ = [("uMsg", DWORD), ("wParamL", WORD), ("wParamH", WORD)]
 
 
 class _INPUTUNION(ctypes.Union):
@@ -58,7 +65,7 @@ class _INPUTUNION(ctypes.Union):
 
 class INPUT(ctypes.Structure):
     _anonymous_ = ("u",)
-    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+    _fields_ = [("type", DWORD), ("u", _INPUTUNION)]
 
 
 def _key(vk: int, up: bool = False) -> INPUT:
@@ -137,9 +144,11 @@ class WindowsActions:
         hwnd = self.user32.WindowFromPoint(wintypes.POINT(*pos))
         return self.user32.GetAncestor(hwnd, GA_ROOT) if hwnd else None
 
-    def scroll(self, notches: int) -> None:
-        n = max(-10, min(10, int(notches)))
-        if not n:
+    def scroll(self, notches: float) -> None:
+        """+ up, - down, in wheel notches; fractions scroll smoothly (a quarter notch is 30 of the
+        wheel's 120 units, which apps add up like a high-resolution wheel)."""
+        delta = int(round(max(-10.0, min(10.0, float(notches))) * WHEEL_DELTA))
+        if not delta:
             return
         win, now = self._window_under_cursor(), self.clock()
         if win is None:
@@ -150,7 +159,7 @@ class WindowsActions:
         if now - self._scroll_t >= SCROLL_RUN or self._scroll_win is None:
             self._scroll_win = win                 # a new run of scrolling: this window
         self._scroll_t = now
-        self._send([_mouse(MOUSEEVENTF_WHEEL, n * WHEEL_DELTA)])
+        self._send([_mouse(MOUSEEVENTF_WHEEL, delta)])
 
     def pause_media(self) -> None:
         self._chord(VK_MEDIA_PLAY_PAUSE)

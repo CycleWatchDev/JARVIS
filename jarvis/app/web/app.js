@@ -750,7 +750,7 @@
   const GESTURE_CARDS = [
     { k: "point", icon: "g_point", n: "Point", how: "Index finger up, the others curled. Move your hand.", does: "Moves the pointer. Ask “what's this?” and JARVIS looks where you point." },
     { k: "click", icon: "g_pinch", n: "Click", how: "While pointing, touch your thumb to your pointing finger (a pinch, or tucked against its side), then lift it. Keep it there and move to drag.", does: "Clicks where you were aiming; held, it highlights and drags. The pointer holds still while your thumb moves." },
-    { k: "scroll", icon: "g_two", n: "Two fingers", how: "Point at what to scroll, then raise your middle finger too and move your hand slowly up or down.", does: "Scrolls what you were pointing at, and only that window. Dropping your hand doesn't scroll." },
+    { k: "scroll", icon: "g_two", n: "Two fingers", how: "Point at what to scroll, then raise your middle finger too and move your hand up or down. To keep going, hold your hand still well above or below where you started; bring it back to stop.", does: "Scrolls what you were pointing at, and only that window: a quicker move goes farther, a slow one is precise. Dropping your hand doesn't scroll." },
     { k: "palm", icon: "g_palm", n: "Open palm", how: "Hold an open hand still for a moment.", does: "Stops JARVIS talking and pauses music." },
     { k: "wave", icon: "g_palm", n: "Wave", how: "Wave an open hand side to side.", does: "Wakes JARVIS, like “Hey Jarvis”." },
   ];

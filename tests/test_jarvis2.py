@@ -29,6 +29,7 @@ from jarvis.voice import SentenceSplitter, speakable, YES, NO
 ])
 def test_policy(tool, args, expect, monkeypatch):
     monkeypatch.setenv("JARVIS_CONNECTORS", "all")     # these test the send/read/money rules
+    monkeypatch.setattr("sys.platform", "win32")        # Windows-MCP's rules, as on Windows
     assert decide(tool, args).action == expect
 
 

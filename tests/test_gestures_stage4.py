@@ -1094,6 +1094,8 @@ def _win(**kw):
     return WindowsActions(user32=u, pid=999), u
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_cursor_and_screen():
     a, u = _win()
     a.move_cursor(12.6, 30)
@@ -1102,6 +1104,8 @@ def test_windows_cursor_and_screen():
     assert a.screen_rect() == (0, 0, 2560, 1440)
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_press_and_release_never_stick_or_double():
     a, u = _win()
     a.mouse_up()                                          # nothing held: nothing sent
@@ -1113,6 +1117,8 @@ def test_windows_press_and_release_never_stick_or_double():
     assert u.inputs == [("mouse", 0x2), ("mouse", 0x4)]
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_scroll_stays_in_the_window_it_started_in():
     a, u = _win()
     clock = [100.0]
@@ -1133,6 +1139,8 @@ def test_windows_scroll_stays_in_the_window_it_started_in():
     assert len(sent) == 2
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_scroll_uses_the_wheel():
     a, u = _win()
     sent = []
@@ -1144,12 +1152,16 @@ def test_windows_scroll_uses_the_wheel():
     assert sent == [(0x800, 240), (0x800, -120), (0x800, 1200)]
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_media_key():
     a, u = _win()
     a.pause_media()
     assert u.inputs == [("key", 0xB3, 1), ("key", 0xB3, 3)]
 
 
+@pytest.mark.skipif(__import__("jarvis.gesture_actions").gesture_actions.wintypes is None,
+                    reason="Windows mouse code: needs ctypes.wintypes")
 def test_windows_wake_and_hush_use_the_apps_callbacks():
     seen = []
     a = WindowsActions(user32=FakeUser32(), wake=lambda: seen.append("wake"),
