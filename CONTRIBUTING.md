@@ -1,6 +1,6 @@
 # Contributing to JARVIS
 
-Thanks for helping. Bug reports, ideas and code changes are all welcome.
+Thanks for helping. Bug reports, ideas and code changes are all welcome. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Report a bug or suggest an idea
 
