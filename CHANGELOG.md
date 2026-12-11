@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Show me how**: say or type "Show me how to make a chart in Excel" (or pick it on the home screen or the command bar) and JARVIS teaches you on your own screen: it says one step, rings the spot, and waits while you do it yourself, then checks and gives the next. It never clicks for you unless you say "do it for me". "Hey Jarvis" stops it.
+- A shorter sidebar: five groups with tabs instead of a long row of icons.
 - **Report a problem** (Settings > App): puts together JARVIS's version, your kind of computer and the end of its log, with links, emails, phone numbers and your user folder hidden. You read it all first; it goes on your clipboard and GitHub's bug form opens, and you paste it and press Submit yourself.
 
 ### Changed

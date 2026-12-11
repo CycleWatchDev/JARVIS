@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -273,6 +274,8 @@ class AppUI:
         if state == "thinking" and line and line.strip():
             msg_id = self._add_chat("you", line.strip())
             self._last_reply = ""
+            if not self.hidden and wants_guide(line):
+                self.shrink()                     # "Show me how": step aside so JARVIS sees your screen, not itself
         elif state == "speaking" and line:
             if self.state != "speaking" or not self.chat or self.chat[-1]["who"] != "jarvis":
                 self._add_chat("jarvis", "")
@@ -928,6 +931,16 @@ def pages_version() -> str:
             h.update(f.relative_to(WEB).as_posix().encode())
             h.update(f.read_bytes())
     return h.hexdigest()[:16]
+
+
+GUIDE_WORDS = re.compile(r"^\s*(?:hey\s+)?(?:jarvis[,.!]?\s*)?(?:can you\s+|could you\s+|please\s+)?"
+                         r"(?:show me how|walk me through|teach me (?:how )?to)\b", re.I)
+
+
+def wants_guide(text: str) -> bool:
+    """A "Show me how" request (jarvis/guide.py)? The app then shrinks to the orb so it doesn't cover
+    the screen JARVIS guides you on."""
+    return bool(GUIDE_WORDS.match(str(text or "")))
 
 
 def _version() -> str:

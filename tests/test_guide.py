@@ -171,3 +171,41 @@ def test_jarvis_is_told_to_guide_not_do():
     section = p.split('"Show me how"')[1].split("\n- To play a video")[0]
     assert "wait_for_user" in section and "point_on_screen" in section and "ONE short step" in section
     assert "Never click or type for them" in section and "do it for me" in section
+
+
+# ------------------------------------------------------------------ finding it in the app
+
+def test_show_me_how_requests_move_the_app_aside():
+    from jarvis.app import wants_guide
+    for yes in ("Show me how to make a chart in Excel", "Jarvis, show me how to print", "hey jarvis show me how",
+                "Can you walk me through setting up Wi-Fi?", "teach me how to use Photoshop", "Teach me to crop"):
+        assert wants_guide(yes), yes
+    for no in ("What's due this week?", "show me my files", "open Excel", "", None, "how do I show my screen"):
+        assert not wants_guide(no), no
+
+
+def test_the_app_shrinks_to_the_orb_for_a_spoken_show_me_how():
+    import jarvis.app as app_mod
+    ui = app_mod.AppUI.__new__(app_mod.AppUI)
+    calls = []
+    ui.hidden, ui.chat, ui.state, ui.line, ui._last_reply = False, [], "idle", "", ""
+    ui._add_chat = lambda who, text: calls.append(("chat", text)) or 1
+    ui.shrink = lambda: calls.append("shrink")
+    ui.queue = type("Q", (), {"tick": lambda self, s, r: None})()
+    try:
+        ui.set("thinking", "Show me how to make a chart")
+    except Exception:
+        pass                                          # the page push after it needs a real window
+    assert "shrink" in calls
+    calls.clear()
+    try:
+        ui.set("thinking", "What's due this week?")
+    except Exception:
+        pass
+    assert "shrink" not in calls
+
+
+def test_the_app_has_a_way_in():
+    js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.js").read_text(encoding="utf-8")
+    assert '"Show me how to…"' in js and 'name: "Show me how…"' in js
+    assert "api().shrink()" in js.split("function send(v)")[1].split("function addMsg")[0]

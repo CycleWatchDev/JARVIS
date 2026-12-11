@@ -101,14 +101,27 @@
     const hello = el("div", "hello");
     hello.append(el("h1", null, greeting() + "."), el("p", null, "Ask me anything, give me a job, or say “Hey Jarvis”."));
     const sug = el("div", "suggest");
-    ["What's due this week?", "Open my history notes", "Summarize my unread email", "Plan my week"].forEach((s) => {
+    ["Show me how to…", "What's due this week?", "Summarize my unread email", "Plan my week"].forEach((s) => {
       const b = el("button", null, s);
-      b.onclick = () => { $("askIn").value = s; $("askIn").focus(); };
+      b.onclick = () => (s === "Show me how to…" ? showMeHow() : ($("askIn").value = s, $("askIn").focus()));
       sug.append(b);
     });
     hello.append(sug);
     box.append(hello);
     chatEmpty = true;
+  }
+  // "Show me how" (jarvis/guide.py): JARVIS guides you step by step on your own screen. It looks at
+  // the screen the mouse is on, so the app shrinks to the orb first instead of covering it.
+  const SHOW_ME = /^\s*(jarvis,?\s*)?(show me how|walk me through|teach me (how )?to)\b/i;
+  function showMeHow(task) {
+    if (task && task.trim()) { send(task.trim()); return; }
+    $("askIn").value = "Show me how to "; $("askIn").focus();
+    toast("Say what you want to learn, e.g. \"make a chart in Excel\". JARVIS will step aside and point.");
+  }
+  function send(v) {
+    if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return; }
+    if (SHOW_ME.test(v)) { toast("Guiding you on your screen. Say \"Hey Jarvis\" to stop."); api().shrink(); }
+    api().submit(v);
   }
   function addMsg(who, text) {
     const box = $("chat");
@@ -1045,6 +1058,8 @@
     { name: "Ask JARVIS", sub: "Send what you typed", run: (q) => q && api().submit(q), needs: true },
     { name: "Add to task queue", sub: "Do it after the current job", run: async (q) => { if (q) { await api().queue_add(q); toast("Added to the queue"); } }, needs: true },
     { name: "Text someone", sub: "You see exactly what's sent first.", run: () => openPanel("text"), prefix: "text" },
+    { name: "Show me how…", sub: "JARVIS guides you step by step on your screen; you do the clicking", prefix: "show me",
+      run: (q) => showMeHow(SHOW_ME.test(q || "") ? q : "") },
     { name: "What's due this week?", run: () => api().submit("What's due this week?") },
     { name: "What's on my screen?", run: () => api().submit("What's on my screen?") },
     { name: "Summarize my unread email", run: () => openPanel("gmail") },
@@ -1124,8 +1139,7 @@
       if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { api().stop(); return; }
       const v = $("askIn").value.trim();
       if (!v) return;
-      if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); }
-      else api().submit(v);
+      send(v);
       $("askIn").value = "";
     });
     $("send").addEventListener("click", (e) => {
