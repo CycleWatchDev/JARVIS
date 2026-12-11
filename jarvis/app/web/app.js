@@ -839,6 +839,9 @@
     const upd = settingRow(body, "Version", "JARVIS");
     const updBtn = el("button", "mini", "Check now"); updBtn.onclick = checkUpdateNow;
     upd.append(updBtn);
+    const rep = settingRow(body, "Report a problem", "Puts together what's needed to fix it, with private details hidden. You see it all first, and you submit it on GitHub yourself.");
+    const repBtn = el("button", "mini", "Report"); repBtn.onclick = reportProblem;
+    rep.append(repBtn);
     api().update_info().then((i) => { const t = upd.querySelector(".t2"); if (t && i) t.textContent = "JARVIS " + i.current; }).catch(() => {});
 
     const pages = s.pages || {};
@@ -1185,6 +1188,44 @@
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
     setTimeout(loadUpdate, 15000);
     setInterval(loadUpdate, 600000);
+  }
+
+  // ------------------------------------------------------------------ Report a problem (jarvis/report.py)
+  // You read the whole report first; it goes on your clipboard and GitHub's bug form opens. You paste
+  // it and press Submit yourself: JARVIS sends nothing.
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* try the old way */ }
+    const ta = el("textarea"); ta.value = text; ta.style.cssText = "position:fixed;left:-9999px;top:0";
+    document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove(); return ok;
+  }
+  async function reportProblem() {
+    let r = null;
+    try { r = await within(api().report_preview(), 8000, null); } catch (e) { r = null; }
+    if (!r) { toast("Couldn't put the report together."); return; }
+    const wrap = el("div"); wrap.id = "reportModal";
+    wrap.style.cssText = "position:fixed;inset:0;z-index:62;display:grid;place-items:center;background:rgba(1,4,7,.6);backdrop-filter:blur(6px)";
+    const box = el("div", "dialog"); box.style.width = "min(720px, 92vw)";
+    const note = el("p", null, "Read it first: GitHub issues are public. Links, emails, phone numbers and your user folder are hidden already; " +
+      "delete anything else you don't want to share. Copy and open GitHub puts it on your clipboard and opens the bug form: " +
+      "describe what happened, paste this into \"Error message\", and press Submit yourself.");
+    const ta = el("textarea"); ta.value = r.text; ta.spellcheck = false;
+    ta.style.cssText = "width:100%;height:46vh;resize:vertical;margin:0 0 16px;padding:10px;border-radius:10px;border:1px solid var(--line);" +
+      "background:rgba(0,0,0,.35);color:var(--text);font:12px/1.45 var(--mono);user-select:text";
+    const btns = el("div", "btns");
+    const no = el("button", "btn", "Cancel"), go = el("button", "btn", "Copy and open GitHub");
+    no.onclick = () => wrap.remove();
+    go.onclick = async () => {
+      const copied = await copyText(ta.value);
+      try { await api().report_open(); } catch (e) { /* the page can still be opened by hand */ }
+      wrap.remove();
+      toast(copied ? "Copied. Paste it into the bug form on GitHub." : "Couldn't copy: select the text, copy it, and paste it on GitHub.");
+    };
+    btns.append(no, go);
+    box.append(el("h3", null, "Report a problem"), note, ta, btns);
+    wrap.append(box); document.body.append(wrap);
+    ta.focus();
   }
 
   // ------------------------------------------------------------------ updates (jarvis/updates.py)

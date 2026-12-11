@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Report a problem** (Settings > App): puts together JARVIS's version, your kind of computer and the end of its log, with links, emails, phone numbers and your user folder hidden. You read it all first; it goes on your clipboard and GitHub's bug form opens, and you paste it and press Submit yourself.
+
+### Changed
+- Newer versions of Pillow, pypdf, requests, Playwright and pyvda (Dependabot).
+
 ## [1.0.1] - 2026-12-11 - Mac loading fix
 
 ### Fixed

@@ -1099,6 +1099,18 @@ class Api:
                 u.on_boot_done()
             u.start_update_checks()
 
+    # --- Settings > Report a problem (jarvis/report.py): you see it all, you paste it, you submit ----
+    def report_preview(self) -> dict:
+        from ..report import build
+        return build(self._ui.data_dir)
+
+    def report_open(self) -> dict:
+        """Opens GitHub's bug form (only the kind of computer is filled in). JARVIS sends nothing."""
+        import webbrowser
+        from ..report import computer, issue_url
+        webbrowser.open(issue_url(computer()))
+        return {"ok": True}
+
     # --- updates (jarvis/updates.py): a banner in the app, installed only on a click and a yes ----------
     def update_info(self) -> dict:
         c = self._ui.updates
