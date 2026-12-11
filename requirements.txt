@@ -4,7 +4,7 @@ python-dotenv>=1.0
 icalendar>=5.0
 recurring-ical-events>=2.0
 tzdata>=2024.1                    # Windows has no built-in time-zone database for zoneinfo
-pypdf>=4.0
+pypdf>=7.3.0
 python-docx>=1.0
 python-pptx>=0.6
 plyer>=2.1; sys_platform == "win32"            # Windows toasts (a Mac uses Notification Center)
