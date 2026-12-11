@@ -1,8 +1,8 @@
 """What gestures do on a Mac (Stage 5): gestures.GestureActions through Quartz events, like
 gesture_actions.WindowsActions does on Windows.
 
-  move_cursor  a mouse-moved event (a left-dragged one while the pinch holds the button, so drags work)
-  mouse_down / mouse_up   the pinch: never pressed twice, and let go on every way out (the controller)
+  move_cursor  a mouse-moved event (a left-dragged one while a fist holds the button, so drags work)
+  mouse_down / mouse_up   the fist click: never pressed twice, and let go on every way out (the controller)
   scroll       wheel lines (+ up, - down). A run of scrolling stays in the window it started in.
   pause_media  the play/pause media key (platform/mac_media.py)
   wake / stop_speaking  callbacks the app passes in

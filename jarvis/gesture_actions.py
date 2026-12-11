@@ -1,9 +1,9 @@
 """What gestures do on Windows: the real GestureActions (see gestures.GestureActions), through ctypes.
 
   move_cursor  SetCursorPos
-  mouse_down / mouse_up   a pinch: the left button goes down as the fingers close and up as they open,
-               so a quick pinch is a click and a held one drags or highlights. Never pressed twice,
-               and the controller lets go on every way out.
+  mouse_down / mouse_up   a fist made while pointing: down and up together when it opens again (a
+               click), or down once the closed hand moves and up when it opens (a drag or a
+               highlight). Never pressed twice, and the controller lets go on every way out.
   scroll       the mouse wheel, 120 per notch (+ up, - down). A run of scrolling stays in the window it
                started in: if a different window ends up under the pointer, it stops.
   pause_media  the play/pause media key. Windows only has a toggle key, so if nothing is playing
@@ -98,7 +98,7 @@ class WindowsActions:
         self.user32 = user32 if user32 is not None else _load_user32()
         self._wake, self._stop = wake, stop_speaking
         self.pid = os.getpid() if pid is None else pid
-        self._down = False                         # is the left button held by the thumb
+        self._down = False                         # is the left button held (a fist dragging)
         self._scroll_win, self._scroll_t = None, -1e9
         self.clock = time.monotonic
 

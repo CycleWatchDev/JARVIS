@@ -316,7 +316,7 @@ class AppUI:
         except Exception:
             pass
         try:
-            self.gesture_ctrl.reset()            # lets go of a thumb-held mouse button
+            self.gesture_ctrl.reset()            # lets go of a mouse button held by a fist drag
         except Exception:
             pass
         for w in (self.hudwin, self.orb, self.main):

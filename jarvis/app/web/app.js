@@ -32,7 +32,7 @@
     gestures: '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13"/>',
     g_palm: '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7s-5-2-6.5-5L3 11.5a1.5 1.5 0 0 1 2.5-1.5L8 13"/>',
     g_point: '<path d="M10 21v-4l-3-4a1.5 1.5 0 0 1 2.4-1.8L11 13V4.5a1.5 1.5 0 0 1 3 0V12h2.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4z"/>',
-    g_pinch: '<circle cx="9" cy="9" r="3"/><path d="M12 9h3a4 4 0 0 1 4 4v3a5 5 0 0 1-5 5h-3a5 5 0 0 1-5-5v-4"/>',
+    g_fist: '<rect x="6" y="6" width="12" height="9" rx="3"/><path d="M10 6v4M14 6v4M6 11h3M8 15v2a4 4 0 0 0 4 4h0a4 4 0 0 0 4-4v-2"/>',
     g_two: '<path d="M9 12V4.5a1.5 1.5 0 0 1 3 0V11M12 11V5.5a1.5 1.5 0 0 1 3 0V12h1.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4h-4l-4-5a1.5 1.5 0 0 1 2.4-1.8L9 15"/>',
     presence: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
@@ -749,7 +749,7 @@
   let gestPoll = null;
   const GESTURE_CARDS = [
     { k: "point", icon: "g_point", n: "Point", how: "Index finger up, the others curled. Move your hand.", does: "Moves the pointer. Ask “what's this?” and JARVIS looks where you point." },
-    { k: "click", icon: "g_pinch", n: "Click", how: "While pointing, touch your thumb to your pointing finger (a pinch, or tucked against its side), then lift it. Keep it there and move to drag.", does: "Clicks where you were aiming; held, it highlights and drags. The pointer holds still while your thumb moves." },
+    { k: "click", icon: "g_fist", n: "Click", how: "While pointing, close your hand into a fist, then open it again. To drag, close it, move, then open it.", does: "Clicks where you were pointing. Closed and moved, it highlights and drags; opening drops. Lowering a closed hand, or holding a fist still for over a second, does nothing." },
     { k: "scroll", icon: "g_two", n: "Two fingers", how: "Point at what to scroll, then raise your middle finger too and move your hand up or down. To keep going, hold your hand still well above or below where you started; bring it back to stop.", does: "Scrolls what you were pointing at, and only that window: a quicker move goes farther, a slow one is precise. Dropping your hand doesn't scroll." },
     { k: "palm", icon: "g_palm", n: "Open palm", how: "Hold an open hand still for a moment.", does: "Stops JARVIS talking and pauses music." },
     { k: "wave", icon: "g_palm", n: "Wave", how: "Wave an open hand side to side.", does: "Wakes JARVIS, like “Hey Jarvis”." },
@@ -757,7 +757,7 @@
   const POSE_WORDS = { none: "No hand", point: "Pointing", fist: "Fist", palm: "Open palm", scroll: "Two fingers" };
   const GESTURE_NAMES = { drag: "Drag" };
   // Where the hand sits: half out of view or too close, the camera guesses the joints it can't see
-  // (the thumb most of all), so clicks get missed.
+  // (a folding finger most of all), so clicks get missed.
   const FIT_WORDS = {
     close: "Your hand is very close to the camera. Move it back a little so all of it is in view.",
     low: "Your hand is cut off at the bottom of the picture. Raise it a little.",

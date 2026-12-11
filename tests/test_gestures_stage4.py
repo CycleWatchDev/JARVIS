@@ -165,10 +165,10 @@ def controller(prefs=None, actions=None, **kw):
 def every_gesture(ctrl, t=0.0):
     """Points, clicks, drags, scrolls, waves and holds a palm, one after another."""
     t = run(ctrl, hold("point", cx=0.4), t, 0.4)
-    t = run(ctrl, hold("pinch", cx=0.4), t, 0.25)
-    t = run(ctrl, hold("point", cx=0.4), t, 0.3)
-    t = run(ctrl, hold("pinch", cx=0.4), t, 0.2)
-    t = run(ctrl, lambda r: make_hand("pinch", cx=0.4 + 0.1 * min(r / 0.4, 1)), t, 0.6)
+    t = run(ctrl, hold("fist", cx=0.4), t, 0.25)
+    t = run(ctrl, hold("point", cx=0.4), t, 0.4)
+    t = run(ctrl, hold("fist", cx=0.4), t, 0.2)
+    t = run(ctrl, lambda r: make_hand("fist", cx=0.4 + 0.1 * min(r / 0.4, 1)), t, 0.6)
     t = run(ctrl, hold("point", cx=0.5), t, 0.3)
     t = run(ctrl, hold("relaxed"), t, 0.3)
     t = run(ctrl, lambda r: make_hand("two", cy=0.6 - 0.15 * min(r / 0.6, 1)), t, 0.9)
@@ -215,38 +215,31 @@ def test_a_finger_bent_toward_the_camera_is_not_up():
     assert g.finger_states(tuple(lm))[1:] == (False, False, False)
 
 
-def _thumb_at(ratio, s=0.15, z=0.0):
-    """A pointing hand with the thumb tip `ratio` hand-sizes from the index fingertip."""
-    lm = list(make_hand("pinch", s=s).landmarks)
-    scale = g.hand_scale(lm)
-    tip = lm[g.INDEX_TIP]
-    lm[g.THUMB_TIP] = (tip[0] + ratio * scale, tip[1], z)
-    return tuple(lm)
-
-
-def test_the_thumb_on_the_finger_is_measured_the_same_for_a_pinch_or_a_tuck():
-    assert g.thumb_gap(make_hand("pinch").landmarks) < g.THUMB_CLOSE
-    assert g.thumb_gap(make_hand("tuck").landmarks) < g.THUMB_CLOSE
-    assert g.thumb_gap(make_hand("point").landmarks) > g.THUMB_OPEN       # resting thumb: off
-    assert g.thumb_gap(make_hand("palm").landmarks) > g.THUMB_OPEN
-
-
-def test_a_thumb_in_front_of_the_finger_is_not_on_it():
-    assert g.thumb_gap(_thumb_at(0.05)) < g.THUMB_CLOSE
-    assert g.thumb_gap(_thumb_at(0.05, z=-0.2)) > g.THUMB_OPEN       # overlapping only in the picture
-
-
 def test_sensitivity_scales_thresholds():
     assert g.factor(0) > g.factor(0.5) > g.factor(1)
     assert g.factor("nonsense") == g.factor(0.5)
-    lm = list(make_hand("fist").landmarks)                   # a bent finger with the thumb near it
-    lm[g.INDEX_TIP] = (lm[g.INDEX_PIP][0], lm[g.INDEX_PIP][1] - 0.4 * 0.15, 0.0)
-    lm[g.THUMB_TIP] = (lm[g.INDEX_TIP][0] + 0.06 * 0.15, lm[g.INDEX_TIP][1], 0.0)
-    assert g.classify_pose(tuple(lm)) == "point"             # a pinch that bends the finger still points
 
 
-def test_fist_stays_a_fist_even_with_the_thumb_near_the_index():
+
+def drooping(s=0.15, cx=0.5, cy=0.5):
+    """Pointing, but the finger has sagged: bent at its middle joint, the tip not folded back."""
+    lm = list(make_hand("fist", cx=cx, cy=cy, s=s).landmarks)
+    pip = lm[g.INDEX_PIP]
+    lm[7] = (pip[0] + 0.12 * s, pip[1] - 0.15 * s, 0.0)
+    lm[g.INDEX_TIP] = (pip[0] + 0.25 * s, pip[1] - 0.2 * s, 0.0)
+    return g.Hand(tuple(lm), "Right", 0.95)
+
+
+def test_a_drooping_finger_is_neither_pointing_nor_a_fist():
+    assert g.classify_pose(drooping().landmarks) == "none"
+
+
+def test_a_fist_is_a_fist_whatever_the_thumb_does():
     assert g.classify_pose(make_hand("fist").landmarks) == "fist"
+    lm = list(make_hand("fist").landmarks)
+    lm[g.THUMB_TIP] = lm[g.INDEX_TIP]                        # thumb wrapped over the folded finger
+    assert g.classify_pose(tuple(lm)) == "fist"
+    assert g.classify_pose(make_hand("pinch").landmarks) == "point"   # thumb on a straight finger
 
 
 def test_debouncer_ignores_odd_frames():
@@ -364,7 +357,7 @@ def test_a_still_hand_does_not_keep_moving_the_cursor():
 
 
 # ------------------------------------------------------------------------------------------------
-# The controller: click, drag and highlight (pinch)
+# The controller: click, drag and highlight (a fist made while pointing)
 # ------------------------------------------------------------------------------------------------
 def _mouse(act):
     """The button story only: downs and ups, in order."""
@@ -382,79 +375,114 @@ def _where(act, name):
     return out
 
 
-def test_the_thumb_tucked_against_the_finger_clicks_too():
+def fist_click(ctrl, t, cx=0.5, cy=0.5, closed=0.25, after=0.4):
+    """Close the pointing hand into a fist and open it again."""
+    t = run(ctrl, hold("fist", cx=cx, cy=cy), t, closed)
+    return run(ctrl, hold("point", cx=cx, cy=cy), t, after)
+
+
+def test_a_quick_fist_is_a_click_in_place():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.5)
     spot = act.of("move_cursor")[-1][1:]
-    t = run(ctrl, hold("tuck"), t, 0.2)
-    run(ctrl, hold("point"), t, 0.3)
-    assert _mouse(act) == ["mouse_down", "mouse_up"] and _where(act, "mouse_down") == [spot]
-
-
-def test_pointing_with_the_thumb_already_on_the_finger_does_not_click():
-    ctrl, act = controller()
-    t = run(ctrl, hold("tuck"), 0.0, 1.0)                    # someone who points with the thumb tucked
-    t = run(ctrl, lambda r: make_hand("tuck", cx=0.5 - 0.1 * r), t, 1.0)
-    assert presses(act) == 0 and act.of("move_cursor")       # just moves the pointer
-    t = run(ctrl, hold("point"), t, 0.3)                     # lift the thumb...
-    run(ctrl, hold("tuck"), t, 0.3)                          # ...and put it back: that's a click
-    assert presses(act) == 1
-
-
-def test_the_pointer_holds_still_while_the_thumb_moves():
-    ctrl, act = controller()
-    t = run(ctrl, hold("point"), 0.0, 0.5)
-    n = len(act.of("move_cursor"))
-    # the thumb travels to the finger over a few frames, tugging the hand down a little
-    t = run(ctrl, lambda r: make_hand("pinch", cy=0.5 + 0.01 * min(r / 0.1, 1)), t, 0.3)
-    assert len(act.of("move_cursor")) - n <= 1               # at most the snap back to the aim
-    assert _where(act, "mouse_down")[0] == act.of("move_cursor")[n - 1][1:]
-
-
-def test_a_quick_pinch_is_a_click_in_place():
-    ctrl, act = controller()
-    t = run(ctrl, hold("point"), 0.0, 0.5)
-    spot = act.of("move_cursor")[-1][1:]
-    t = run(ctrl, hold("pinch"), t, 0.2)
+    t = run(ctrl, hold("fist"), t, 0.25)
+    assert presses(act) == 0                                    # nothing while the hand is closed
     t = run(ctrl, hold("point"), t, 0.4)
-    assert _mouse(act) == ["mouse_down", "mouse_up"]            # one click
+    assert _mouse(act) == ["mouse_down", "mouse_up"]            # opening it: one click
     assert _where(act, "mouse_down") == [spot] and _where(act, "mouse_up") == [spot]   # same place
-    run(ctrl, hold("pinch"), t, 0.2)
+    fist_click(ctrl, t)
     assert presses(act) == 2                                    # and again
 
 
-def test_a_long_still_pinch_is_still_a_click():
+def test_the_thumb_no_longer_clicks():
+    ctrl, act = controller()
+    t = run(ctrl, hold("point"), 0.0, 0.4)
+    for _ in range(4):
+        t = run(ctrl, hold("pinch"), t, 0.2)
+        t = run(ctrl, hold("tuck"), t, 0.2)
+        t = run(ctrl, hold("point"), t, 0.3)
+    assert presses(act) == 0 and act.of("move_cursor")
+
+
+def test_the_pointer_holds_still_while_the_hand_closes():
+    ctrl, act = controller()
+    t = run(ctrl, hold("point"), 0.0, 0.5)
+    n = len(act.of("move_cursor"))
+    # the hand dips a little as it closes
+    t = run(ctrl, lambda r: make_hand("fist", cy=0.5 + 0.01 * min(r / 0.1, 1)), t, 0.3)
+    assert len(act.of("move_cursor")) == n                      # nothing moves while closed
+    run(ctrl, hold("point", cy=0.51), t, 0.3)
+    assert _where(act, "mouse_down")[0] == act.of("move_cursor")[n - 1][1:]
+
+
+def test_a_drooping_finger_never_clicks():
+    ctrl, act = controller()
+    t = run(ctrl, hold("point"), 0.0, 0.4)
+    for _ in range(5):
+        t = run(ctrl, lambda r: drooping(), t, 0.3)
+        t = run(ctrl, hold("point"), t, 0.3)
+    assert presses(act) == 0
+
+
+def test_a_fist_held_still_too_long_is_let_go_without_a_click():
     ctrl, act = controller()
     rng = random.Random(7)
     t = run(ctrl, hold("point"), 0.0, 0.4)
-    t = run(ctrl, lambda r: make_hand("pinch", jitter=0.0015, rng=rng), t, 1.5)
+    t = run(ctrl, lambda r: make_hand("fist", jitter=0.0015, rng=rng), t, g.GRAB_CLICK_MAX + 0.5)
+    run(ctrl, hold("point"), t, 0.3)
+    assert presses(act) == 0                                    # changed your mind
+
+
+def test_a_still_fist_with_a_shaky_hand_is_a_click_not_a_drag():
+    ctrl, act = controller()
+    rng = random.Random(7)
+    t = run(ctrl, hold("point"), 0.0, 0.4)
+    t = run(ctrl, lambda r: make_hand("fist", jitter=0.0015, rng=rng), t, 0.6)
     run(ctrl, hold("point"), t, 0.3)
     i = act.names().index("mouse_down")
     assert act.names()[i:i + 2] == ["mouse_down", "mouse_up"]   # no wobble turned into a drag
 
 
-def test_pinch_and_move_drags_then_lets_go_where_the_hand_stopped():
+def test_lowering_a_closed_hand_out_of_view_never_clicks():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.4)
-    t = run(ctrl, hold("pinch"), t, 0.3)
-    down_at = _where(act, "mouse_down")[0]
-    t = run(ctrl, lambda r: make_hand("pinch", cx=0.5 - 0.1 * min(r / 0.4, 1)), t, 0.8)
+    t = run(ctrl, hold("fist"), t, 0.3)
+    t = run(ctrl, lambda r: None, t, 1.0)                       # the hand drops out of the picture
+    run(ctrl, hold("point"), t, 0.4)                            # and comes back pointing later
+    assert presses(act) == 0
+
+
+def test_a_fist_made_from_an_open_hand_does_not_click():
+    ctrl, act = controller()
+    t = run(ctrl, hold("palm"), 0.0, 0.4)
+    t = run(ctrl, hold("fist"), t, 0.3)
+    run(ctrl, hold("point"), t, 0.4)
+    assert presses(act) == 0                                    # only a fist made while pointing
+
+
+def test_fist_and_move_drags_then_lets_go_where_the_hand_stopped():
+    ctrl, act = controller()
+    t = run(ctrl, hold("point"), 0.0, 0.4)
+    t = run(ctrl, hold("fist"), t, 0.3)
+    spot = act.of("move_cursor")[-1][1:]
+    t = run(ctrl, lambda r: make_hand("fist", cx=0.5 - 0.1 * min(r / 0.4, 1)), t, 0.8)
     assert ctrl.last()["gesture"] == "drag"
     run(ctrl, hold("point", cx=0.4), t, 0.3)
     assert _mouse(act) == ["mouse_down", "mouse_up"]
-    up_at = _where(act, "mouse_up")[0]
+    down_at, up_at = _where(act, "mouse_down")[0], _where(act, "mouse_up")[0]
+    assert down_at == spot                                      # pressed where you were pointing
     assert up_at[0] - down_at[0] > 250 and abs(up_at[1] - down_at[1]) < 30   # dragged to the user's right
 
 
 def test_highlighting_a_line_of_text():
-    """Point at the start of a line, pinch, sweep right along it, open: the button is held for the
-    whole sweep and the pointer moves smoothly, with no jumps and no stray press."""
+    """Point at the start of a line, close the hand, sweep right along it, open: the button is held
+    for the whole sweep and the pointer moves smoothly, with no jumps and no stray press."""
     ctrl, act = controller()
     t = run(ctrl, hold("point", cx=0.6, cy=0.5), 0.0, 0.5)
-    t = run(ctrl, hold("pinch", cx=0.6, cy=0.5), t, 0.25)
-    first = len(act.calls)
-    t = run(ctrl, lambda r: make_hand("pinch", cx=0.6 - 0.2 * min(r / 0.8, 1), cy=0.5), t, 1.0)
-    held = act.calls[first:]
+    t = run(ctrl, hold("fist", cx=0.6, cy=0.5), t, 0.25)
+    t = run(ctrl, lambda r: make_hand("fist", cx=0.6 - 0.2 * min(r / 0.8, 1), cy=0.5), t, 1.0)
+    i = act.names().index("mouse_down")
+    held = act.calls[i + 1:]
     xs = [c[1] for c in held if c[0] == "move_cursor"]
     assert all(c[0] == "move_cursor" for c in held)              # the button stayed down throughout
     assert len(xs) > 10 and xs == sorted(xs)                     # steadily rightwards
@@ -466,51 +494,51 @@ def test_highlighting_a_line_of_text():
 def test_dragging_up_and_down_works_too():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.4)
-    t = run(ctrl, hold("pinch"), t, 0.3)
-    down_at = _where(act, "mouse_down")[0]
-    t = run(ctrl, lambda r: make_hand("pinch", cy=0.5 + 0.1 * min(r / 0.4, 1)), t, 0.7)
+    t = run(ctrl, hold("fist"), t, 0.3)
+    t = run(ctrl, lambda r: make_hand("fist", cy=0.5 + 0.1 * min(r / 0.4, 1)), t, 0.7)
     run(ctrl, hold("point", cy=0.6), t, 0.3)
-    up_at = _where(act, "mouse_up")[0]
+    down_at, up_at = _where(act, "mouse_down")[0], _where(act, "mouse_up")[0]
     assert up_at[1] - down_at[1] > 120 and abs(up_at[0] - down_at[0]) < 30
 
 
 def test_letting_go_does_not_jump_the_pointer():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.4)
-    t = run(ctrl, hold("pinch"), t, 0.3)
-    t = run(ctrl, lambda r: make_hand("pinch", cx=0.5 - 0.1 * min(r / 0.4, 1)), t, 0.8)
-    up_i = act.names().index("mouse_up") if "mouse_up" in act.names() else None
+    t = run(ctrl, hold("fist"), t, 0.3)
+    t = run(ctrl, lambda r: make_hand("fist", cx=0.5 - 0.1 * min(r / 0.4, 1)), t, 0.8)
+    assert "mouse_up" not in act.names()                         # still held
     t = run(ctrl, hold("point", cx=0.4), t, 0.5)
     up_at = _where(act, "mouse_up")[0]
     after = act.of("move_cursor")[-1][1:]
-    assert up_i is None and math.hypot(after[0] - up_at[0], after[1] - up_at[1]) < 60
+    assert math.hypot(after[0] - up_at[0], after[1] - up_at[1]) < 60
 
 
-def test_pinch_clicks_where_the_pointer_was_before_the_fingers_closed():
+def test_a_fist_clicks_where_the_pointer_was_before_the_hand_closed():
     ctrl, act = controller()
     t = run(ctrl, lambda r: make_hand("point", cx=0.4 + 0.2 * r), 0.0, 0.6)   # still moving
     before = list(act.of("move_cursor"))
-    run(ctrl, hold("pinch", cx=0.52), t, 0.3)
+    fist_click(ctrl, t, cx=0.52, closed=0.3)
     aim = act.calls[act.names().index("mouse_down") - 1]
     assert aim[0] == "move_cursor" and aim in before[:-2]        # back to a spot from a moment ago
 
 
-def test_a_one_frame_pinch_does_not_click():
+def test_a_one_frame_fist_does_not_click():
     ctrl, act = controller()
-    frames = [make_hand("point")] * 10 + [make_hand("pinch")] + [make_hand("point")] * 10
+    frames = [make_hand("point")] * 10 + [make_hand("fist")] + [make_hand("point")] * 10
     for i, h in enumerate(frames):
         ctrl.feed([h], i / 30)
     assert presses(act) == 0
 
 
-def test_a_flickering_pinch_does_not_double_click():
+def test_a_flickering_fist_does_not_double_click():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.4)
     k = [0]
     def frame(r):
         k[0] += 1
-        return make_hand("point" if k[0] % 7 == 0 else "pinch")  # a lost frame now and then
-    run(ctrl, frame, t, 1.0)
+        return make_hand("point" if k[0] % 7 == 0 else "fist")   # a lost frame now and then
+    t = run(ctrl, frame, t, 0.8)
+    run(ctrl, hold("point"), t, 0.4)
     assert presses(act) == 1
 
 
@@ -673,26 +701,31 @@ def test_master_switch_off_by_default():
     assert act.calls == []
 
 
+def start_drag(ctrl, t):
+    """Point, close the hand and move it: the button is held."""
+    t = run(ctrl, hold("point"), t, 0.4)
+    t = run(ctrl, hold("fist"), t, 0.3)
+    return run(ctrl, lambda r: make_hand("fist", cx=0.5 - 0.1 * min(r / 0.3, 1)), t, 0.5)
+
+
 def test_the_held_button_is_always_let_go():
     for how in ("lost", "confirm", "off"):
         state = {"s": "idle"}
         p = FakePrefs()
         ctrl, act = controller(p, state=lambda: state["s"])
-        t = run(ctrl, hold("point"), 0.0, 0.4)
-        t = run(ctrl, hold("pinch"), t, 0.3)
-        assert act.names()[-1] == "mouse_down"
+        t = start_drag(ctrl, 0.0)
+        assert _mouse(act) == ["mouse_down"]
         if how == "lost":
             run(ctrl, lambda r: None, t, 0.6)
         elif how == "confirm":
             state["s"] = "confirm"
-            run(ctrl, hold("pinch"), t, 0.2)
+            run(ctrl, hold("fist", cx=0.4), t, 0.2)
         else:
             p.values["gestures"] = False
-            run(ctrl, hold("pinch"), t, 0.2)
+            run(ctrl, hold("fist", cx=0.4), t, 0.2)
         assert _mouse(act) == ["mouse_down", "mouse_up"], how
     ctrl, act = controller()
-    t = run(ctrl, hold("point"), 0.0, 0.3)
-    run(ctrl, hold("pinch"), t, 0.3)
+    start_drag(ctrl, 0.0)
     ctrl.reset()
     assert _mouse(act) == ["mouse_down", "mouse_up"]
 
@@ -718,10 +751,10 @@ def test_no_click_right_after_a_confirmation_closes():
     t = run(ctrl, hold("point"), 0.0, 1.0)
     state["s"] = "idle"
     t = run(ctrl, hold("point"), t, 0.1)
-    t = run(ctrl, hold("pinch"), t, 0.3)                   # inside the grace period
+    t = fist_click(ctrl, t, closed=0.2, after=0.1)        # opened inside the grace period
     assert presses(act) == 0
     t = run(ctrl, hold("point"), t, 1.0)
-    run(ctrl, hold("pinch"), t, 0.3)
+    fist_click(ctrl, t)
     assert presses(act) == 1
 
 
@@ -730,14 +763,14 @@ def test_never_clicks_on_jarvis_windows():
     ctrl, act = controller(actions=FakeActions(pos=(100, 100)), own_windows=lambda: own,
                            prefs=FakePrefs(gesture_on=["click"]))           # the pointer stays on JARVIS
     t = run(ctrl, hold("point"), 0.0, 0.3)
-    run(ctrl, hold("pinch"), t, 0.5)
+    fist_click(ctrl, t)
     assert presses(act) == 0
 
     ctrl, act = controller(actions=FakeActions(pos=(1000, 700)), own_windows=lambda: own,
                            prefs=FakePrefs(gesture_on=["click"]))
     t = run(ctrl, hold("point"), 0.0, 0.3)
-    run(ctrl, hold("pinch"), t, 0.5)
-    assert act.names() == ["mouse_down"]
+    fist_click(ctrl, t)
+    assert act.names() == ["mouse_down", "mouse_up"]
 
 
 def test_a_held_drag_never_moves_onto_jarvis_windows():
@@ -745,8 +778,8 @@ def test_a_held_drag_never_moves_onto_jarvis_windows():
     ctrl, act = controller(actions=FakeActions(pos=(1400, 500)), own_windows=lambda: own)
     t = run(ctrl, hold("point", cx=0.4), 0.0, 0.3)
     act.calls.clear()
-    t = run(ctrl, hold("pinch", cx=0.4), t, 0.3)
-    run(ctrl, lambda r: make_hand("pinch", cx=0.4 + 0.3 * min(r / 0.5, 1)), t, 0.8)  # to the user's left
+    t = run(ctrl, hold("fist", cx=0.4), t, 0.3)
+    run(ctrl, lambda r: make_hand("fist", cx=0.4 + 0.3 * min(r / 0.5, 1)), t, 0.8)  # to the user's left
     assert act.names()[0] == "mouse_down"
     assert all(c[1] >= 900 for c in act.of("move_cursor"))
 
@@ -757,7 +790,7 @@ def test_no_click_when_jarvis_windows_or_the_cursor_are_unknown():
     blind = controller(FakePrefs(gesture_on=["click"]), actions=FakeActions(pos=None))  # never moved it either
     for ctrl, act in (controller(own_windows=broken), blind):
         t = run(ctrl, hold("point"), 0.0, 0.3)
-        run(ctrl, hold("pinch"), t, 0.5)
+        fist_click(ctrl, t)
         assert presses(act) == 0
 
 
@@ -789,8 +822,8 @@ def test_a_failing_action_does_not_break_the_loop():
             raise OSError("nope")
     ctrl, act = controller(actions=Boom())
     t = run(ctrl, hold("point"), 0.0, 0.4)
-    run(ctrl, hold("pinch"), t, 0.4)
-    assert act.names() == ["mouse_down"]
+    fist_click(ctrl, t)
+    assert act.names() == ["mouse_down", "mouse_up"]
 
 
 # ------------------------------------------------------------------------------------------------

@@ -25,88 +25,46 @@ def feed_at(ctrl, frames, fps, t0=0.0, drop=0.0, rng=None):
     return t
 
 
-def bent_pinch(cx=0.5, cy=0.5, s=0.15):
-    """A pinch that curls the index finger so far it reads as a fist on its own."""
-    lm = [list(p) for p in make_hand("pinch", cx=cx, cy=cy, s=s).landmarks]
-    for i, (px, py) in ((7, (-0.2, -0.3)), (8, (-0.15, -0.15)), (4, (-0.17, -0.12))):
-        lm[i] = [cx + px * s, cy + py * s, 0.0]
-    return g.Hand(tuple(tuple(p) for p in lm), "Right", 0.95)
+# ============================================================================== clicking: a quick fist
 
-
-# ============================================================================== clicking
-
-def test_the_bent_pinch_really_reads_as_a_fist_alone():
-    lm = bent_pinch().landmarks
-    assert g.classify_pose(lm) == "fist" and g.pinching(lm)
-    assert not g.pinching(make_hand("fist").landmarks)          # a real fist is not a pinch
-
-
-def test_a_quick_two_frame_tap_clicks():
-    ctrl, act = controller()
-    point, pinch = make_hand("point"), make_hand("pinch")
-    feed_at(ctrl, [point] * 15 + [pinch] * 2 + [point] * 10, fps=30)
-    assert mouse(act) == ["mouse_down", "mouse_up"]
-
-
-def test_a_one_frame_tap_clicks_when_the_camera_is_slow():
-    for fps in (10, 12, 15, 20):
+def test_a_quick_fist_clicks_once():
+    for fps in (15, 20, 30):                          # 15: the camera's rate on battery
         ctrl, act = controller()
-        point, pinch = make_hand("point"), make_hand("pinch")
-        feed_at(ctrl, [point] * 10 + [pinch] + [point] * 8, fps=fps)
+        point, fist = make_hand("point"), make_hand("fist")
+        feed_at(ctrl, [point] * int(fps * 0.5) + [fist] * int(fps * 0.25) + [point] * int(fps * 0.4), fps=fps)
         assert mouse(act) == ["mouse_down", "mouse_up"], fps
 
 
-def test_a_one_frame_flicker_at_full_speed_still_does_not_click():
+def test_a_one_frame_fist_at_full_speed_does_not_click():
     ctrl, act = controller()
-    point, pinch = make_hand("point"), make_hand("pinch")
-    feed_at(ctrl, [point] * 15 + [pinch] + [point] * 15, fps=30)
+    point, fist = make_hand("point"), make_hand("fist")
+    feed_at(ctrl, [point] * 15 + [fist] + [point] * 15, fps=30)
     assert clicks(act) == 0
 
 
-def test_a_shallow_one_frame_touch_on_a_slow_camera_does_not_click():
-    """The thumb only brushing the finger (gap just under the click line) needs a second frame."""
-    ctrl, act = controller()
-    point = make_hand("point")
-    lm = [list(p) for p in make_hand("pinch").landmarks]
-    scale = g.hand_scale(lm)
-    tip = lm[g.INDEX_TIP]
-    lm[g.THUMB_TIP] = [tip[0] + 0.95 * g.THUMB_CLOSE * scale, tip[1], 0.0]   # just under the line
-    brush = g.Hand(tuple(tuple(p) for p in lm), "Right", 0.95)
-    assert g.TAP_DEEP * g.THUMB_CLOSE < g.thumb_gap(brush.landmarks) < g.THUMB_CLOSE
-    feed_at(ctrl, [point] * 10 + [brush] + [point] * 8, fps=12)
-    assert clicks(act) == 0
-
-
-def test_a_pinch_that_bends_the_finger_into_a_fist_shape_still_clicks():
-    ctrl, act = controller()
-    point = make_hand("point")
-    feed_at(ctrl, [point] * 15 + [make_hand("pinch")] * 2 + [bent_pinch()] * 8 + [point] * 10, fps=30)
-    assert mouse(act) == ["mouse_down", "mouse_up"]
-
-
-def test_making_a_real_fist_after_pointing_never_clicks_or_drags():
+def test_a_fist_that_shifts_a_little_as_it_closes_still_clicks():
     ctrl, act = controller()
     t = run(ctrl, hold("point"), 0.0, 0.5)
-    t = run(ctrl, lambda r: make_hand("fist", cx=0.5 - 0.1 * r), t, 0.8)
-    run(ctrl, hold("point"), t, 0.4)
-    assert clicks(act) == 0 and ctrl.pose() == "point"
+    t = run(ctrl, lambda r: make_hand("fist", cx=0.5 + 0.01 * r, cy=0.5 + 0.015 * r), t, 0.3)
+    run(ctrl, hold("point", cx=0.51, cy=0.515), t, 0.4)
+    assert mouse(act) == ["mouse_down", "mouse_up"]
+    assert ctrl.last()["gesture"] == "click"
 
 
-def test_taps_click_reliably_on_a_shaky_hand_slow_camera_and_dropped_frames():
-    """200 tries: random camera speed (10-30 fps), 15% dropped frames, a shaky hand, taps of
-    90-300 ms. Every tap clicks exactly once, and the pointing in between never clicks."""
+def test_fists_click_reliably_on_a_shaky_hand_slow_camera_and_dropped_frames():
+    """200 tries: random camera speed (15-30 fps), 15% dropped frames, a shaky hand, fists of
+    0.2-0.5 s. Every fist the camera saw at least twice clicks exactly once (one frame alone is
+    never trusted), and the pointing in between never clicks."""
     rng = random.Random(42)
-    missed = doubled = seen_taps = 0
+    missed = doubled = fists = 0
     for trial in range(200):
-        fps = rng.uniform(10, 30)
+        fps = rng.uniform(15, 30)
         ctrl, act = controller()
-        # pointing for a second first: a thumb never yet seen off the finger doesn't click (someone
-        # who points with the thumb tucked), and a slow camera needs a few frames to see it off
         frames = [("p", make_hand("point", jitter=0.002, rng=rng)) for _ in range(int(fps * 0.4))]
         for _ in range(3):
             frames += [("p", make_hand("point", jitter=0.002, rng=rng)) for _ in range(int(fps * 0.6))]
-            k = max(1, int(fps * rng.uniform(0.09, 0.3)))
-            frames += [("T", make_hand("pinch", jitter=0.002, rng=rng)) for _ in range(k)]
+            frames += [("F", make_hand("fist", jitter=0.002, rng=rng))
+                       for _ in range(int(fps * rng.uniform(0.2, 0.5)))]
         frames += [("p", make_hand("point", jitter=0.002, rng=rng)) for _ in range(int(fps * 0.6))]
         t, fed = 0.0, []
         for tag, h in frames:
@@ -114,14 +72,14 @@ def test_taps_click_reliably_on_a_shaky_hand_slow_camera_and_dropped_frames():
                 ctrl.feed([h], t)
                 fed.append(tag)
             t += 1.0 / fps
-        want = len("".join(fed).replace("p", " ").split())      # taps the camera saw at all
+        want = sum(1 for run_ in "".join(fed).split("p") if len(run_) >= 2)   # fists seen twice or more
         n = clicks(act)
-        seen_taps += want
+        fists += want
         missed += max(0, want - n)
         doubled += max(0, n - want)
         assert mouse(act)[-1:] in (["mouse_up"], [])            # never left holding the button
     assert doubled == 0
-    assert seen_taps > 550 and missed == 0, f"{missed} of {seen_taps} taps missed"
+    assert fists > 590 and missed == 0, f"{missed} of {fists} fists missed"
 
 
 def test_pointing_alone_on_a_shaky_hand_never_clicks():

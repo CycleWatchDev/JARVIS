@@ -7,10 +7,10 @@ How it fits together (the app wires it; nothing here starts on its own):
                                -> GestureController.feed(hands, t)  poses, debounce, safety rules
                                -> actions.<move_cursor | mouse_down | ...>  (gesture_actions.WindowsActions)
 
-Five gestures, each a clear hand shape: point (pointer), thumb onto the pointing finger (click, or
-hold it there to drag), two fingers (scroll), open palm held still (stop talking, pause music) and a
+Five gestures, each a clear hand shape: point (pointer), a quick fist while pointing (click; close,
+move and open to drag), two fingers (scroll), open palm held still (stop talking, pause music) and a
 wave (wake). Moving gestures that
-misfired (swipe, raise/lower volume, fist-drag a window) were taken out on purpose.
+misfired (swipe, raise/lower volume, grabbing a whole window to move it) were taken out on purpose.
 
 Rules this module keeps (tests check each one):
   * Off by default. With the "gestures" setting off, nothing runs and no action is ever called.
@@ -258,13 +258,6 @@ def _d(a, b) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
-def _d3(a, b) -> float:
-    """3D distance: MediaPipe's z (depth) is on about the same scale as x, so a thumb in front of the
-    index finger isn't mistaken for touching it."""
-    za, zb = (a[2] if len(a) > 2 else 0.0), (b[2] if len(b) > 2 else 0.0)
-    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (za - zb) ** 2)
-
-
 def _angle(a, b, c) -> float:
     """The angle at b (degrees) between b->a and b->c, in 3D."""
     v1 = [a[i] - b[i] for i in range(min(len(a), len(b), 3))]
@@ -303,7 +296,7 @@ def finger_states(lm) -> tuple[bool, bool, bool, bool]:
 
 
 # Where the hand sits in the picture. Too close or half out of view, the tracker guesses the joints it
-# can't see (the thumb most of all), so clicks are missed and the hand gets lost; too far, every joint
+# can't see (a folding finger most of all), so clicks are missed and the hand gets lost; too far, every joint
 # jitters. Hand size = wrist to middle knuckle, as a share of the picture.
 FIT_CLOSE, FIT_FAR, FIT_EDGE = 0.24, 0.055, 0.02
 FIT_WINDOW, FIT_SHARE = 1.0, 0.6         # s looked back over / share of those frames to say so
@@ -325,28 +318,7 @@ def hand_fit(lm) -> str:
     return ""
 
 
-def thumb_out(lm) -> bool:
-    return _d(lm[THUMB_TIP], lm[INDEX_MCP]) > 0.5 * hand_scale(lm)
-
-
-INDEX_JOINTS = (5, 6, 7, 8)
-THUMB_CLOSE, THUMB_OPEN = 0.22, 0.32    # hand sizes: thumb on the pointing finger / clearly off it
-
-
-def thumb_gap(lm) -> float:
-    """How far the thumb tip is from the pointing finger (the nearest of its joints), in hand sizes.
-    Small = the thumb is on it: a pinch on the fingertip and a tuck against its side both count, so
-    a click is whichever comes naturally. Measured in 3D, so a thumb only in front of the finger
-    in the picture doesn't count."""
-    tip = lm[THUMB_TIP]
-    return min(_d3(tip, lm[i]) for i in INDEX_JOINTS) / hand_scale(lm)
-
-
-def pinching(lm, f: float = 1.0) -> bool:
-    """The thumb on a pointing finger that the pinch has bent (or that let another finger lift a
-    little), but not folded into a fist: the finger's tip is still well away from the wrist."""
-    w = lm[WRIST]
-    return thumb_gap(lm) < THUMB_OPEN / f and _d(lm[INDEX_TIP], w) >= 0.75 * _d(lm[INDEX_PIP], w)
+FIST_FOLD = 1.0          # x the middle joint's distance from the wrist: a folded finger's tip is nearer
 
 
 def palm_center(lm) -> tuple[float, float]:
@@ -355,19 +327,18 @@ def palm_center(lm) -> tuple[float, float]:
 
 
 def classify_pose(lm, sensitivity=0.5) -> str:
-    """One of POSES for a single frame. The thumb doesn't change the pose: pointing with the thumb up,
-    tucked or pinched is all "point" (the thumb is the mouse button, see GestureController)."""
-    f = factor(sensitivity)
+    """One of POSES for a single frame. The thumb doesn't change the pose: pointing with the thumb up
+    or tucked is "point", and a fist is a fist whatever the thumb does. (sensitivity: kept for
+    callers; the shapes themselves don't depend on it.)"""
     ext = finger_states(lm)
     if not any(ext[1:]):
         if ext[0]:
             return "point"
-        # a pinch can bend the pointing finger: still pointing while it isn't tucked into a fist and
-        # the thumb is on it
-        index_up = _d(lm[INDEX_TIP], lm[WRIST]) >= 0.9 * _d(lm[INDEX_PIP], lm[WRIST])
-        if index_up and thumb_gap(lm) < THUMB_OPEN / f:
-            return "point"
-        return "fist"
+        # a fist only when the pointing finger has folded right down (its tip back nearer the wrist
+        # than its middle joint): a finger that only droops is neither, so it never clicks
+        if _d(lm[INDEX_TIP], lm[WRIST]) < FIST_FOLD * _d(lm[INDEX_PIP], lm[WRIST]):
+            return "fist"
+        return "none"
     if ext == (True, True, False, False):
         return "scroll"                      # two fingers up, like a peace sign
     if all(ext):
@@ -383,10 +354,12 @@ def open_hand(lm) -> bool:
 
 class PoseDebouncer:
     """A new pose only counts once it has been seen for `frames` frames in a row over at least `hold`
-    seconds, so one odd frame never fires anything."""
+    seconds, so one odd frame never fires anything. `quick` gives some poses their own (hold, frames):
+    never under two frames, so a single frame still never counts."""
 
-    def __init__(self, hold: float = 0.08, frames: int = 3):
+    def __init__(self, hold: float = 0.08, frames: int = 3, quick: dict | None = None):
         self.hold, self.frames = hold, frames
+        self.quick = {k: (h, max(2, n)) for k, (h, n) in (quick or {}).items()}
         self.reset()
 
     def reset(self) -> None:
@@ -403,7 +376,8 @@ class PoseDebouncer:
             self._cand, self._since, self._count = raw, t, 1
         else:
             self._count += 1
-        if self._count >= self.frames and t - self._since >= self.hold:
+        hold, frames = self.quick.get(raw, (self.hold, self.frames))
+        if self._count >= frames and t - self._since >= hold:
             self.pose, self._cand = raw, None
         return self.pose
 
@@ -542,7 +516,7 @@ class GestureActions(Protocol):
 
     def wake(self) -> None: ...                              # as if "Hey JARVIS" was heard
     def move_cursor(self, x: int, y: int) -> None: ...
-    def mouse_down(self) -> None: ...                        # thumb on the finger: press the left button
+    def mouse_down(self) -> None: ...                        # the fist: press the left button
     def mouse_up(self) -> None: ...                          # ...and let it go
     def scroll(self, notches: int) -> None: ...              # +n up, -n down (mouse wheel notches)
     def pause_media(self) -> None: ...
@@ -556,13 +530,17 @@ ACTION_NAMES = ("wake", "move_cursor", "mouse_down", "mouse_up", "scroll", "paus
 
 LOST_AFTER = 0.35        # s without a hand before everything lets go
 CLICK_COOLDOWN = 0.3
-# A quick tap seen in a single frame still clicks when frames are far apart (battery, a busy laptop:
-# that one frame stood for at least TAP_MIN_DT of real time) and the thumb was clearly on the finger.
-# At the full 30 frames a second, one frame alone is still treated as a flicker.
-TAP_MIN_DT, TAP_DEEP = 0.045, 0.8    # 30 fps frames are 33 ms apart: under the minimum
 CONFIRM_GRACE = 0.75     # s after a confirmation closes before clicks come back
-CLICK_LOOKBACK = 0.15    # s before the thumb moved: moving it tugs the hand, so press where it was
+CLICK_LOOKBACK = 0.15    # s before the hand started closing: closing it tugs the hand, so click there
 HOLD_DEADZONE = 30       # px the hand must move, button held, before the press turns into a drag
+# The click: close the pointing hand into a fist and open it again. A fist held longer than
+# GRAB_CLICK_MAX without moving is let go of without a click (you changed your mind); moving it
+# GRAB_DRAG_PX while closed starts a drag instead.
+GRAB_CLICK_MAX = 1.2     # s
+FIST_CONFIRM = (0.05, 2)  # s, frames: a fist counts sooner than other shapes (see PoseDebouncer)
+GRAB_DRAG_PX = 40        # px on the screen, measured from where the fist closed
+GRAB_SMOOTH = 0.5        # how much of each new frame the closed hand's position takes (jitter)
+OPEN_POSES = ("point", "scroll", "palm")   # opening the fist into one of these clicks
 SCROLL_ARM, SCROLL_STEP, SCROLL_MAX = 0.15, 0.02, 3   # s to settle; picture-heights per notch; per frame
 SCROLL_QUANTUM = 0.25    # notches: scrolls go out in quarter notches, so the page glides
 # A quicker stroke scrolls farther (like mouse acceleration): from ACCEL_FROM picture-heights a second
@@ -602,7 +580,7 @@ _battery = [False, -1e9]
 
 def aim_point(lm) -> tuple[float, float]:
     """What steers the pointer: mostly the index knuckle, a little of the fingertip. The knuckle
-    hardly moves when the thumb clicks or the finger bends, so the pointer stays on what you aimed
+    hardly moves when the finger bends, so the pointer stays on what you aimed
     at, and it jitters much less than a fingertip."""
     k, tip = lm[INDEX_MCP], lm[INDEX_TIP]
     return (0.7 * k[0] + 0.3 * tip[0], 0.7 * k[1] + 0.3 * tip[1])
@@ -613,9 +591,9 @@ class GestureController:
 
     Five gestures, each a clear, still hand shape (plus the wave):
       point (index up)        moves the pointer; "what's this?" uses where you point
-      click (thumb on index)  while pointing, the thumb is the left button: touch it to the finger
-                              (a pinch, or tucked against its side) and let go = click; keep it
-                              there and move = drag / highlight
+      click (a quick fist)    while pointing, close the hand into a fist and open it again =
+                              click where you were pointing; close it, move, open = drag /
+                              highlight. Lowering a closed hand out of view never clicks.
       two fingers up          scroll by moving the hand up or down
       open palm, held still   stops JARVIS talking and pauses music
       wave                    wakes JARVIS
@@ -630,10 +608,9 @@ class GestureController:
         self._state, self._own_windows = state, own_windows
         self.cursor = CursorFilter(mirror=mirror)
         self._scroll_filter = OneEuro(3.0, 0.3)
-        self._debounce = PoseDebouncer()
-        # two frames in a row: at 30 frames a second they're 33 ms apart, so the hold is 30 ms (a
-        # 40 ms hold needed a third frame and missed quick taps)
-        self._thumb_deb = PoseDebouncer(hold=0.03, frames=2)
+        # a fist (the click) is the most distinct shape there is, so two frames 50 ms apart are enough:
+        # a quick fist on a 15 fps camera (battery), or with a dropped frame, still clicks
+        self._debounce = PoseDebouncer(quick={"fist": FIST_CONFIRM})
         self._lock = threading.Lock()
         self._was_on = False
         self._rect: Rect = DEFAULT_RECT
@@ -675,11 +652,8 @@ class GestureController:
         self._hist: deque = deque()          # (t, x, y) of recent pointer positions
         self._raw_prev = "none"
         self._shape_at = 0.0                 # when the raw pose last changed (before the debounce)
-        self._thumb_deb.reset()
-        self._thumb_raw = "open"
-        self._thumb_moved_at = 0.0           # when the thumb last started onto / off the finger
-        self._tap: list | None = None        # [start t, frames, smallest gap, last open t] of a thumb-on
-        self._thumb_open_at = -1e9           # the last frame that saw the thumb off the finger
+        self._left_point_at = 0.0            # when the raw pose last stopped being "point"
+        self._grab: dict | None = None       # the fist being made: {"t", "aim", "pos", "ref"}
         self._scroll_last: tuple[float, float] | None = None
         self._pressed = False
         self._press_at: tuple[int, int] | None = None
@@ -812,10 +786,10 @@ class GestureController:
 
         prev = self._pose
         raw = classify_pose(lm, sensitivity=sens)
-        if prev == "point" and raw in ("fist", "none") and pinching(lm, f):
-            raw = "point"            # a pinch bent the finger or lifted another: still pointing
         if raw != self._raw_prev:
             self._shape_at = t
+            if self._raw_prev == "point":
+                self._left_point_at = t      # the finger started to fold (or the hand to change)
         self._raw_prev = raw
         pose = self._debounce.update(raw, t)
         if pose != prev:
@@ -823,47 +797,22 @@ class GestureController:
             self._leave(prev, pose, t)
             if pose == "scroll" and "point" in on:
                 self._back_to_aim(self._shape_at)    # scroll what you were pointing at
+            if pose == "fist" and prev == "point":
+                self._grab = {"t": t, "aim": self._aim(self._left_point_at), "pos": None, "ref": None}
 
-        # Pointing: the index steers the pointer (by its knuckle, see aim_point) and the thumb is
-        # the left button. Touching the thumb to the finger presses, taking it off lets go.
+        # Pointing: the index steers the pointer (by its knuckle, see aim_point).
         if pose == "point" and raw == "point":
-            gap = thumb_gap(lm)
-            thumb = "closed" if gap < THUMB_CLOSE / f else "open" if gap > THUMB_OPEN / f else self._thumb_raw
-            if thumb != self._thumb_raw:
-                self._thumb_raw, self._thumb_moved_at = thumb, t
-            before = self._thumb_deb.pose
-            tap = None
-            if thumb == "closed" and before != "closed":
-                if self._tap is None:
-                    self._tap = [t, 0, gap, self._thumb_open_at]
-                self._tap[1] += 1
-                self._tap[2] = min(self._tap[2], gap)
-            elif thumb != "closed":
-                tap, self._tap = self._tap, None
-            now_thumb = self._thumb_deb.update(thumb, t)
-            if thumb == "open":
-                self._thumb_open_at = t
             ax, ay = aim_point(lm)
             sx, sy = self.cursor.update(ax, ay, t, self._rect)
             if "point" in on:
                 with self._lock:
                     self._pointer = (sx, sy, t)
-            if before == "open" and now_thumb == "closed":
-                self._tap = None
-                self._press(t, on, blocked)          # only a thumb that was off and comes on clicks
-            elif now_thumb == "open":
-                # one frame saw it: it counts when that frame stood for a real stretch of time (the
-                # thumb wasn't seen off for TAP_MIN_DT either side: slow camera or a dropped frame)
-                if (before == "open" and tap is not None and tap[1] == 1
-                        and max(tap[0] - tap[3], t - tap[0]) >= TAP_MIN_DT
-                        and tap[2] < TAP_DEEP * THUMB_CLOSE / f):
-                    self._press(t, on, blocked, since=tap[0])     # a quick tap between two frames
-                self._release()
-            if "point" in on and thumb == now_thumb:   # the thumb mid-move: hold still
-                if self._pressed:
-                    self._drag(sx, sy, t)
-                else:
-                    self._move(sx, sy, t)
+                self._move(sx, sy, t)
+
+        # A fist made while pointing is the mouse button: nothing happens while it's closed unless it
+        # moves (a drag); opening it again clicks (see _leave).
+        if pose == "fist" and raw == "fist" and self._grab is not None:
+            self._grab_step(lm, t, on, blocked)
 
         # two fingers up: scroll by moving the hand up or down
         if pose == "scroll" and raw == "scroll" and "scroll" in on and not blocked:
@@ -890,7 +839,7 @@ class GestureController:
             self._hist.popleft()
 
     def _aim(self, since: float) -> tuple[int, int] | None:
-        """Where the pointer was a moment before `since` (when the thumb or the hand shape started
+        """Where the pointer was a moment before `since` (when the hand shape started
         to change): changing them tugs the hand, so act where you were aiming."""
         best = None
         for ht, x, y in self._hist:
@@ -906,19 +855,64 @@ class GestureController:
             self._call("move_cursor", *aim)
             self._last_cursor = aim
 
-    def _press(self, t: float, on: set, blocked: bool, since: float | None = None) -> None:
-        if "click" not in on or blocked or t - self._last_click < CLICK_COOLDOWN:
+    def _may_click(self, t: float) -> bool:
+        on = self._enabled_set()
+        blocked = self._state_now() == "confirm" or (t - self._confirm_ended) < CONFIRM_GRACE
+        return "click" in on and not blocked and t - self._last_click >= CLICK_COOLDOWN
+
+    def _go_to(self, aim) -> None:
+        """Back to where the hand was pointing before it started to close."""
+        if "point" in self._enabled_set() and aim is not None and aim != self._last_cursor \
+                and not self._over_own(*aim):
+            self._call("move_cursor", *aim)
+            self._last_cursor = aim
+
+    def _click(self, t: float, aim) -> None:
+        """The fist opened: a click where you were pointing."""
+        if not self._may_click(t):
             return
-        if "point" in on:
-            self._back_to_aim(self._thumb_moved_at if since is None else since)
-        pos = self._clear_pos()
-        if pos is None:
+        self._go_to(aim)
+        if self._clear_pos() is None:
             return                                   # not over JARVIS's windows, and not blind
         self._last_click = t
         self._call("mouse_down")
-        self._pressed, self._press_at, self._press_moving = True, pos, False
-        self._press_ref = None
+        self._call("mouse_up")
         self._fired("click", t)
+
+    def _grab_step(self, lm, t: float, on: set, blocked: bool) -> None:
+        """The closed hand: once it has moved GRAB_DRAG_PX it presses where you were pointing and
+        drags. Measured by the knuckle without the pointer's smoothing, from the first closed frame,
+        so closing the hand itself never counts as moving it."""
+        grab = self._grab
+        k = lm[INDEX_MCP]
+        x, y = self.cursor.to_screen(k[0], k[1], self._rect, clamp=False)
+        if grab["pos"] is None:
+            grab["pos"] = grab["ref"] = (x, y)
+        else:
+            px, py = grab["pos"]
+            grab["pos"] = (px + GRAB_SMOOTH * (x - px), py + GRAB_SMOOTH * (y - py))
+        sx, sy = int(round(grab["pos"][0])), int(round(grab["pos"][1]))
+        if self._pressed:
+            self._drag(sx, sy, t)
+            return
+        rx, ry = grab["ref"]
+        if math.hypot(sx - rx, sy - ry) < GRAB_DRAG_PX:
+            if t - grab["t"] > GRAB_CLICK_MAX:
+                grab["cancel"] = True                # held still too long: changed your mind
+            return
+        if grab.get("cancel") or "click" not in on or "point" not in on or blocked or not self._may_click(t):
+            grab["cancel"] = True                    # never a click after a move that couldn't drag
+            return                                   # (dragging moves the pointer: needs Point on)
+        self._go_to(grab["aim"])
+        pos = self._clear_pos()
+        if pos is None:
+            grab["cancel"] = True
+            return
+        self._last_click = t
+        self._call("mouse_down")
+        self._pressed, self._press_at, self._press_moving = True, pos, False
+        self._press_ref = (int(round(rx)), int(round(ry)))
+        self._drag(sx, sy, t)
 
     def _drag(self, sx: int, sy: int, t: float) -> None:
         """Button held: once the hand has moved a little, the pointer follows it."""
@@ -1015,11 +1009,15 @@ class GestureController:
                 self._palm_fired = True              # the same open hand doesn't also pause
 
     def _leave(self, prev: str, pose: str, t: float = 0.0) -> None:
+        if prev == "fist":
+            grab, self._grab = self._grab, None
+            if self._pressed:
+                self._release()                      # a drag: opening the hand drops it
+            elif (grab is not None and pose in OPEN_POSES and t - grab["t"] <= GRAB_CLICK_MAX
+                  and not grab.get("cancel")):
+                self._click(t, grab["aim"])
         if prev == "point":
             self._release()
-            self._thumb_deb.reset()
-            self._thumb_raw = "open"
-            self._tap = None
         if prev == "scroll":
             self._scroll_ref = self._scroll_last = None
             self._scroll_reset()

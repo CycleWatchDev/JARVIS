@@ -86,7 +86,7 @@ After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open th
   other way (clicking in Messages or an AppleScript that drives Messages or FaceTime is refused).
 - The camera (Stage 5), off until you switch it on, with the same light in the app when it's on:
   presence (welcome back, and the HUD closing when you look away), auto-lock when you've been gone
-  (it only ever locks, never unlocks), and hand gestures (move the pointer, pinch to click or drag,
+  (it only ever locks, never unlocks), and hand gestures (move the pointer, a quick fist to click, close-move-open to drag,
   scroll, open palm to pause). A gesture never answers JARVIS's questions. Pictures stay in memory on
   this Mac. Settings > Gestures > Show hand outline draws a faint outline of your hand where the
   pointer is (a small click-through window, just the size of the hand).
