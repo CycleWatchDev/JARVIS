@@ -20,8 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Mac:** no Python 3.12? Setup asks "Download it now?" and fetches a private copy just for JARVIS, with no password.
 - **Mac:** no Claude Code? Setup asks, and installs it on a yes.
 - Setup asks "Does your school use Schoology?" A no skips that step.
+- **Windows:** setup now needs Python 3.11 or newer (3.10 is too old for the newest Pillow, which JARVIS uses for images).
 
 ### Added
+- **Update alerts:** once a day JARVIS asks GitHub whether a new version is out. If one is, you get a notification and a card in the app. **Update now** installs it only after you say yes, never over changes you made yourself, and then offers to restart JARVIS. A ZIP download opens the release page instead. Turn it off in Settings > App > Check for updates. Nothing about you is sent.
+- **A Mac test checklist** ([docs/MAC_TESTING.md](https://github.com/CycleWatchDev/JARVIS/blob/main/docs/MAC_TESTING.md)): 28 pass/fail checks, from "it opens" to gestures and texting yourself.
 - **Mac permissions up front:** the last setup step asks for Microphone, Screen Recording and Accessibility one at a time, before JARVIS starts, so nothing needs a restart later. If macOS doesn't switch one on by itself, setup opens the right System Settings page.
 - New automatic checks on GitHub: one opens the real JARVIS window on a Mac and waits for it to load, and one runs both real setup scripts on clean Windows and Mac computers.
 - For people who help build JARVIS: a security policy (report safety holes privately), a code of conduct, a pull request checklist, a Team section in the README, weekly Dependabot checks, and this changelog. New versions on GitHub now get their release notes from this file automatically.
