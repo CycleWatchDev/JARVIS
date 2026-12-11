@@ -1087,7 +1087,11 @@ class Watch:
                     if self.interrupted():
                         self.reason = "interrupted"
                     elif self.limit and self.clock() - last > self.limit:
-                        self.reason = "too long"
+                        from .guide import waiting
+                        if waiting():                    # "Show me how": the user is doing a step
+                            last = self.clock()
+                        else:
+                            self.reason = "too long"
                     if self.reason:
                         nxt.cancel()
                         try:

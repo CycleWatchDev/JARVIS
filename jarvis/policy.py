@@ -30,12 +30,12 @@ SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
     "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
-    "look_at_screen", "point_on_screen",
+    "look_at_screen", "point_on_screen", "wait_for_user",
 }
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections",
-            "look_at_screen"}
+            "look_at_screen", "wait_for_user"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -621,7 +621,7 @@ def taint_source(tool: str, args: dict) -> str:
             return "course material"
         if name in ("briefing", "list_work", "course_overview", "search"):
             return "your school calendar"
-        if name == "look_at_screen":
+        if name in ("look_at_screen", "wait_for_user"):
             return "the screen"
         return ""
     if server in DESKTOP_SERVERS:
