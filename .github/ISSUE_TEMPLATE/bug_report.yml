@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in JARVIS doesn't work the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Issues are public, so please leave out passwords, calendar links, phone numbers, contacts and your settings.cfg or .env file.
+  - type: dropdown
+    id: system
+    attributes:
+      label: Computer
+      options:
+        - Windows 11
+        - Windows 10
+        - Mac (Apple Silicon)
+        - Mac (Intel)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you said or did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: Copy any error text here (not a screenshot, if you can).
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Start JARVIS
+        2. Say "..."
+        3. ...

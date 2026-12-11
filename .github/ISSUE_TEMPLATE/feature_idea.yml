@@ -1,0 +1,23 @@
+name: Feature idea
+description: Suggest something new for JARVIS to do
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should JARVIS do?
+      description: Describe it the way you'd ask JARVIS for it.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+  - type: dropdown
+    id: system
+    attributes:
+      label: For which computer?
+      options:
+        - Both Windows and Mac
+        - Windows
+        - Mac

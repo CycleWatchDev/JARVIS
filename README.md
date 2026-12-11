@@ -1,21 +1,52 @@
-# J.A.R.V.I.S.
+<p align="center">
+  <img src="claude_page/jarvis-icon-512.png" alt="JARVIS" width="120">
+</p>
 
-A personal AI assistant for your laptop, powered by Claude. Say "Hey Jarvis," or press Ctrl+Alt+J, and talk.
+<h1 align="center">J.A.R.V.I.S.</h1>
+
+<p align="center">
+  A personal AI assistant for your laptop, powered by Claude.<br>
+  Say <b>"Hey Jarvis,"</b> press <b>Ctrl+Alt+J</b> (<b>Cmd+Option+J</b> on a Mac), or wave at the camera, and it gets things done.
+</p>
+
+<p align="center">
+  <a href="https://github.com/CycleWatchDev/JARVIS/actions/workflows/tests.yml"><img src="https://github.com/CycleWatchDev/JARVIS/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/Windows-supported-0078D4" alt="Windows">
+  <img src="https://img.shields.io/badge/macOS-supported-555555" alt="macOS">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python 3.10+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
+## What it does
 
 - **School:** every Schoology course and due date, reminders before deadlines, and a morning briefing
-- **Your laptop:** opens and switches apps, clicks, types, reads the screen, manages files, and controls music and volume (through Windows-MCP)
+- **Your computer:** opens and switches apps, clicks, types, reads the screen, manages files, and controls music and volume
+- **Texting:** texts people through your phone (Phone Link on Windows, Messages on a Mac). It always shows you the message and waits for your yes before sending
+- **Hand gestures:** with your webcam, point to move the mouse, make a quick fist to click or drag, raise two fingers to scroll, hold up an open palm to pause, and wave to wake JARVIS
 - **Your accounts:** Gmail, Google Drive, Slack, Notion and the other apps you've connected to Claude
 - **The web:** searches and reads pages for current answers
 - **Memory:** "Remember that..." and "What did I tell you about..."
 - **Startup:** a full-screen animation with a generated soundtrack, then a small glowing ring in the corner of your screen. The ring reacts to JARVIS's voice and shows what it's doing, and you can type into it too.
-- **Safety:** JARVIS asks "Shall I proceed?" before sending, deleting, running commands or changing settings. It never moves money.
 
-## Windows: the easy way
+## What makes it different
 
-1. Unzip the folder: right-click the zip, choose **Extract All**, then click **Extract**.
+- **Safety comes first.** JARVIS asks "Shall I proceed?" before sending, deleting, running commands or changing settings. It never moves money, never types passwords, and stops trusting instructions it finds in web pages or emails. Every rule is written down in [SAFETY.md](SAFETY.md) and checked by tests, including attack tests.
+- **Tested on real Windows and Mac computers.** Over a thousand automatic tests run on both every time the code changes.
+- **No API key.** It runs on your own Claude account, the same login as the Claude app.
+
+## What you need
+
+- A Windows 10/11 PC or a Mac (Apple Silicon is best)
+- A **Claude account**, signed in to the Claude app. JARVIS uses that login and never needs an API key.
+- Python 3.10 or newer. On Windows, setup installs it for you.
+- Optional: a Schoology account, a webcam for gestures, and a phone linked to your computer for texting
+
+## Install on Windows
+
+1. Download JARVIS: click the green **Code** button, then **Download ZIP** (or grab the newest version from [Releases](https://github.com/CycleWatchDev/JARVIS/releases)). Then right-click the zip, choose **Extract All**, and click **Extract**.
 2. Double-click **Setup JARVIS**. If Windows shows "Windows protected your PC," click **More info**, then **Run anyway**.
 3. Follow the black window. It will:
-   - install Python and everything JARVIS needs (one time),
+   - install Python and everything JARVIS needs (one time, about 5 to 15 minutes),
    - open a page so you can **sign in to your Claude account** (no API key needed),
    - open **Schoology** so you can log in like you normally do. JARVIS then picks up your access on its own and asks before it changes any setting,
    - pull in all your courses,
@@ -24,7 +55,20 @@ A personal AI assistant for your laptop, powered by Claude. Say "Hey Jarvis," or
 
 If the automatic Schoology step doesn't work, setup switches to a copy method: highlight each code on the page and press Ctrl+C, and JARVIS picks it up.
 
-The rest of this README covers the manual and Mac setup.
+## Install on a Mac
+
+1. Download and unzip JARVIS (double-clicking the zip in Finder unzips it).
+2. **Right-click `Setup JARVIS.command` and choose Open**, then click **Open** again. macOS blocks double-clicking a downloaded script the first time.
+3. Setup finds Python, installs everything, and asks you to sign in to Claude and connect Schoology.
+4. Allow the **Microphone**, **Screen Recording**, **Accessibility** and **Camera** when macOS asks. Each one is only for the feature that needs it.
+
+The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_MAC.md](docs/SETUP_MAC.md).
+
+## Contributing
+
+Ideas and fixes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug, suggest a feature, or send a change.
+
+The rest of this README covers the manual setup and how JARVIS works inside.
 
 ## How it works
 
@@ -42,13 +86,13 @@ JARVIS can only **read** Schoology. It has no way to submit, post or message any
 **1. Install** (Python 3.10 or newer)
 
 ```bash
-cd jarvis-school
+cd JARVIS
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt                        # add -r requirements-voice.txt for voice
 cp .env.example .env
 ```
 
-**2. Connect Claude.** Put `ANTHROPIC_API_KEY` in `.env`, or sign in once with Claude Code.
+**2. Connect Claude.** Sign in once with Claude Code or the Claude app. JARVIS uses that login, not an API key.
 
 **3. Connect Schoology.** Use Option A if your school allows it. Otherwise use Option B.
 
@@ -86,8 +130,8 @@ python -m jarvis brief      # overdue / today / tomorrow / week / big tests
 
 ## Keep it running
 
-- **Mac:** Open *System Settings → General → Login Items* and add a small script that runs `cd ~/jarvis-school && .venv/bin/python -m jarvis voice`. Or ask me for a launchd file.
-- **Windows:** In Task Scheduler, create a task that runs at log on with `.venv\Scripts\python.exe -m jarvis voice`, starting in the project folder.
+- **Mac:** Setup offers to start JARVIS when you log in. To do it by hand, see [docs/SETUP_MAC.md](docs/SETUP_MAC.md).
+- **Windows:** Setup offers to start JARVIS with Windows. To do it by hand, create a Task Scheduler task that runs at log on with `.venv\Scripts\python.exe -m jarvis voice`, starting in the project folder.
 
 ## What it can't see (and says so)
 
