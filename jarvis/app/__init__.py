@@ -640,6 +640,35 @@ class AppUI:
             log.warning("The JARVIS page loaded but hasn't reached JARVIS after %ss: the window will stay "
                         "on its loading screen (pywebview's link to the page isn't working)", self.PAGE_SILENT_S)
 
+    updates = None
+
+    def update_checker(self):
+        if self.updates is None:
+            from .. import platform
+            from ..updates import Checker
+            self.updates = Checker(self.data_dir, notify=platform.notify)
+        return self.updates
+
+    def start_update_checks(self) -> None:
+        """Asks GitHub for a new JARVIS when it starts (if a day has passed) and every half hour after
+        that checks whether another day has. Off when Settings > Updates says so."""
+        if getattr(self, "_update_thread", None):
+            return
+
+        def loop():
+            while not self.closed:
+                try:
+                    if self.prefs.get("update_check"):
+                        self.update_checker().check()
+                except Exception:
+                    log.warning("update check failed", exc_info=True)
+                for _ in range(1800):
+                    if self.closed:
+                        return
+                    time.sleep(1)
+        self._update_thread = threading.Thread(target=loop, name="jarvis-update-check", daemon=True)
+        self._update_thread.start()
+
     def _orb_loaded(self) -> None:
         self._ready["orb"].set()
         if self.camera.on:
@@ -901,6 +930,11 @@ def pages_version() -> str:
     return h.hexdigest()[:16]
 
 
+def _version() -> str:
+    from .. import __version__
+    return __version__
+
+
 def fresh_pages(storage: Path) -> bool:
     """The app window caches its page files, so after an update it could keep showing the old
     page. When the files changed, empty that file cache (settings and sign-ins are kept)."""
@@ -1063,6 +1097,47 @@ class Api:
             u._booted.set()
             if u.on_boot_done:
                 u.on_boot_done()
+            u.start_update_checks()
+
+    # --- updates (jarvis/updates.py): a banner in the app, installed only on a click and a yes ----------
+    def update_info(self) -> dict:
+        c = self._ui.updates
+        return c.info() if c else {"current": _version(), "update": None, "kind": "zip"}
+
+    def update_check_now(self) -> dict:
+        c = self._ui.update_checker()
+        c.check(force=True)
+        return c.info()
+
+    def update_dismiss(self) -> dict:
+        c = self._ui.updates
+        if c:
+            c.dismiss()
+        return self.update_info()
+
+    def update_now(self) -> dict:
+        """Called after the page's "Install?" confirm. A ZIP download opens the release page instead."""
+        from .. import updates
+        c = self._ui.update_checker()
+        info = c.info()
+        if info["kind"] != "git":
+            import webbrowser
+            page = updates._safe_page((info.get("update") or {}).get("url"))
+            webbrowser.open(page)
+            return {"ok": True, "restart": False, "opened": True,
+                    "message": "The release page is open. Download the ZIP and run the Setup script in it."}
+        result = updates.apply_update()
+        if result.get("ok") and result.get("restart"):
+            c.available = None
+        return result
+
+    def update_restart(self) -> dict:
+        """Closes JARVIS and starts it again with the new code (after the page's confirm)."""
+        from .. import updates
+        if not updates.relaunch_after_exit():
+            return {"ok": False, "message": "Couldn't restart by itself. Close JARVIS and start it again."}
+        threading.Timer(0.8, self._ui.close).start()
+        return {"ok": True}
 
     # data
     def due(self) -> dict:

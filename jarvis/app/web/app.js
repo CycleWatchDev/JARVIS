@@ -835,6 +835,11 @@
     section(body, "App");
     toggleCtl(body, "music", "Launch music", "The hard-rock intro every time JARVIS starts.");
     toggleCtl(body, "follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
+    toggleCtl(body, "update_check", "Check for updates", "Once a day JARVIS asks GitHub whether a new version is out, and tells you. Nothing about you is sent, and nothing installs without your yes.");
+    const upd = settingRow(body, "Version", "JARVIS");
+    const updBtn = el("button", "mini", "Check now"); updBtn.onclick = checkUpdateNow;
+    upd.append(updBtn);
+    api().update_info().then((i) => { const t = upd.querySelector(".t2"); if (t && i) t.textContent = "JARVIS " + i.current; }).catch(() => {});
 
     const pages = s.pages || {};
     Object.keys(FEATURE_PAGES).forEach((k) => {
@@ -1178,6 +1183,66 @@
     }
     setInterval(() => { if (!document.hidden) loadSystem(); }, 5000);
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
+    setTimeout(loadUpdate, 15000);
+    setInterval(loadUpdate, 600000);
+  }
+
+  // ------------------------------------------------------------------ updates (jarvis/updates.py)
+  // A card when a new JARVIS is out. Installing only ever happens on a click and a yes.
+  let updateShown = null;
+  async function loadUpdate() {
+    let info = null;
+    try { info = await within(api().update_info(), 5000, null); } catch (e) { info = null; }
+    showUpdate(info && info.update ? info : null);
+  }
+  function showUpdate(info) {
+    const v = info ? info.update.version : null;
+    if (v === updateShown) return;
+    const old = $("updateBar"); if (old) old.remove();
+    updateShown = v;
+    if (!info) return;
+    const u = info.update;
+    const bar = el("div", "update-bar"); bar.id = "updateBar";
+    const tx = el("div", "txt");
+    tx.append(el("div", "t1", "JARVIS " + u.version + " is out"), el("div", "t2", u.title || ""));
+    if (u.notes) tx.title = u.notes;
+    const go = el("button", "mini", info.kind === "git" ? "Update now" : "Get it");
+    const later = el("button", "mini", "Later");
+    go.onclick = () => installUpdate(info);
+    later.onclick = async () => { try { await api().update_dismiss(); } catch (e) { /* hide it anyway */ } showUpdate(null); };
+    bar.append(tx, go, later);
+    document.body.append(bar);
+  }
+  async function installUpdate(info) {
+    const u = info.update, git = info.kind === "git";
+    const notes = (u.notes || "").replace(/\s+/g, " ").slice(0, 280);
+    const ok = await confirmBox("Install JARVIS " + u.version + "?",
+      (notes ? notes + " " : "") + (git
+        ? "JARVIS downloads it from GitHub. Your settings stay as they are."
+        : "This copy was downloaded as a ZIP, so the release page opens for you to download it."),
+      git ? "Install" : "Open page");
+    if (!ok) return;
+    if (git) toast("Downloading the update...");
+    let r;
+    try { r = await api().update_now(); } catch (e) { r = { ok: false, message: "The update didn't run." }; }
+    if (r.message) toast(r.message);
+    if (r.opened) return;
+    if (r.ok && r.restart) {
+      showUpdate(null);
+      if (await confirmBox("Restart JARVIS now?", "The update is installed. JARVIS closes and opens again with it.", "Restart")) {
+        const done = await api().update_restart();
+        if (done && !done.ok && done.message) toast(done.message);
+      }
+    }
+  }
+  async function checkUpdateNow() {
+    toast("Checking GitHub...");
+    let info = null;
+    try { info = await within(api().update_check_now(), 15000, null); } catch (e) { info = null; }
+    if (!info) { toast("Couldn't reach GitHub. Try again later."); return; }
+    updateShown = null;
+    if (info.update) showUpdate(info);
+    else { showUpdate(null); toast("You have the newest JARVIS (" + info.current + ")."); }
   }
 
   // No link to JARVIS at all: say so on the launch screen instead of waiting silently.

@@ -19,6 +19,8 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
         raise OSError("no downloads in tests")
     monkeypatch.setattr("jarvis.camera._fetch", _no_download)
     monkeypatch.setattr("jarvis.gestures._fetch", _no_download)
+    # ...or ask GitHub for a new JARVIS
+    monkeypatch.setattr("jarvis.updates.fetch_latest", lambda *a, **k: None)
     for k in ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC"):
         monkeypatch.delenv(k, raising=False)
     yield

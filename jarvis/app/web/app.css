@@ -452,3 +452,11 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 @keyframes gscroll { 0%, 100% { transform: translateY(7px); } 50% { transform: translateY(-7px); } }
 @keyframes gpalm { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .gart svg, .gsel, .gviz.on .ghand { animation: none; } }
+
+/* a new JARVIS is out (app.js: showUpdate) */
+.update-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 65; display: flex;
+  align-items: center; gap: 10px; max-width: 560px; padding: 10px 12px 10px 16px; border-radius: 12px;
+  background: rgba(6, 20, 30, .97); border: 1px solid var(--line-hi); box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
+.update-bar .txt { flex: 1; min-width: 0; }
+.update-bar .t1 { color: var(--cyan-hi); font-weight: 600; font-size: 13px; }
+.update-bar .t2 { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

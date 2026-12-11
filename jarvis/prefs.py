@@ -126,6 +126,7 @@ SPEC: dict[str, Any] = {
     "cursor_speed": Num(1.0, 0.5, 2.5),
     "gesture_hand": Choice("either", ("either", "right", "left")),
     "hand_outline": Bool(True),
+    "update_check": Bool(True),           # ask GitHub once a day for a new JARVIS (jarvis/updates.py)
 }
 
 DEFAULTS = {k: (list(v.default) if isinstance(v, Flags) else v.default) for k, v in SPEC.items()}
