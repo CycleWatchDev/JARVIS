@@ -96,7 +96,7 @@ class PhoneLink:
     keeps_draft = True           # a "no" leaves the draft in Phone Link, unsent
 
     def __init__(self, launcher=None, timeout: float = 20.0):
-        self.launch = launcher or (os.startfile if sys.platform == "win32" else None)
+        self.launch = launcher or (getattr(os, "startfile", None) if sys.platform == "win32" else None)
         self.timeout = timeout
 
     # -- UI Automation plumbing

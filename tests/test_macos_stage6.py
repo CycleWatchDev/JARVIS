@@ -1,6 +1,7 @@
 """Mac Stage 6 (docs/MACOS.md): polish. Fonts, Mac wording, the Dock name and icon, the gesture hand
 outline on a Mac, and the GitHub Actions check. AppKit is faked: no window is drawn here."""
 import io
+import os
 import re
 import sys
 import types
@@ -128,10 +129,11 @@ def test_the_app_sets_them_before_starting_on_a_mac(monkeypatch, tmp_path):
     u = AppUI(on_submit=lambda t: None, boot=False, music=False, data_dir=tmp_path)
     u.run()
     assert order == ["icon", "start"]
-    order.clear()
-    monkeypatch.setattr(sys, "platform", "win32")
-    AppUI(on_submit=lambda t: None, boot=False, music=False, data_dir=tmp_path).run()
-    assert order == ["start"]
+    if os.name == "nt":                  # the Windows half needs Windows' own mouse library (user32)
+        order.clear()
+        monkeypatch.setattr(sys, "platform", "win32")
+        AppUI(on_submit=lambda t: None, boot=False, music=False, data_dir=tmp_path).run()
+        assert order == ["start"]
 
 
 # ============================================================================ the hand outline on a Mac

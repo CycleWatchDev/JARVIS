@@ -107,7 +107,8 @@ def test_lock_screen_turns_the_display_off(on_mac):
     assert plat.lock_screen() is False
 
 
-def test_screen_locked_fails_closed_on_a_mac(on_mac):
+def test_screen_locked_fails_closed_on_a_mac(on_mac, monkeypatch):
+    monkeypatch.setattr(mac, "_quartz", lambda: None)        # can't tell (no PyObjC): locked
     assert plat.screen_locked() is True
 
 
@@ -393,8 +394,9 @@ def test_computer_card_helpers_on_a_mac(on_mac, tmp_path, monkeypatch):
     assert seen == ["/"]
 
 
-def test_presence_on_a_mac(on_mac):
+def test_presence_on_a_mac(on_mac, monkeypatch):
     import jarvis.presence as presence
+    monkeypatch.setattr(mac, "_quartz", lambda: None)        # a lock screen it can't see
     assert presence.windows_locked() is True             # no welcome back at a lock screen it can't see
     # (conftest replaces presence.lock_workstation; the real one goes through platform)
     assert plat.lock_screen() is True and on_mac.calls == [["pmset", "displaysleepnow"]]

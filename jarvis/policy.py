@@ -439,6 +439,8 @@ def _window_unknown(name: str, args: dict) -> bool:
             loc = json.loads(loc)
         except ValueError:
             loc = None
+    if loc is None and (name == "Click" or name == "Move"):
+        return True          # a click or drag with no point it can read: where it lands can't be told
     return not window_lookup(loc)
 
 
