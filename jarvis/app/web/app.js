@@ -118,6 +118,26 @@
     $("askIn").value = "Show me how to "; $("askIn").focus();
     toast("Say what you want to learn, e.g. \"make a chart in Excel\". JARVIS will step aside and point.");
   }
+  // The "Show me how" box at the top of Activity: type what to learn, and JARVIS guides you through it.
+  function guideBox() {
+    const box = el("div", "guide-box");
+    box.append(el("div", "t1", "Show me how"),
+      el("div", "t2", "JARVIS points at each step on your screen and waits while you do it yourself."));
+    const f = el("form", "guide-form");
+    const inp = el("input"); inp.id = "guideIn"; inp.placeholder = "e.g. make a chart in Excel";
+    inp.setAttribute("aria-label", "What do you want to learn?");
+    const go = el("button", "mini", "Guide me"); go.type = "submit";
+    f.append(inp, go);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const t = inp.value.trim();
+      if (!t) { inp.focus(); return; }
+      inp.value = "";
+      showMeHow(SHOW_ME.test(t) ? t : "Show me how to " + t.replace(/^to\s+/i, ""));
+    };
+    box.append(f);
+    return box;
+  }
   function send(v) {
     if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return; }
     if (SHOW_ME.test(v)) { toast("Guiding you on your screen. Say \"Hey Jarvis\" to stop."); api().shrink(); }
@@ -468,6 +488,7 @@
         body.append(c);
       }
     } else if (k === "activity") {
+      body.append(guideBox());
       const items = (panelData || []).slice().reverse();
       if (!items.length) body.append(el("div", "empty", "JARVIS hasn't done anything on the laptop yet."));
       items.forEach((a) => { const r = rowEl("›", a.text, "", ago(a.t)); r.style.cursor = "default"; body.append(r); });
