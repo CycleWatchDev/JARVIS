@@ -86,6 +86,14 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 27 | Do it again with your own number and press **Send**. (macOS asks to let Terminal control **Messages**: click OK.) | The text arrives on your own phone, once. | |
 | 28 | Optional: in Text someone press **Import from Contacts** (macOS asks about **Contacts**: click OK). | Your contacts' names show up in the list. Only names and phone numbers are copied. | |
 
+## New in 1.1.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 29 | Open **Activity** in the sidebar. In the **Show me how** box at the top, type "open System Settings and find the wallpaper" and press **Guide me**. (Needs Screen Recording from #15.) | The window shrinks to the orb. JARVIS says one step and a ring appears on the right spot. It waits; after you do the step it gives the next one. It never clicks for you. | |
+| 30 | While it's waiting for a step, say "Hey Jarvis" (or press Cmd+Option+J). | It stops and the rings disappear. | |
+| 31 | In **Settings**, press **Report a problem**. | A preview of the report shows with no links, emails, phone numbers or your user name in it. **Copy and open GitHub** opens the bug form; close it without submitting. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

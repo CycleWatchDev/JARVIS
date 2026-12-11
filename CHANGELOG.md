@@ -8,9 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11 - Show me how
+
 ### Added
-- **Show me how**: say or type "Show me how to make a chart in Excel" (or pick it on the home screen or the command bar) and JARVIS teaches you on your own screen: it says one step, rings the spot, and waits while you do it yourself, then checks and gives the next. It never clicks for you unless you say "do it for me". "Hey Jarvis" stops it.
+- **Show me how**: say or type "Show me how to make a chart in Excel" (or use the box at the top of Activity, the home screen or the command bar) and JARVIS teaches you on your own screen: it says one step, rings the spot, and waits while you do it yourself, then checks and gives the next. It never clicks for you unless you say "do it for me". "Hey Jarvis" stops it.
 - A shorter sidebar: five groups with tabs instead of a long row of icons.
+- Three new checks (29 to 31) in the [Mac test checklist](https://github.com/CycleWatchDev/JARVIS/blob/main/docs/MAC_TESTING.md) for Show me how and Report a problem.
 - **Report a problem** (Settings > App): puts together JARVIS's version, your kind of computer and the end of its log, with links, emails, phone numbers and your user folder hidden. You read it all first; it goes on your clipboard and GitHub's bug form opens, and you paste it and press Submit yourself.
 
 ### Changed
@@ -55,6 +58,7 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/CycleWatchDev/JARVIS/releases/tag/v1.0.0
