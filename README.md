@@ -73,6 +73,8 @@ The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_M
 
 Ideas and fixes are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug, suggest a feature, or send a change.
 
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 The rest of this README covers the manual setup and how JARVIS works inside.
 
 ## How it works

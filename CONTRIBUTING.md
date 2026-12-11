@@ -19,7 +19,8 @@ For a bug, the most useful things to include are:
 2. Run the tests and make sure they all pass:
    - Windows: `.venv\Scripts\python.exe -m pytest -q`
    - Mac: `.venv/bin/python -m pytest -q`
-3. Open a pull request that says what you changed and why. GitHub runs the tests on a Windows and a Mac computer automatically, and both have to pass.
+3. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) that says what changed, in plain words.
+4. Open a pull request that says what you changed and why. GitHub runs the tests on a Windows and a Mac computer automatically, and both have to pass.
 
 ## The rules every change must keep
 

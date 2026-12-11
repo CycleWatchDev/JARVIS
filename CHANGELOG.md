@@ -1,0 +1,49 @@
+# Changelog
+
+Every change to JARVIS that people will notice, newest first.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/): the last number goes up for fixes, the middle one for new features, and the first one for big changes that stop something old from working.
+
+**Changing something?** Add a line under **Unreleased** that says what changed in plain words. When a new version comes out, that section gets its number and date, and GitHub uses it as the release notes.
+
+## [Unreleased]
+
+## [1.0.1] - 2026-12-11 - Mac loading fix
+
+### Fixed
+- **Mac:** the JARVIS window no longer sits on its loading screen forever. The page's safety rule blocked the way pywebview links the page to Python on a Mac, so the page never heard back from JARVIS. A Mac now gets a copy of each page that allows that link; other scripts stay blocked as before. Windows is unchanged.
+- If the window ever can't reach JARVIS, it now says "This window can't reach JARVIS" after 20 seconds instead of waiting silently, and JARVIS writes a warning in its log.
+- **Mac tests:** the setup test for a Mac without PyObjC now really runs without PyObjC on a real Mac.
+
+### Changed
+- **Setup is quicker on both systems.** It installs with uv, about twice as fast as pip, and falls back to pip if uv can't.
+- **Mac:** no Python 3.12? Setup asks "Download it now?" and fetches a private copy just for JARVIS, with no password.
+- **Mac:** no Claude Code? Setup asks, and installs it on a yes.
+- Setup asks "Does your school use Schoology?" A no skips that step.
+
+### Added
+- **Mac permissions up front:** the last setup step asks for Microphone, Screen Recording and Accessibility one at a time, before JARVIS starts, so nothing needs a restart later. If macOS doesn't switch one on by itself, setup opens the right System Settings page.
+- New automatic checks on GitHub: one opens the real JARVIS window on a Mac and waits for it to load, and one runs both real setup scripts on clean Windows and Mac computers.
+- For people who help build JARVIS: a security policy (report safety holes privately), a code of conduct, a pull request checklist, a Team section in the README, weekly Dependabot checks, and this changelog. New versions on GitHub now get their release notes from this file automatically.
+
+## [1.0.0] - 2026-12-10 - First public release
+
+The first public release of JARVIS: a personal AI assistant for Windows and Mac, powered by your own Claude account. No API key is needed.
+
+### Added
+- **Voice:** say "Hey Jarvis", or press Ctrl+Alt+J (Cmd+Option+J on a Mac).
+- **Computer control:** opens apps, clicks, types, reads the screen, manages files, and controls music and volume.
+- **Texting** through your phone (Phone Link on Windows, Messages on a Mac), always confirmed by you first.
+- **Hand gestures** with your webcam: point, a quick fist to click or drag, two fingers to scroll, an open palm to pause, and a wave to wake.
+- **School:** Schoology courses and due dates, reminders, and a morning briefing.
+- **Memory, web search,** and the apps you've connected to Claude.
+- **Safety:** JARVIS asks before it sends, deletes, runs commands or changes settings. It never moves money or types passwords, and it stops trusting instructions it finds in web pages and emails. The rules are in [SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md) and are checked by over 1,200 tests on real Windows and Mac computers.
+
+### Known limits
+- The Mac version is new and hasn't been used much on real Macs yet. Please report what goes wrong.
+- No Linux version yet.
+- Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
+
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/CycleWatchDev/JARVIS/releases/tag/v1.0.0

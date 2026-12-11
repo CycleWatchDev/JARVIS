@@ -1,0 +1,65 @@
+# Makes the GitHub release when a version tag like v1.0.1 is pushed.
+# The notes are that version's section of CHANGELOG.md (.github/scripts/changelog_section.py);
+# with no section, GitHub writes notes from the pull requests instead. The title stays short
+# ("JARVIS 1.0.1: Mac loading fix") because JARVIS's update notice shows the latest release.
+# Uses only the built-in GITHUB_TOKEN, and only this job may write.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Notes and title from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if python3 .github/scripts/changelog_section.py "$TAG" > "$RUNNER_TEMP/notes.md"; then
+            echo "Notes for $TAG come from CHANGELOG.md."
+          else
+            echo "::warning::CHANGELOG.md has no section for $TAG, so GitHub will write the notes."
+            rm -f "$RUNNER_TEMP/notes.md"
+          fi
+          python3 .github/scripts/changelog_section.py --title "$TAG" > "$RUNNER_TEMP/title.txt"
+          cat "$RUNNER_TEMP/title.txt"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "::notice::A release for $TAG already exists, so it was left as it is."
+            exit 0
+          fi
+          args=(--repo "$REPO" --verify-tag --title "$(cat "$RUNNER_TEMP/title.txt")")
+          if [ -f "$RUNNER_TEMP/notes.md" ]; then
+            args+=(--notes-file "$RUNNER_TEMP/notes.md")
+          else
+            args+=(--generate-notes)
+          fi
+          case "$TAG" in
+            *-*) args+=(--prerelease --latest=false) ;;   # v1.1.0-beta: never offered as the update
+            *)   args+=(--latest) ;;
+          esac
+          gh release create "$TAG" "${args[@]}"
