@@ -1,0 +1,98 @@
+# Testing JARVIS on a Mac: a checklist
+
+Thanks for trying JARVIS on your Mac! You're the first person to run it on a real one, so every
+result helps, even "it all worked". No programming needed: go down the list in order, try each item,
+and mark it **Pass** or **Fail**. Skip anything you'd rather not do and write "skipped".
+
+Before you start, install JARVIS with [SETUP_MAC.md](SETUP_MAC.md) and start it with
+**`Start JARVIS.command`**.
+
+## When something fails
+
+For each failed item, send back three things:
+
+1. **What you did and what happened**, in a sentence or two.
+2. **A screenshot.** Press **Cmd+Shift+4**, then drag a box around the problem. It lands on your
+   Desktop. (Cmd+Shift+3 takes the whole screen.)
+3. **The log lines.** In Finder choose **Go > Go to Folder**, type `~/.jarvis/logs` and press Return.
+   Open `jarvis.log` (it opens in TextEdit), scroll to the very end and copy the last 30 lines or
+   so. Newest lines are at the bottom. Also copy anything red or odd from the Terminal window.
+
+**Never send `settings.cfg` or `.env`.** They hold private links.
+
+## About Mac permissions
+
+macOS asks before an app may use the microphone, the camera, the screen, the keyboard and mouse,
+Messages or Contacts. When a box pops up asking to let **Terminal** (or **Python**) do something,
+**you click Allow (or OK) yourself.** JARVIS never clicks those for you. If you clicked Don't Allow
+by mistake, the fix is in System Settings > Privacy & Security, under the item's name (SETUP_MAC.md
+steps 6 to 13 say exactly where).
+
+## The basics
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 1 | Start JARVIS with `Start JARVIS.command`. | Within about 10 seconds, the JARVIS window opens with a glowing ring, and "JARVIS" with the arc reactor icon shows in the Dock (not "Python"). It must not stay stuck on the loading screen. | |
+| 2 | Type `what time is it?` in the box at the bottom and press Return. | Answer in the chat in a few seconds. | |
+| 3 | Listen to that answer. | Be spoken aloud in a British man's voice (the "Ryan" voice). Needs the internet. | |
+| 4 | Click the microphone button (macOS asks for the **Microphone** the first time: click OK). Say "what's the date today?" | The ring shows "Listening", then JARVIS answers out loud. | |
+| 5 | Without touching anything, say **"Hey Jarvis"**, wait a beat, then ask "how are you?" | Wake up and answer. Try from across the room too. | |
+| 6 | Press **Cmd+Option+J**, then ask something. Try it with Safari or Chrome in front as well. | Start listening, wherever you are. In Chrome it must not open Chrome's developer tools. | |
+| 7 | Press **Cmd+K**. Then press **Esc** while JARVIS is talking. | Cmd+K opens the command bar. Esc stops JARVIS mid-sentence. | |
+| 8 | Click the icons down the left side one by one, ending with **Settings** (the gear). | Each page opens and fills in. Nothing stays on "Loading…". | |
+| 9 | In Settings, change one thing (for example HUD > Units to °C). Quit JARVIS with the power button at the bottom left, then start it again. | The change is still there after the restart. | |
+
+## Everyday features
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 10 | Say or type "remind me in 2 minutes to stretch". | Confirm the time, then show a Mac notification about 2 minutes later. If none shows, check System Settings > Notifications for Terminal and Script Editor. | |
+| 11 | Say "remember that my favorite color is green". Later, ask "what's my favorite color?" | Remember it. It also shows on the Memory page. | |
+| 12 | Say "open Notes". | Ask you first (opening an app always asks), then open Notes on your yes. | |
+| 13 | Play a song in the Music app or Spotify. Say "pause the music", then "next song", then "volume up". | Do each one. macOS may ask once to let JARVIS see the app: click OK. | |
+| 14 | Say "Jarvis, HUD" (or open the HUD page and press **Open HUD now**). Then say "close the HUD". | The full-screen heads-up display opens (clock, weather, battery and the other tiles on the HUD page), then closes. The Mac must stay responsive the whole time. | |
+
+## Screen and controlling the Mac
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 15 | Ask "what's on my screen?" (macOS asks for **Screen Recording**: switch Terminal on, then quit and restart JARVIS, as macOS needs that). | Describe what's really on your screen. | |
+| 16 | Open a web page and ask "where do I click to search?" | A glowing ring and label appear on the right spot, then fade after a few seconds. Clicks pass straight through them. | |
+| 17 | Open TextEdit with a new document. Say "type hello from JARVIS in TextEdit". (macOS asks for **Accessibility** the first time: switch Terminal on, then ask again.) | The words appear in the document. | |
+| 18 | Say "press Return in TextEdit". | **Ask you first** (Return can send things). Say no: nothing should happen. | |
+
+## The camera and gestures
+
+The camera is off until you turn it on. While it's on, a red **CAM** light shows in JARVIS.
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 19 | Open the **Presence** page and switch **Camera** on (macOS asks for the **Camera**: click OK, then switch it off and on again). | The CAM light comes on. Switching Camera off turns it off. | |
+| 20 | With **Greet me** on, leave the room for a few minutes, then come back. | Welcome you back (not while the Mac is locked). | |
+| 21 | Only if you want to: first set System Settings > Lock Screen > "Require password after screen saver begins or display is turned off" to **Immediately**. Then switch on **Lock when I leave**, set it to 10 seconds, and step out of view. **Know your Mac password.** | The screen goes dark, and waking it asks for your password. It must never unlock anything. | |
+| 22 | Open the **Gestures** page and switch **Hand gestures** on. Hold up your index finger and move your hand. | The pointer follows your finger. The page names the gesture it sees. | |
+| 23 | Point at something, make a quick fist and open your hand again. Then try: fist, move, open (a drag). | A quick fist clicks where you pointed. Fist-move-open drags. Holding a fist still does nothing. | |
+| 24 | Raise two fingers (index and middle) over a long web page and move your hand up and down. | The page scrolls. | |
+| 25 | Hold up an open palm while JARVIS talks. Then wave your open hand side to side. | The palm stops JARVIS. The wave wakes it, like "Hey Jarvis". | |
+
+## Texting (only ever to yourself)
+
+**For these tests, text only your OWN phone number. Never type anyone else's number.** If something
+goes wrong, the worst case is a text to yourself. Sign in to the Messages app on the Mac first.
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 26 | Open **Text someone**. Type **your own** number in To (made-up example of the format: 555-0123) and "test from JARVIS" as the message. Press **Review and send**, then press **Cancel**. | Show exactly who and what first. After Cancel, nothing is sent. | |
+| 27 | Do it again with your own number and press **Send**. (macOS asks to let Terminal control **Messages**: click OK.) | The text arrives on your own phone, once. | |
+| 28 | Optional: in Text someone press **Import from Contacts** (macOS asks about **Contacts**: click OK). | Your contacts' names show up in the list. Only names and phone numbers are copied. | |
+
+## Reporting
+
+When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the
+screenshots and log lines for anything that failed.
+
+You can also file each problem on GitHub with the bug form:
+[github.com/CycleWatchDev/JARVIS/issues/new?template=bug_report.yml](https://github.com/CycleWatchDev/JARVIS/issues/new?template=bug_report.yml).
+Pick **Mac (Apple Silicon)**, and put the checklist number in the title (for example "Mac #17:
+typing doesn't appear"). GitHub issues are public, so check the log lines first and leave out phone
+numbers, names, contacts and anything private.
