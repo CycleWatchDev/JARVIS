@@ -65,7 +65,7 @@ def write_env(path: Path, updates: dict[str, str]) -> None:
 
 
 # ---- Claude sign-in -----------------------------------------------------------
-# On a Mac the wizard only shows this; the user runs it themselves.
+# Anthropic's official installer. Setup runs it only after the user says yes.
 MAC_CLAUDE_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash"
 
 def claude_cli() -> str | None:
@@ -94,9 +94,12 @@ def claude_login() -> bool:
         return True
     cli = claude_cli()
     if not cli and sys.platform == "darwin":
-        say("Claude Code isn't installed. In Terminal, run this, then run setup again:")
-        say(f"    {MAC_CLAUDE_INSTALL}")
-        return False
+        if not ask("Claude Code isn't installed. Install it now (Anthropic's official installer)?"):
+            say("To install it yourself later, run this in Terminal, then run setup again:")
+            say(f"    {MAC_CLAUDE_INSTALL}")
+            return False
+        subprocess.run(["/bin/bash", "-c", MAC_CLAUDE_INSTALL])
+        cli = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
     if not cli and sys.platform == "win32" and ask("Claude Code isn't installed. Install it now?"):
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                         "irm https://claude.ai/install.ps1 | iex"])
@@ -229,6 +232,86 @@ def make_shortcuts(startup: bool, desktop: bool) -> None:
         say("Added a JARVIS shortcut to your desktop.")
 
 
+# ---- Mac permissions ----------------------------------------------------------
+# Asked for here, before JARVIS starts, so it starts with them already on: Screen Recording and
+# Accessibility only take effect in an app started after they're switched on, and nothing else
+# interrupts the user later. Each is asked about first; a no just leaves that feature off.
+MAC_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?"
+MAC_PANES = {"Screen Recording": MAC_SETTINGS + "Privacy_ScreenCapture",
+             "Accessibility": MAC_SETTINGS + "Privacy_Accessibility",
+             "Microphone": MAC_SETTINGS + "Privacy_Microphone",
+             "Camera": MAC_SETTINGS + "Privacy_Camera"}
+
+
+def _mic_probe() -> None:
+    """Listen for a moment, so macOS asks about the microphone now (nothing is kept)."""
+    import time
+    import sounddevice as sd
+    with sd.InputStream(channels=1, samplerate=16000):
+        time.sleep(0.3)
+
+
+def mac_permissions(quartz=None, opener=None, mic=None) -> dict[str, bool | None]:
+    """Microphone, Screen Recording and Accessibility, asked one at a time. Returns what macOS says
+    now (True on, False off, None couldn't tell). The camera waits until Camera or Gestures is
+    switched on in JARVIS, since it's off until then."""
+    from .platform import mac
+    q = quartz if quartz is not None else mac._quartz()
+    opener = opener or (lambda url: subprocess.run(["open", url], capture_output=True))
+    mic = mic or _mic_probe
+    say("macOS asks before an app can use the microphone, see the screen or click for you.")
+    say("Allowing them now means no restarts later. Each is only used for its own feature,")
+    say("and you can switch any of them off in System Settings > Privacy & Security.")
+    out: dict[str, bool | None] = {}
+
+    if ask("Let JARVIS hear you (Microphone)?"):
+        say("If macOS asks about the microphone, click OK.")
+        try:
+            mic()
+        except Exception:
+            pass
+    out["Microphone"] = None                         # macOS doesn't say; JARVIS tells you if it's blocked
+
+    def toggle(name: str, why: str, check, request) -> None:
+        if q is None:
+            out[name] = None
+            return
+        now = check()
+        if now is not False:
+            out[name] = now
+            if now:
+                say(f"{name}: already on.")
+            return
+        if not ask(f"Let JARVIS {why} ({name})?"):
+            out[name] = False
+            return
+        try:
+            request()
+        except Exception:
+            pass
+        if check() is False:
+            opener(MAC_PANES[name])
+            say(f"System Settings is open at {name}. Switch on Terminal, then come back here.")
+            prompt("Press Return when it's on: ")
+        out[name] = check()
+        say(f"{name}: " + ("on." if out[name] else "still off. JARVIS will remind you when it's needed."))
+
+    def screen():
+        return mac.screen_access(q)
+
+    def control():
+        try:
+            return bool(q.CGPreflightPostEventAccess())
+        except Exception:
+            return None
+
+    toggle("Screen Recording", "see the screen when you ask", screen, lambda: q.CGRequestScreenCaptureAccess())
+    toggle("Accessibility", "click, type, use the Cmd+Option+J hotkey and gestures", control,
+           lambda: q.CGRequestPostEventAccess())
+    say("The camera is asked for later, when you first switch on Camera or Gestures in JARVIS.")
+    return out
+
+
 # ---- Main --------------------------------------------------------------------
 def run() -> int:
     env_path = default_env_path()
@@ -237,19 +320,23 @@ def run() -> int:
     cfg = Config.load(env_path)
     print("\nJARVIS setup. This takes about 5 minutes.\n")
 
-    heading(1, 4, "Sign in to Claude")
+    total = 5 if sys.platform == "darwin" else 4
+    heading(1, total, "Sign in to Claude")
     claude_login()
 
-    heading(2, 4, "Connect Schoology")
+    heading(2, total, "Connect Schoology")
     if (cfg.has_api or cfg.schoology_ical_url) and not ask("Schoology is already connected. Connect again?", False):
         say("Schoology already connected" + (" (full access)." if cfg.has_api else " (calendar link)."))
+        upd = {}
+    elif not (cfg.has_api or cfg.schoology_ical_url) and not ask("Does your school use Schoology?", True):
+        say("Skipped. JARVIS works without it; run setup again any time to connect it.")
         upd = {}
     else:
         upd = connect_schoology(cfg)
     if upd:
         write_env(env_path, upd)
 
-    heading(3, 4, "Other calendars (optional)")
+    heading(3, total, "Other calendars (optional)")
     say("Google Calendar: Settings > your calendar > 'Secret address in iCal format'.")
     link = prompt("Paste a calendar link, or press Enter to skip: ")
     if link:
@@ -261,7 +348,7 @@ def run() -> int:
         else:
             say("That link didn't work; skipped.")
 
-    heading(4, 4, "Pull everything in")
+    heading(4, total, "Pull everything in")
     for k in ("SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "SCHOOLOGY_ICAL_URL", "SCHOOLOGY_DOMAIN", "EXTRA_ICAL"):
         os.environ.pop(k, None)
     cfg = Config.load(env_path)
@@ -287,6 +374,8 @@ def run() -> int:
         if ask("Start JARVIS automatically when you log in to this Mac?", True):
             set_startup(True)
             say("JARVIS will start when you log in.")
+        heading(5, total, "Mac permissions")
+        mac_permissions()
         print("\nAll set. Double-click 'Start JARVIS.command' and say \"Hey Jarvis\".\n")
         return 0
     make_shortcuts(startup=ask("Start JARVIS automatically when Windows starts?", True),

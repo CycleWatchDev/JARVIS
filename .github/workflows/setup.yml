@@ -1,0 +1,57 @@
+# Runs the real "Setup JARVIS" scripts on a clean Windows and Mac computer, up to the end of the
+# installs (JARVIS_SETUP_INSTALL_ONLY=1 stops before the sign-in questions), and checks everything
+# imports. The Mac run takes the no-Python path: uv downloads a private Python 3.12, as it would on a
+# Mac that has none. No secrets: nothing signs in and nothing is started.
+name: setup
+
+on:
+  push:
+    paths:
+      - "Setup JARVIS.*"
+      - "requirements*.txt"
+      - "jarvis/setup_wizard.py"
+      - ".github/workflows/setup.yml"
+  pull_request:
+    paths:
+      - "Setup JARVIS.*"
+      - "requirements*.txt"
+      - "jarvis/setup_wizard.py"
+      - ".github/workflows/setup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-setup:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup JARVIS.bat (installs only)
+        shell: cmd
+        env:
+          JARVIS_SETUP_INSTALL_ONLY: "1"
+        run: call "Setup JARVIS.bat" < NUL
+      - name: Everything imports
+        shell: cmd
+        run: .venv\Scripts\python.exe -c "import jarvis, webview, faster_whisper, openwakeword, mediapipe, claude_agent_sdk, uv; print('ok')"
+
+  mac-setup:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup JARVIS.command (installs only, with uv's own Python)
+        env:
+          JARVIS_SETUP_INSTALL_ONLY: "1"
+          JARVIS_USE_UV_PYTHON: "1"
+        run: bash "Setup JARVIS.command" < /dev/null
+      - name: Everything imports, on uv's Python 3.12
+        run: |
+          .venv/bin/python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version; print(sys.executable)"
+          .venv/bin/python -c "import jarvis, webview, faster_whisper, openwakeword, mediapipe, claude_agent_sdk, uv, tkinter, Quartz, AppKit; print('ok')"

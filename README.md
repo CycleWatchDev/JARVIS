@@ -38,7 +38,7 @@
 
 - A Windows 10/11 PC or a Mac (Apple Silicon is best)
 - A **Claude account**, signed in to the Claude app. JARVIS uses that login and never needs an API key.
-- Python 3.10 or newer. On Windows, setup installs it for you.
+- Python 3.10 or newer. Setup gets it for you on Windows, and on a Mac it can download a private copy.
 - Optional: a Schoology account, a webcam for gestures, and a phone linked to your computer for texting
 
 ## Install on Windows
@@ -46,7 +46,7 @@
 1. Download JARVIS: click the green **Code** button, then **Download ZIP** (or grab the newest version from [Releases](https://github.com/CycleWatchDev/JARVIS/releases)). Then right-click the zip, choose **Extract All**, and click **Extract**.
 2. Double-click **Setup JARVIS**. If Windows shows "Windows protected your PC," click **More info**, then **Run anyway**.
 3. Follow the black window. It will:
-   - install Python and everything JARVIS needs (one time, about 5 to 15 minutes),
+   - install Python and everything JARVIS needs (one time, a minute or two with uv, a fast installer),
    - open a page so you can **sign in to your Claude account** (no API key needed),
    - open **Schoology** so you can log in like you normally do. JARVIS then picks up your access on its own and asks before it changes any setting,
    - pull in all your courses,
@@ -59,8 +59,8 @@ If the automatic Schoology step doesn't work, setup switches to a copy method: h
 
 1. Download and unzip JARVIS (double-clicking the zip in Finder unzips it).
 2. **Right-click `Setup JARVIS.command` and choose Open**, then click **Open** again. macOS blocks double-clicking a downloaded script the first time.
-3. Setup finds Python, installs everything, and asks you to sign in to Claude and connect Schoology.
-4. Allow the **Microphone**, **Screen Recording**, **Accessibility** and **Camera** when macOS asks. Each one is only for the feature that needs it.
+3. Setup uses your Mac's Python 3.12 or downloads a private copy (just say yes), installs everything, installs Claude Code if it's missing (it asks first), and asks you to sign in to Claude. Schoology is optional.
+4. At the end it walks you through the **Microphone**, **Screen Recording** and **Accessibility** permissions, so nothing needs a restart later. The **Camera** is asked for when you first switch on Camera or Gestures.
 
 The full step-by-step guide, with fixes for common problems, is in [docs/SETUP_MAC.md](docs/SETUP_MAC.md).
 

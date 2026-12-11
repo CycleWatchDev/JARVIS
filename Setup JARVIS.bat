@@ -34,12 +34,20 @@ if not exist ".venv\Scripts\python.exe" (
   if errorlevel 1 goto :fail
 )
 set "VPY=.venv\Scripts\python.exe"
-echo  Installing JARVIS ^(a few minutes the first time^)...
-"%VPY%" -m pip install --upgrade pip -q
-"%VPY%" -m pip install -r requirements.txt -q
+rem uv installs packages many times faster than pip; its downloads stay in %USERPROFILE%\.jarvis\uv
+set "UV_CACHE_DIR=%USERPROFILE%\.jarvis\uv\cache"
+set "UV_LINK_MODE=copy"
+set "UVX=.venv\Scripts\uv.exe"
+echo  Installing JARVIS ^(a minute or two the first time^)...
+"%VPY%" -m pip install --upgrade pip uv -q
+call :install requirements.txt
 if errorlevel 1 goto :fail
-echo  Installing voice features...
-"%VPY%" -m pip install -r requirements-voice.txt -q || echo  Voice didn't install; you can still type to JARVIS.
+echo  Installing voice and camera features...
+call :install requirements-voice.txt || echo  Voice didn't install; you can still type to JARVIS.
+if "%JARVIS_SETUP_INSTALL_ONLY%"=="1" (
+  echo  Installed.
+  exit /b 0
+)
 echo  Preparing desktop control ^(downloads once^)...
 "%VPY%" -m jarvis desktop install || echo  Desktop control didn't set up; run "python -m jarvis desktop install" later.
 
@@ -49,6 +57,12 @@ echo  Starting JARVIS...
 start "" "%~dp0Start JARVIS.bat"
 timeout /t 15
 exit /b 0
+
+:install
+rem uv first; plain pip if uv can't
+if exist "%UVX%" "%UVX%" pip install --python "%VPY%" -q -r %1 && exit /b 0
+"%VPY%" -m pip install -q -r %1
+exit /b %errorlevel%
 
 :fail
 echo.

@@ -446,15 +446,35 @@ def test_desktop_control_install_is_windows_only(on_mac, tmp_path, monkeypatch):
     assert desktop.install(tmp_path, log=said.append) is False and "Windows only" in said[0]
 
 
-def test_setup_prints_the_claude_install_command_and_runs_nothing(on_mac, monkeypatch, capsys):
+def test_setup_asks_before_installing_claude_code_and_a_no_runs_nothing(on_mac, monkeypatch, capsys):
     from jarvis import setup_wizard as sw
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(sw, "claude_cli", lambda: None)
     monkeypatch.setattr(sw.subprocess, "run", lambda *a, **k: pytest.fail("ran a command"))
-    monkeypatch.setattr(sw, "ask", lambda *a, **k: pytest.fail("asked to install"))
+    asked = []
+    monkeypatch.setattr(sw, "ask", lambda q, *a, **k: asked.append(q) or False)
     assert sw.claude_login() is False
+    assert "Install it now" in asked[0]
     assert "curl -fsSL https://claude.ai/install.sh | bash" in capsys.readouterr().out
     sw.make_shortcuts(startup=True, desktop=True)           # Windows shortcuts: nothing on a Mac
+
+
+def test_setup_installs_claude_code_on_a_yes(on_mac, monkeypatch, tmp_path):
+    from jarvis import setup_wizard as sw
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(sw, "claude_cli", lambda: None)
+    monkeypatch.setattr(sw, "ask", lambda *a, **k: True)
+    ran = []
+    fake = tmp_path / "claude"
+    def run(cmd, *a, **k):
+        ran.append(cmd)
+        fake.write_text("x")
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(sw.subprocess, "run", run)
+    monkeypatch.setattr(sw.shutil, "which", lambda n: str(fake) if fake.exists() else None)
+    monkeypatch.setattr(sw, "claude_status", lambda cli: {"loggedIn": True})
+    assert sw.claude_login() is True
+    assert ran == [["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]]   # exactly that
 
 
 def test_windows_shortcuts_skip_a_mac(on_mac, monkeypatch):
@@ -615,9 +635,31 @@ def test_mac_scripts(name):
 def test_setup_script_steps():
     text = (ROOT / "Setup JARVIS.command").read_text(encoding="utf-8")
     for step in ("python3.12", "/opt/homebrew/bin", "brew install python@3.12", "-m venv .venv",
-                 "requirements.txt", "requirements-voice.txt", "-m jarvis setup", "Start JARVIS.command"):
+                 "requirements.txt", "requirements-voice.txt", "-m jarvis setup", "Start JARVIS.command",
+                 '"$UV" pip install --python "$VPY"', '-m pip install -q -r "$1"', "JARVIS_SETUP_INSTALL_ONLY"):
         assert step in text, step
-    assert "curl" not in text and "sudo" not in text           # never installs anything itself
+    assert "sudo" not in text                                  # never asks for the Mac's password
+    # The only download it runs itself is uv (to fetch a private Python 3.12), and only after a yes.
+    curls = [line for line in text.splitlines() if "curl" in line]
+    assert len(curls) == 1 and "https://astral.sh/uv/install.sh" in curls[0]
+    assert 'yes_or_no "Download it now?" && get_uv' in text
+    body = text[text.index("get_uv() {"):]
+    assert body.index("for c in") < body.index("curl")           # an existing uv is used first
+
+
+def test_setup_script_says_no_to_the_download_on_n(tmp_path):
+    """The yes/no helper itself: Return means yes, n means no, and closed input means yes."""
+    import shutil as _sh
+    bash = _sh.which("bash")
+    if not bash:
+        pytest.skip("no bash")
+    text = (ROOT / "Setup JARVIS.command").read_text(encoding="utf-8")
+    fn = text[text.index("yes_or_no() {"):text.index("get_uv() {")]
+    script = tmp_path / "yn.sh"
+    script.write_bytes((fn + 'yes_or_no "Q?" && echo YES || echo NO\n').encode())
+    for answer, want in (("\n", "YES"), ("n\n", "NO"), ("No\n", "NO"), ("y\n", "YES"), ("", "YES")):
+        out = subprocess.run([bash, str(script)], input=answer, capture_output=True, text=True, timeout=30).stdout
+        assert out.strip().endswith(want), (answer, out)
 
 
 def test_gitattributes_keeps_mac_scripts_unix():

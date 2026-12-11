@@ -8,13 +8,14 @@ What it can't do yet, it says so instead of half-working.
 
 - A Mac with **Apple Silicon** (M1 or newer) is best. On an Intel Mac, JARVIS runs, but voice may not
   install (two of its packages only ship for Apple Silicon). You can still type to it.
-- **Python 3.12**. Setup finds it for you, and tells you how to get it if it's missing:
-  `brew install python@3.12` (with [Homebrew](https://brew.sh)), or the macOS installer from
-  [python.org](https://www.python.org/downloads/macos/).
+- **Python 3.12**. Nothing to do: setup uses the one on your Mac, or, if there isn't one, asks
+  "Download it now?" and fetches a private copy into `~/.jarvis` (about 20 MB, no password). If you'd
+  rather install it yourself: `brew install python@3.12` (with [Homebrew](https://brew.sh)), or the
+  macOS installer from [python.org](https://www.python.org/downloads/macos/).
 - Your **Claude account** (the same one as the Claude app). JARVIS signs in with it. It never uses an
   API key.
-- Claude Code. If it's missing, setup prints the install command for you to run yourself in Terminal:
-  `curl -fsSL https://claude.ai/install.sh | bash`
+- Claude Code. If it's missing, setup asks "Install it now?" and runs Anthropic's official installer
+  on a yes. On a no it shows the command to run yourself: `curl -fsSL https://claude.ai/install.sh | bash`
 
 ## Steps
 
@@ -26,37 +27,44 @@ What it can't do yet, it says so instead of half-working.
    - If it says you "do not have appropriate access privileges", the zip lost the files' "can run"
      setting. Open Terminal, type `cd ` (with a space), drag the JARVIS folder onto the Terminal
      window, press Return, then run: `chmod +x *.command` and try again.
-3. Setup finds Python 3.12, makes JARVIS's own environment (`.venv`), and installs everything. This
-   takes a few minutes the first time. Voice is optional: if it fails, JARVIS still works by typing.
-4. Setup then asks its questions: sign in to Claude (a browser page opens), connect Schoology, add any
-   other calendars, and whether to start JARVIS when you log in.
-5. JARVIS starts. The first time it listens, macOS asks to let **Terminal** use the
+3. Setup finds (or downloads) Python 3.12, makes JARVIS's own environment (`.venv`), and installs
+   everything with uv, a fast installer. This takes a minute or two the first time. Voice is optional:
+   if it fails, JARVIS still works by typing.
+4. Setup then asks its questions: sign in to Claude (a browser page opens), whether your school uses
+   Schoology (a no skips it), any other calendars, and whether to start JARVIS when you log in.
+5. Last, setup asks about the Mac permissions one at a time: **Microphone**, **Screen Recording**
+   and **Accessibility**. Say yes, and click OK (or Allow) when macOS asks. If macOS doesn't switch one
+   on by itself, setup opens the right page of System Settings: switch **Terminal** on there, go back
+   to the setup window and press Return. Because this happens before JARVIS starts, there's no restart
+   later. Anything you skip, JARVIS asks for the first time you use that feature (steps 6 to 13 below
+   are what that looks like).
+6. JARVIS starts. The first time it listens, macOS asks to let **Terminal** use the
    **Microphone**: click **OK**. If you click Don't Allow by mistake, turn it back on in System
    Settings > Privacy & Security > Microphone. When JARVIS starts at login instead of from Terminal,
    macOS may ask again, this time for Python.
-6. The first time you ask "what's on my screen?", macOS asks to let **Terminal** record the screen
+7. The first time you ask "what's on my screen?", macOS asks to let **Terminal** record the screen
    (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
    **Screen & System Audio Recording**, switch Terminal on (or Python, if JARVIS started at login),
    then quit JARVIS and start it again. macOS only lets an app see the screen after a restart.
-7. The first time you ask JARVIS to click or type, macOS asks to let **Terminal** control the computer
+8. The first time you ask JARVIS to click or type, macOS asks to let **Terminal** control the computer
    (or JARVIS says it isn't allowed yet). Open System Settings > Privacy & Security >
    **Accessibility**, switch Terminal on (or Python, if JARVIS started at login), then try again.
    Turning it off there takes JARVIS's hands off the Mac at once.
-8. Texting goes through the **Messages** app, so sign in to Messages with your Apple Account first.
+9. Texting goes through the **Messages** app, so sign in to Messages with your Apple Account first.
    For texts to Android phones, also turn on Text Message Forwarding on your iPhone (Settings > Apps >
    Messages > Text Message Forwarding) and pick this Mac. The first time JARVIS sends a text, macOS
    asks to let **Terminal** control **Messages**: click **OK**. (If you clicked Don't Allow: System
    Settings > Privacy & Security > **Automation** > Terminal > switch on Messages.)
-9. To text people by name, open **Text someone** in the JARVIS app and press **Import from Contacts**.
+10. To text people by name, open **Text someone** in the JARVIS app and press **Import from Contacts**.
    JARVIS copies only names and phone numbers from the Contacts app into its own list on this Mac.
    macOS asks once to let Terminal use Contacts.
-10. The camera is off until you switch on Camera or Gestures in JARVIS's Settings. The first time,
+11. The camera is off until you switch on Camera or Gestures in JARVIS's Settings. The first time,
     macOS asks to let **Terminal** use the **Camera**: click **OK**, then switch the setting off and
     on again. (If you clicked Don't Allow: System Settings > Privacy & Security > Camera.)
-11. **For auto-lock to really lock the Mac**, set System Settings > Lock Screen > "Require password
+12. **For auto-lock to really lock the Mac**, set System Settings > Lock Screen > "Require password
     after screen saver begins or display is turned off" to **Immediately**. JARVIS locks by turning
     the display off; without that setting the screen only goes dark.
-12. The talk hotkey **Cmd+Option+J** uses the same Accessibility switch as step 7. Restart JARVIS
+13. The talk hotkey **Cmd+Option+J** uses the same Accessibility switch as step 8. Restart JARVIS
     after switching it on. Gestures use it too, to move the pointer.
 
 After setup, start JARVIS with **`Start JARVIS.command`** (right-click > Open the first time).
