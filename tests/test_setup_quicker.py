@@ -153,6 +153,9 @@ def test_no_pyobjc_or_a_broken_mic_never_stops_setup(mac_setup, monkeypatch):
     opened, _ = mac_setup
     monkeypatch.setattr(sw, "ask", lambda q, d=True: True)
 
+    from jarvis.platform import mac
+    monkeypatch.setattr(mac, "_quartz", lambda: None)              # no PyObjC, even on a real Mac
+
     def broken():
         raise OSError("no microphone")
     out = sw.mac_permissions(quartz=None, opener=opened.append, mic=broken)
