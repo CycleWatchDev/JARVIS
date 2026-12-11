@@ -191,7 +191,7 @@ from tests.test_app import ui  # noqa: E402,F401  (the fake-window AppUI fixture
 
 def test_the_hud_window_is_frameless_on_top_and_starts_hidden(ui):
     kw = ui.hudwin.kw
-    assert kw["frameless"] and kw["on_top"] and kw["hidden"] and kw["url"].endswith("hud.html")
+    assert kw["frameless"] and kw["on_top"] and kw["hidden"] and kw["url"].endswith(("hud.html", "hud.mac.html"))
 
 
 def test_open_close_and_timeout(ui, monkeypatch):

@@ -23,6 +23,31 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 WEB = Path(__file__).with_name("web")
+
+STRICT_SCRIPTS = "script-src 'self';"
+MAC_SCRIPTS = "script-src 'self' 'unsafe-eval';"
+
+
+def page(name: str) -> Path:
+    """The page file a window loads. Windows (Edge WebView2): the file as it is. A Mac (WebKit): a copy
+    whose page rule also allows 'unsafe-eval'. pywebview links a page to Python on a Mac by running
+    script text, and the strict rule blocks that, so the page never heard back from JARVIS and sat on
+    the loading screen for good (found on a real Mac, 2026-12-11). Inline scripts and scripts from
+    anywhere else stay blocked on both. The copy is rebuilt from the original whenever it differs."""
+    src = WEB / name
+    if sys.platform != "darwin":
+        return src
+    try:
+        text = src.read_text(encoding="utf-8")
+        if STRICT_SCRIPTS not in text:
+            return src
+        out = WEB / (src.stem + ".mac.html")
+        new = text.replace(STRICT_SCRIPTS, MAC_SCRIPTS, 1)
+        if not out.exists() or out.read_text(encoding="utf-8") != new:
+            out.write_text(new, encoding="utf-8")
+        return out
+    except OSError:
+        return src
 WAKES = ("listening", "thinking", "speaking", "confirm")
 from ..prefs import DEFAULTS as PREF_DEFAULTS, Prefs  # noqa: E402,F401  (the Settings page's values)
 from ..presence import LOOK_AWAY  # noqa: E402
@@ -155,6 +180,7 @@ class AppUI:
         self._out: queue.Queue = queue.Queue()
         self._ready = {"main": threading.Event(), "orb": threading.Event(), "hud": threading.Event()}
         self._booted = threading.Event()
+        self._page_heard = threading.Event()        # the main page has reached Python (Api.hello)
         self._gmail: tuple[float, dict] | None = None
         self._lists: dict[str, list] = {}
         self._orb_pos: tuple[int, int] | None = None
@@ -181,10 +207,10 @@ class AppUI:
                 log.warning("launch music unavailable: %s", type(exc).__name__)
         self.intro = intro
         self.main = webview.create_window(
-            title, url=str(WEB / "index.html"), js_api=self.api, frameless=True, easy_drag=False,
+            title, url=str(page("index.html")), js_api=self.api, frameless=True, easy_drag=False,
             width=1440, height=900, min_size=(980, 640), background_color="#020508", text_select=True)
         self.orb = webview.create_window(
-            "J.A.R.V.I.S. orb", url=str(WEB / "orb.html"), js_api=self.api, frameless=True, easy_drag=False,
+            "J.A.R.V.I.S. orb", url=str(page("orb.html")), js_api=self.api, frameless=True, easy_drag=False,
             on_top=True, transparent=True, width=ORB_W, height=ORB_H, hidden=True,
             background_color="#020508")
         # HUD mode: a full-screen display that slides in over everything ("Jarvis, HUD", the orb's button).
@@ -194,7 +220,7 @@ class AppUI:
         # constantly froze the laptop's graphics (black screen). It's opaque and starts small; hud_open
         # sizes it to the screen only while it's open.
         self.hudwin = webview.create_window(
-            "J.A.R.V.I.S. HUD", url=str(WEB / "hud.html"), js_api=self.api, frameless=True, easy_drag=False,
+            "J.A.R.V.I.S. HUD", url=str(page("hud.html")), js_api=self.api, frameless=True, easy_drag=False,
             on_top=True, transparent=False, width=320, height=200, hidden=True, background_color="#020508")
         self.hud_open_now = False
         self.hud_until = 0.0                          # when the HUD closes by itself (0 = never)
@@ -595,12 +621,24 @@ class AppUI:
     def _push(self, msg: dict) -> None:
         self._out.put(msg)
 
+    PAGE_SILENT_S = 30
+
     def _main_loaded(self) -> None:
         self._ready["main"].set()
+        if not getattr(self, "_watching_page", False):
+            self._watching_page = True
+            threading.Thread(target=self._watch_page, name="jarvis-page-watch", daemon=True).start()
         if self.camera.on:
             self._light_js()
         from . import splash
         splash.close()                               # the app's own launch screen takes over
+
+    def _watch_page(self) -> None:
+        """Logs it when the page loaded but never reached Python: the window then sits on its loading
+        screen (on a Mac this was the page rule blocking pywebview's link, 2026-12-11)."""
+        if not self._page_heard.wait(self.PAGE_SILENT_S):
+            log.warning("The JARVIS page loaded but hasn't reached JARVIS after %ss: the window will stay "
+                        "on its loading screen (pywebview's link to the page isn't working)", self.PAGE_SILENT_S)
 
     def _orb_loaded(self) -> None:
         self._ready["orb"].set()
@@ -915,6 +953,7 @@ class Api:
     # conversation
     def hello(self) -> dict:
         u = self._ui
+        u._page_heard.set()
         return {"state": u.state, "chat": list(u.chat), "activity": list(u.activities)[-60:],
                 "prefs": dict(u.prefs.values), "boot": u.boot_enabled and not u._booted.is_set(),
                 "intro": u.intro if (u.music_enabled and u.prefs.values.get("music", True)) else None,

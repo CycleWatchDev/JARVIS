@@ -19,6 +19,8 @@ logs/
 
 # Built on first launch (jarvis/app/score.py)
 jarvis/app/web/audio/
+# The Mac's copies of the pages (jarvis/app/__init__.py: page)
+jarvis/app/web/*.mac.html
 music_drafts/
 
 # zips made for sharing (built from the code, never committed)

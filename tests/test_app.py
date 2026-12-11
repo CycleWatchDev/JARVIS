@@ -249,7 +249,7 @@ def test_shrinking_never_sets_on_top_from_a_background_thread(ui):
 
 def test_orb_window_floats_and_main_is_frameless(ui):
     assert ui.orb.kw["on_top"] and ui.orb.kw["hidden"] and ui.orb.kw["frameless"]
-    assert ui.main.kw["frameless"] and ui.main.kw["url"].endswith("index.html")
+    assert ui.main.kw["frameless"] and ui.main.kw["url"].endswith(("index.html", "index.mac.html"))
 
 
 def test_shutdown_from_the_page_says_why(ui):

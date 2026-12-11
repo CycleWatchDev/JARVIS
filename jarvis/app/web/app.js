@@ -1147,11 +1147,20 @@
   // ------------------------------------------------------------------ start
   function loop() { reactor.draw(); requestAnimationFrame(loop); }
 
+  // A call to JARVIS that doesn't answer in time counts as no answer, so the launch screen can never
+  // wait forever on one (2026-12-11: on a Mac the first answers never came and it sat there for good).
+  const within = (p, ms, fallback) => Promise.race([Promise.resolve(p).catch(() => fallback),
+    new Promise((r) => setTimeout(() => r(fallback), ms))]);
+  let started = false;
+
   async function start() {
+    if (started) return;
+    started = true;
     reactor = new Reactor($("core"));
     buildRail(); wire(); loop();
     let hello;
-    try { hello = await api().hello(); } catch (e) { hello = { chat: [], prefs: {}, state: "idle", boot: false }; }
+    try { hello = await within(api().hello(), 8000, null); } catch (e) { hello = null; }
+    if (!hello) hello = { chat: [], prefs: {}, state: "idle", boot: false };
     prefs = hello.prefs || {};
     if (hello.chat && hello.chat.length) hello.chat.forEach((m) => { seen.add(m.id); if (m.text) addMsg(m.who, m.text); });
     else chatHello();
@@ -1160,7 +1169,7 @@
     const showApp = () => { $("app").classList.add("on"); refreshCards(); };
     if (hello.boot) {
       let side = {};
-      try { side = await api().system(); } catch (e) { /* no side stats */ }
+      try { side = (await within(api().system(), 3000, {})) || {}; } catch (e) { /* no side stats */ }
       window.Boot.run({ intro: !!hello.intro, timing: hello.timing, side, greeting: greeting().toUpperCase(), onDone: () => { showApp(); api().boot_done(); } });
     } else {
       $("boot").style.display = "none";
@@ -1171,6 +1180,22 @@
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
   }
 
+  // No link to JARVIS at all: say so on the launch screen instead of waiting silently.
+  function noLink() {
+    if (started) return;
+    const box = document.createElement("div");
+    box.id = "noLink";
+    box.style.cssText = "position:fixed;left:50%;bottom:8%;transform:translateX(-50%);max-width:640px;" +
+      "padding:14px 18px;border:1px solid #f0a020;border-radius:10px;background:#120c02;color:#ffd590;" +
+      "font:14px/1.5 system-ui,sans-serif;text-align:center;z-index:99";
+    box.textContent = "This window can't reach JARVIS. Close JARVIS and start it again. If it keeps " +
+      "happening, send the file jarvis.log from the .jarvis/logs folder in your home folder.";
+    document.body.appendChild(box);
+  }
+
   if (window.pywebview && window.pywebview.api) start();
-  else window.addEventListener("pywebviewready", start, { once: true });
+  else {
+    window.addEventListener("pywebviewready", start, { once: true });
+    setTimeout(noLink, 20000);
+  }
 })();

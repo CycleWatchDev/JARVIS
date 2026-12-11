@@ -1,0 +1,40 @@
+# Opens the real JARVIS window on a Mac and checks it gets through the launch screen to the interface
+# (tests/mac_window_check.py). The other Mac tests fake the window; this one doesn't, because on a
+# real Mac the page once sat on its loading screen for good and no faked test could see it.
+name: mac-window
+
+on:
+  push:
+    paths:
+      - "jarvis/app/**"
+      - "requirements.txt"
+      - "tests/mac_window_check.py"
+      - ".github/workflows/mac-window.yml"
+  pull_request:
+    paths:
+      - "jarvis/app/**"
+      - "requirements.txt"
+      - "tests/mac_window_check.py"
+      - ".github/workflows/mac-window.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac-window:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -q -r requirements.txt
+      - name: Open the JARVIS window and wait for the interface
+        run: perl -e 'alarm 300; exec @ARGV' env PYTHONPATH=. python tests/mac_window_check.py
