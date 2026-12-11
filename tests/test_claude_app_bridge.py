@@ -410,7 +410,10 @@ def test_contacts_capped_at_1000(contacts_path):
 def test_no_contacts_file_gives_an_empty_list_and_a_note(contacts_path):
     from jarvis.contacts import list_contacts
     r = list_contacts()
-    assert r["contacts"] == [] and "encrypted" in r["note"] and str(contacts_path) in r["note"]
+    if sys.platform == "darwin":                  # a Mac says to import from its Contacts app
+        assert r["contacts"] == [] and "Import from Contacts" in r["note"]
+    else:
+        assert r["contacts"] == [] and "encrypted" in r["note"] and str(contacts_path) in r["note"]
     contacts_path.write_text("not a vcard", encoding="utf-8")
     r = list_contacts()
     assert r["contacts"] == [] and "no contact names" in r["note"]
@@ -448,7 +451,8 @@ def test_talk_button_wakes_jarvis_like_hey_jarvis(bridge_path, loop):
 
 def test_talk_button_explains_when_jarvis_cannot_listen(bridge_path, loop):
     j = ScriptedJarvis()
-    for ears, word in ((None, "microphone"), (FakeEars(blocked=True), "Windows is blocking")):
+    blocked = "macOS is blocking" if sys.platform == "darwin" else "Windows is blocking"
+    for ears, word in ((None, "microphone"), (FakeEars(blocked=True), blocked)):
         h = bridge.BridgeHost(j, loop, ears=ears).start()
         try:
             assert laptop_mcp.get_status()["voice"] is False
