@@ -13,7 +13,7 @@
   <a href="https://github.com/CycleWatchDev/JARVIS/actions/workflows/tests.yml"><img src="https://github.com/CycleWatchDev/JARVIS/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/Windows-supported-0078D4" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-supported-555555" alt="macOS">
-  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB" alt="Python 3.11+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
 
@@ -38,7 +38,7 @@
 
 - A Windows 10/11 PC or a Mac (Apple Silicon is best)
 - A **Claude account**, signed in to the Claude app. JARVIS uses that login and never needs an API key.
-- Python 3.10 or newer. Setup gets it for you on Windows, and on a Mac it can download a private copy.
+- Python 3.11 or newer. Setup gets it for you on Windows, and on a Mac it can download a private copy.
 - Optional: a Schoology account, a webcam for gestures, and a phone linked to your computer for texting
 
 ## Install on Windows
@@ -88,7 +88,7 @@ JARVIS can only **read** Schoology. It has no way to submit, post or message any
 
 ## Setup (about 10 minutes)
 
-**1. Install** (Python 3.10 or newer)
+**1. Install** (Python 3.11 or newer)
 
 ```bash
 cd JARVIS

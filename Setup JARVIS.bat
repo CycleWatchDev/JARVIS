@@ -21,7 +21,7 @@ echo.
 set "PYEXE="
 set "PYARGS="
 where py >nul 2>nul && py -3.12 -c "import sys" >nul 2>nul && (set "PYEXE=py" & set "PYARGS=-3.12")
-if not defined PYEXE where py >nul 2>nul && py -3 -c "import sys; assert sys.version_info>=(3,10)" >nul 2>nul && (set "PYEXE=py" & set "PYARGS=-3")
+if not defined PYEXE where py >nul 2>nul && py -3 -c "import sys; assert sys.version_info>=(3,11)" >nul 2>nul && (set "PYEXE=py" & set "PYARGS=-3")
 if not defined PYEXE if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set "PYEXE=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 if not defined PYEXE (
   echo  Installing Python 3.12 ^(one time^)...
