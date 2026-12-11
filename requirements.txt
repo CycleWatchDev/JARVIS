@@ -17,7 +17,7 @@ miniaudio>=1.59
 numpy
 sounddevice
 uv
-pillow>=10.0                  # draws the app icon
+pillow>=13.0.0                  # draws the app icon
 # Mac only: AppKit and Quartz from Python (the pointing marks, the screen under the mouse)
 pyobjc-framework-Cocoa>=10; sys_platform == "darwin"
 pyobjc-framework-Quartz>=10; sys_platform == "darwin"
