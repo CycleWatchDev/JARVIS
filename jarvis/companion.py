@@ -1,8 +1,8 @@
-"""JARVIS on your phone (Settings > Phone): a page your phone opens over your home Wi-Fi, or over
+"""JARVIS on your phone (the "Your phone" box in the app): a page your phone opens over your home Wi-Fi, or over
 Tailscale, to talk to the JARVIS running on this laptop.
 
 How it stays safe:
-  * Off until you turn it on. The server listens only while Settings > Phone is on.
+  * Off until you turn it on. The server listens only while it is switched on.
   * Pairing by QR code. The laptop makes a random 32-byte key for each phone and shows it in a QR
     code, after the "#" of the link: browsers never send that part over the network. The phone keeps
     the key and signs every request with it (HMAC-SHA256 over the time, a counter, the path and the
@@ -61,6 +61,46 @@ def port() -> int:
         return int(os.environ.get("JARVIS_PHONE_PORT") or PORT)
     except ValueError:
         return PORT
+
+
+# --- the Windows firewall ------------------------------------------------------------------------
+# Windows drops a phone's requests unless a rule lets them in. If JARVIS's Python was first allowed
+# on "Public" networks only, a home (Private) network stays blocked and Windows never asks again.
+# JARVIS's own rule is narrow: only its phone port, and only from the home network or Tailscale.
+FIREWALL_RULE = "JARVIS-phone"
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def firewall_state() -> str:
+    """'ok' when JARVIS's firewall rule is there, 'missing' when not, '' off Windows or unknown."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=" + FIREWALL_RULE],
+                           capture_output=True, timeout=5, creationflags=_NO_WINDOW)
+    except Exception:
+        return ""
+    return "ok" if r.returncode == 0 else "missing"
+
+
+def firewall_command(p: int) -> str:
+    """cmd.exe arguments that replace JARVIS's rule: the home network (private), and Tailscale anywhere."""
+    add = f"netsh advfirewall firewall add rule name={FIREWALL_RULE} dir=in action=allow protocol=TCP localport={int(p)}"
+    return (f"/c netsh advfirewall firewall delete rule name={FIREWALL_RULE} >nul 2>&1"
+            f" & {add} profile=private remoteip=localsubnet"
+            f" & {add} profile=any remoteip={_TAILSCALE}")
+
+
+def allow_firewall() -> str:
+    """Adds JARVIS's rule through Windows' own admin prompt. '' when Windows ran it, else why not."""
+    if sys.platform != "win32":
+        return "Only Windows needs this."
+    try:
+        import ctypes
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port()), None, 0)
+    except Exception as e:
+        return f"Couldn't ask Windows: {e}"
+    return "" if rc > 32 else "Nothing changed: Windows' prompt was closed."
 
 
 def client_kind(ip: str) -> str:
@@ -159,6 +199,7 @@ class Companion:
         self._answers: dict[str, asyncio.Future] = {}
         self.working = False
         self.last_seen = 0.0
+        self._fw = ("", 0.0)                     # (firewall_state(), when), kept 30 s
         self.server: ThreadingHTTPServer | None = None
         self.error = ""
 
@@ -265,12 +306,26 @@ class Companion:
         return bool(net_id) and any(x.get("id") == net_id for x in self._load()["networks"])
 
     def info(self) -> dict:
-        """Everything Settings > Phone shows."""
+        """Everything the phone page in the app shows."""
         net_id, label = self.network()
         return {"running": self.running, "port": port(), "error": self.error,
                 "network": {"id": net_id, "label": label, "home": self.on_home_network()},
                 "networks": self.networks(), "devices": self.devices(),
-                "connected": self._now() - self.last_seen < 30}
+                "connected": self.connected(), "firewall": self.firewall()}
+
+    def connected(self) -> bool:
+        return self._now() - self.last_seen < 30
+
+    def firewall(self, fresh: bool = False) -> str:
+        state, at = self._fw
+        if fresh or not at or time.monotonic() - at > 30:
+            state = firewall_state()
+            self._fw = (state, time.monotonic())
+        return state
+
+    def brief(self) -> dict:
+        """For the phone box: no network or firewall lookups."""
+        return {"paired": sum(1 for d in self.devices() if not d.get("pending")), "connected": self.connected()}
 
     # --- who may ask ---------------------------------------------------------------------------
     def check_client(self, ip: str) -> str:
@@ -280,7 +335,7 @@ class Companion:
             return "Only phones on your own network can use JARVIS."
         if kind == "lan" and not self.on_home_network():
             return ("JARVIS only answers phones on a network you've marked as home. On the laptop, open "
-                    "Settings > Phone and mark this network.")
+                    "click “Pair your phone” under the gauges and mark this network.")
         return ""
 
     def verify(self, path: str, body: bytes, headers) -> tuple[dict | None, int, str]:
@@ -290,15 +345,15 @@ class Companion:
             ts = int(headers.get("X-Jarvis-Time") or "")
             count = int(headers.get("X-Jarvis-Count") or "")
         except ValueError:
-            return None, 401, "This phone isn't paired. Scan the code in Settings > Phone on the laptop."
+            return None, 401, "This phone isn't paired. Scan the code from “Your phone” on the laptop."
         sig = str(headers.get("X-Jarvis-Sig") or "")
         with self.lock:
             d = self._load()
             dev = next((x for x in self._live(d) if x.get("id") == dev_id), None)
             if dev is None:
-                return None, 401, "This phone isn't paired any more. Scan a new code in Settings > Phone."
+                return None, 401, "This phone isn't paired any more. Scan a new code from “Your phone” on the laptop."
             if not hmac.compare_digest(signature(dev["key"], ts, count, path, body), sig):
-                return None, 401, "This phone isn't paired any more. Scan a new code in Settings > Phone."
+                return None, 401, "This phone isn't paired any more. Scan a new code from “Your phone” on the laptop."
             if abs(self._now() - ts) > CLOCK_SLACK:
                 return None, 401, "This phone's clock is too far from the laptop's. Check the time on both."
             changed = False
@@ -524,7 +579,7 @@ def _handler(c: Companion):
 
 
 def start_companion(jarvis, bridge, hud=None, prefs=None, data_dir=None) -> Companion | None:
-    """Called inside JARVIS's event loop. Starts the server only if Settings > Phone is on."""
+    """Called inside JARVIS's event loop. Starts the server only if the phone pref is on."""
     try:
         c = Companion(data_dir or jarvis.cfg.data_dir, bridge=bridge, loop=asyncio.get_running_loop(), hud=hud)
         if prefs is not None and prefs.get("phone"):

@@ -16,10 +16,29 @@ def groups():
     return out
 
 
+def off_rail():
+    return re.findall(r'"(\w+)"', JS.split("const OFF_RAIL = [")[1].split("];")[0])
+
+
 def test_every_page_has_exactly_one_home():
     panels = re.findall(r'^\s+\["(\w+)", "[^"]+", "[^"]*"\],$', JS.split("const PANELS = [")[1].split("];")[0], re.M)
     pages = [t for g in groups() for t, _ in g[3]]
-    assert sorted(pages) == sorted(panels + ["settings"]) and len(pages) == len(set(pages))
+    assert len(pages) == len(set(pages)) and not set(pages) & set(off_rail())
+    assert sorted(pages + off_rail()) == sorted(panels + ["settings"])
+
+
+def test_pages_off_the_sidebar_still_open_from_somewhere():
+    assert sorted(off_rail()) == ["builds", "phone", "queue"]
+    assert '[["builds", "Builds"], ["queue", "Task queue"]]' in JS.split("function drawPlus()")[1].split("function togglePlus")[0]
+    assert 'data-act="phone"' in HTML and 'else if (a === "phone") openPanel("phone");' in JS
+
+
+def test_the_new_layout():
+    gs = {g[0]: g for g in groups()}
+    assert "log" not in gs and '"activity"' not in JS.split("const PANELS = [")[1].split("];")[0]
+    assert [t for t, _ in gs["camera"][3]] == ["presence", "gestures"]           # camera and gestures together
+    assert [t for t, _ in gs["hud"][3]] == ["hud"]
+    assert [t for t, _ in gs["settings"][3]] == ["settings", "voice", "safety"]
 
 
 def test_the_sidebar_is_short():

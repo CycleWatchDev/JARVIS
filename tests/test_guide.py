@@ -207,13 +207,10 @@ def test_the_app_shrinks_to_the_orb_for_a_spoken_show_me_how():
 
 def test_the_app_has_a_way_in():
     js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.js").read_text(encoding="utf-8")
-    assert '"Show me how to…"' in js and 'name: "Show me how…"' in js
+    assert 'name: "Show me how…"' in js and "showMeHow(" in js
     assert "api().shrink()" in js.split("function send(v, mentions)")[1].split("function addMsg")[0]
 
 
-def test_activity_has_a_show_me_how_box():
+def test_show_me_how_has_one_home_the_plus_menu():
     js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.js").read_text(encoding="utf-8")
-    activity = js.split('} else if (k === "activity") {')[1].split("} else if")[0]
-    assert "guideBox()" in activity
-    box = js.split("function guideBox()")[1].split("function send(v, mentions)")[0]
-    assert "showMeHow(" in box and '"Show me how to "' in box and "Guide me" in box
+    assert "function guideBox" not in js and '"Show me how to…"' not in js        # no second way in

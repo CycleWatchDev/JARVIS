@@ -599,7 +599,7 @@ class AppUI:
         self.speaker = speaker
 
     def attach_companion(self, companion) -> None:
-        """JARVIS on your phone (jarvis/companion.py), for Settings > Phone."""
+        """JARVIS on your phone (jarvis/companion.py), for the phone page."""
         self.companion = companion
 
     def attach(self, bridge=None, loop=None) -> None:
@@ -1195,7 +1195,7 @@ class Api:
         from ..bigtask import builds_for
         return builds_for(self._ui.data_dir).stop(int(build_id))
 
-    # --- Settings > Phone (jarvis/companion.py): pair a phone, mark home networks ----------------
+    # --- the phone page (jarvis/companion.py): pair a phone, mark home networks ----------------
     def _companion(self):
         return getattr(self._ui, "companion", None)
 
@@ -1220,6 +1220,19 @@ class Api:
         if c is None or not c.running:
             return {"ok": False, "error": "Turn on \"Use JARVIS from your phone\" first."}
         return c.pair()
+
+    def phone_brief(self) -> dict:
+        c = self._companion()
+        return {"paired": 0, "connected": False} if c is None else c.brief()
+
+    def phone_firewall(self) -> dict:
+        """Settings' Allow button: Windows shows its own admin prompt before the rule is added."""
+        from ..companion import allow_firewall
+        err = allow_firewall()
+        c = self._companion()
+        if c is not None:
+            c._fw = ("", 0.0)
+        return {"error": err} if err else {"ok": True}
 
     def phone_remove(self, dev_id: str) -> dict:
         c = self._companion()

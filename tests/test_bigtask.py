@@ -405,6 +405,7 @@ def test_the_app_has_builds_and_the_model_choice():
     js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.js").read_text(encoding="utf-8")
     assert '["builds", "Builds"]' in js and "function renderBuilds" in js and "Build it" in js
     assert '"big_model"' in js and '["fable", "Fable"]' in js and '["sonnet", "Sonnet"]' in js
-    settings = js.split("function renderSettings(body)")[1]
-    assert settings.index('section(body, "Brain"') < settings.index('section(body, "App")')   # first thing seen
+    settings = js.split("function renderSettings(body)")[1].split("\n  }\n")[0]
+    assert '"model"' not in settings and "Brain" not in settings     # the model choice lives in the + menu only
+    assert "MODEL_CHOICES.forEach" in js.split("function drawPlus()")[1].split("function togglePlus")[0]
     assert 'name: "Think hard about…"' in js

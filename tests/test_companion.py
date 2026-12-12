@@ -28,6 +28,11 @@ class Clock:
         return self.t
 
 
+@pytest.fixture(autouse=True)
+def no_firewall_lookups(monkeypatch):
+    monkeypatch.setattr(companion, "firewall_state", lambda: "")
+
+
 @pytest.fixture
 def addrs(monkeypatch):
     monkeypatch.setattr(companion, "addresses", lambda: [("Home Wi-Fi", "192.168.1.23")])
@@ -409,4 +414,40 @@ def test_the_phone_page_signs_and_never_uses_innerhtml():
 
 def test_the_app_has_settings_phone():
     js = (WEB / "app.js").read_text(encoding="utf-8")
-    assert 'section(body, "Phone"' in js and "api().phone_pair()" in js and "api().phone_allow_network()" in js
+    assert "function renderPhone(body)" in js and "api().phone_pair()" in js and "api().phone_allow_network()" in js
+    assert 'section(body, "Phone"' not in js                          # one home: its own page
+
+
+# --- the Windows firewall and the phone box -----------------------------------------------------
+
+def test_the_firewall_rule_is_narrow():
+    from jarvis.companion import firewall_command, FIREWALL_RULE
+    cmd = firewall_command(47300)
+    assert cmd.startswith("/c netsh advfirewall firewall delete rule name=" + FIREWALL_RULE)
+    adds = cmd.split(" & ")[1:]
+    assert len(adds) == 2 and all("dir=in action=allow protocol=TCP localport=47300" in a for a in adds)
+    assert adds[0].endswith("profile=private remoteip=localsubnet")       # home networks only
+    assert adds[1].endswith("profile=any remoteip=100.64.0.0/10")         # Tailscale
+    assert "program=" not in cmd and "localport=any" not in cmd
+
+
+def test_firewall_state_off_windows_and_allow_needs_windows(monkeypatch):
+    import importlib
+    real = importlib.reload(importlib.import_module("jarvis.companion"))      # the real firewall_state, not the stand-in
+    monkeypatch.setattr(real.sys, "platform", "darwin")
+    assert real.firewall_state() == "" and real.allow_firewall() == "Only Windows needs this."
+
+
+def test_firewall_state_is_kept_a_while(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(companion, "firewall_state", lambda: calls.append(1) or "missing")
+    c, _ = make(tmp_path)
+    assert c.firewall() == "missing" and c.firewall() == "missing" and len(calls) == 1
+    assert c.firewall(fresh=True) == "missing" and len(calls) == 2
+
+
+def test_the_phone_box_brief_counts_only_paired_phones(tmp_path, addrs):
+    c, _ = make(tmp_path)
+    assert c.brief() == {"paired": 0, "connected": False}
+    c.pair()
+    assert c.brief()["paired"] == 0                       # still waiting for the scan

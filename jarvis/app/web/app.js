@@ -35,6 +35,7 @@
     g_point: '<path d="M10 21v-4l-3-4a1.5 1.5 0 0 1 2.4-1.8L11 13V4.5a1.5 1.5 0 0 1 3 0V12h2.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4z"/>',
     g_fist: '<rect x="6" y="6" width="12" height="9" rx="3"/><path d="M10 6v4M14 6v4M6 11h3M8 15v2a4 4 0 0 0 4 4h0a4 4 0 0 0 4-4v-2"/>',
     g_two: '<path d="M9 12V4.5a1.5 1.5 0 0 1 3 0V11M12 11V5.5a1.5 1.5 0 0 1 3 0V12h1.5a2.5 2.5 0 0 1 2.5 2.5V17c0 2.2-1.8 4-4 4h-4l-4-5a1.5 1.5 0 0 1 2.4-1.8L9 15"/>',
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     presence: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
   };
@@ -54,17 +55,20 @@
     ["windows", "Open windows", ""],
     ["gmail", "Gmail", ""],
     ["queue", "Task queue", ""],
-    ["activity", "Activity", ""],
     ["builds", "Builds", "What Build mode is making, in your JARVIS Projects folder"],
+    ["phone", "Your phone", "Use JARVIS from your phone"],
   ];
+  // Pages with no sidebar button: each opens from one place (the + menu, or the phone box).
+  const OFF_RAIL = ["queue", "builds", "phone"];
   // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
   // [key, sidebar label, icon, [[page, tab label], ...]]
   const GROUPS = [
     ["talk", "Messages", "text", [["text", "Text"], ["gmail", "Gmail"]]],
     ["memory", "Memory", "memory", [["memory", "Memory"]]],
     ["computer", "This computer", "apps", [["apps", "Apps"], ["files", "Files"], ["downloads", "Downloads"], ["windows", "Windows"]]],
-    ["log", "Activity", "activity", [["queue", "Tasks"], ["activity", "Activity"], ["builds", "Builds"], ["safety", "Safety"]]],
-    ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["hud", "HUD"], ["presence", "Presence"], ["gestures", "Gestures"]]],
+    ["camera", "Camera & gestures", "gestures", [["presence", "Camera"], ["gestures", "Gestures"]]],
+    ["hud", "HUD", "hud", [["hud", "HUD"]]],
+    ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["safety", "Safety"]]],
   ];
   const groupOf = (k) => GROUPS.find((g) => g[3].some((t) => t[0] === k)) || null;
   const lastTab = {};
@@ -103,9 +107,9 @@
     const hello = el("div", "hello");
     hello.append(el("h1", null, greeting() + "."), el("p", null, "Ask me anything, give me a job, or say “Hey Jarvis”."));
     const sug = el("div", "suggest");
-    ["Show me how to…", "What's due this week?", "Summarize my unread email", "Plan my week"].forEach((s) => {
+    ["What's due this week?", "Summarize my unread email", "Plan my week"].forEach((s) => {
       const b = el("button", null, s);
-      b.onclick = () => (s === "Show me how to…" ? showMeHow() : ($("askIn").value = s, $("askIn").focus()));
+      b.onclick = () => { $("askIn").value = s; $("askIn").focus(); };
       sug.append(b);
     });
     hello.append(sug);
@@ -119,26 +123,6 @@
     if (task && task.trim()) { send(task.trim()); return; }
     $("askIn").value = "Show me how to "; $("askIn").focus();
     toast("Say what you want to learn, e.g. \"make a chart in Excel\". JARVIS will step aside and point.");
-  }
-  // The "Show me how" box at the top of Activity: type what to learn, and JARVIS guides you through it.
-  function guideBox() {
-    const box = el("div", "guide-box");
-    box.append(el("div", "t1", "Show me how"),
-      el("div", "t2", "JARVIS points at each step on your screen and waits while you do it yourself."));
-    const f = el("form", "guide-form");
-    const inp = el("input"); inp.id = "guideIn"; inp.placeholder = "e.g. make a chart in Excel";
-    inp.setAttribute("aria-label", "What do you want to learn?");
-    const go = el("button", "mini", "Guide me"); go.type = "submit";
-    f.append(inp, go);
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      const t = inp.value.trim();
-      if (!t) { inp.focus(); return; }
-      inp.value = "";
-      showMeHow(SHOW_ME.test(t) ? t : "Show me how to " + t.replace(/^to\s+/i, ""));
-    };
-    box.append(f);
-    return box;
   }
   // Activity > Builds (jarvis/bigtask.py): ask for a build, see each one, open its folder or stop it.
   const BUILD_STATUS = { working: "Building", done: "Ready", stopped: "Stopped", failed: "Problem" };
@@ -232,6 +216,13 @@
       seg.append(b);
     });
     row.append(seg); box.append(row);
+    const more = el("div", "pm-links");
+    [["builds", "Builds"], ["queue", "Task queue"]].forEach(([k, t]) => {
+      const b = el("button", null, t); b.type = "button";
+      b.onclick = () => { box.classList.remove("open"); openPanel(k); };
+      more.append(b);
+    });
+    box.append(more);
   }
   function togglePlus() {
     const box = $("plusMenu"); closeMentions();
@@ -342,7 +333,7 @@
           case "state": setState(m.state, m.line, m.id); break;
           case "say": say(m.text, m.id); break;
           case "level": reactor.level = m.level; break;
-          case "activity": if (m.text) $("hint").textContent = "› " + m.text; if (panel === "activity") openPanel("activity", true); break;
+          case "activity": if (m.text) $("hint").textContent = "› " + m.text; break;
           case "boot": window.Boot.report(m.label, m.value, m.ok); break;
           case "ready": window.Boot.ready(); break;
           case "expanded": refreshCards(); break;
@@ -403,7 +394,15 @@
     if (s.disk_free_gb != null) net.append(el("span", null, ` · ${s.disk_free_gb} GB free`));
     $("upChip").textContent = bat && bat.plugged ? "Charging" : `Up ${s.uptime_h}h`;
   }
-  function refreshCards() { loadDue(); loadSystem(); }
+  function refreshCards() { loadDue(); loadSystem(); phoneTile(); }
+  // The fifth box under the gauges: pair a phone, or how the paired one is doing.
+  async function phoneTile() {
+    let p; try { p = await api().phone_brief(); } catch (e) { return; }
+    if (!p) return;
+    const b = document.querySelector('.actions [data-act="phone"]'); if (!b) return;
+    b.querySelector(".t1").textContent = p.paired ? (p.connected ? "Your phone · connected" : "Your phone") : "Pair your phone";
+    b.querySelector(".t2").textContent = p.paired ? "Ask it “What's due this week?”" : "Then ask “What's due this week?” from the couch";
+  }
 
   // ------------------------------------------------------------------ the rail and the drawer
   function buildRail() {
@@ -454,7 +453,7 @@
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "activity" ? (await a.hello()).activity : k === "builds" ? await a.builds() : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
+        : k === "phone" ? await a.phone_info() : k === "builds" ? await a.builds() : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
         : k in FEATURE_PAGES ? await FEATURE_PAGES[k].load()
         : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
@@ -640,11 +639,8 @@
         c.onclick = async () => { panelData = await api().queue_clear(); renderPanel(); };
         body.append(c);
       }
-    } else if (k === "activity") {
-      body.append(guideBox());
-      const items = (panelData || []).slice().reverse();
-      if (!items.length) body.append(el("div", "empty", "JARVIS hasn't done anything on the laptop yet."));
-      items.forEach((a) => { const r = rowEl("›", a.text, "", ago(a.t)); r.style.cursor = "default"; body.append(r); });
+    } else if (k === "phone") {
+      renderPhone(body);
     } else if (k === "builds") {
       renderBuilds(body);
     } else if (k === "text") {
@@ -704,7 +700,7 @@
   function buttonCtl(body, label, sub, text, onclick) {
     const r = settingRow(body, label, sub); const b = el("button", "mini", text); b.onclick = onclick; r.append(b); return r;
   }
-  // Settings > Phone (jarvis/companion.py): switch it on, mark this network as home, pair a phone.
+  // The phone page, opened from the box under the gauges (jarvis/companion.py): switch it on, mark this network as home, pair a phone.
   function qrSvg(rows) {                      // rows of "0"/"1" from jarvis/qr.py, drawn without any HTML
     const NS = "http://www.w3.org/2000/svg", n = rows.length + 8;
     const s = document.createElementNS(NS, "svg");
@@ -715,6 +711,12 @@
     const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); p.setAttribute("fill", "#000");
     s.append(bg, p);
     return s;
+  }
+  function renderPhone(body) {
+    body.append(el("div", "hint-text", "Your phone gets its own JARVIS page. Ask things like “What's due this week?” or “Summarize my unread email”, "
+      + "answer JARVIS's yes/no questions, and watch your builds. It only works on networks you mark as home, or anywhere over Tailscale."));
+    const box = el("div", "phone-box"); body.append(box);
+    drawPhone(box, panelData && "on" in panelData ? panelData : null);
   }
   async function drawPhone(box, info, qr) {
     info = info || (await api().phone_info()) || {};
@@ -732,6 +734,17 @@
       b.onclick = async () => drawPhone(box, await api().phone_allow_network());
       here.append(b);
     }
+    if (info.firewall === "missing") {
+      const fw = settingRow(box, "Phone can't connect?", "Windows' firewall may be blocking it. This adds one rule: phones on your home networks "
+        + "and Tailscale may reach JARVIS's phone page, nothing else. Windows asks you first.");
+      const b = el("button", "mini", "Allow");
+      b.onclick = async () => {
+        const r = await api().phone_firewall();
+        if (r && r.error) toast(r.error);
+        setTimeout(async () => drawPhone(box, await api().phone_info()), 2500);
+      };
+      fw.append(b);
+    } else if (info.firewall === "ok") settingRow(box, "Firewall", "Phones on your home networks are allowed through.");
     (info.networks || []).filter((n) => n.id !== net.id).forEach((n) => {
       const r = settingRow(box, "Home network", n.label);
       const b = el("button", "mini danger", "Forget"); b.onclick = async () => drawPhone(box, await api().phone_forget_network(n.id));
@@ -769,8 +782,7 @@
   }
 
   // ------------------------------------------------------------------ feature pages
-  // Voice, HUD, presence and gestures each have a page (the rail) that is also their Settings section.
-  // render(body, data, compact): each is a tab under Settings (app.js: GROUPS).
+  // Voice, HUD, presence and gestures each have a page; GROUPS says where each one's tab is.
   const FEATURE_PAGES = {};
   function hero(body, kicker, title, sub, viz) {
     const h = el("div", "hero"); const v = el("div", "hero-viz"); if (viz) viz(v);
@@ -1103,16 +1115,6 @@
 
   function renderSettings(body) {
     const s = panelData || {};
-    section(body, "Brain", "Which Claude model answers. Sonnet is the fastest, Opus a strong all-rounder, Fable the smartest. All use your own Claude account.");
-    choiceCtl(body, "model", "Everyday", "For ordinary questions and jobs.",
-      [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
-    choiceCtl(body, "big_model", "Big tasks", "When you say \"think hard\", and for Build mode.",
-      [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
-
-    section(body, "Phone", "Use JARVIS from your phone's browser: type to it, answer its questions, watch your builds. Only on networks you mark as home, or over Tailscale.");
-    const phoneBox = el("div", "phone-box"); body.append(phoneBox);
-    drawPhone(phoneBox);
-
     section(body, "App");
     toggleCtl(body, "music", "Launch music", "The hard-rock intro every time JARVIS starts.");
     toggleCtl(body, "follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
@@ -1138,7 +1140,6 @@
     });
     section(body, "About");
     const info = (k1, v) => { const r = el("div", "setting"); const tx = el("div", "txt"); tx.append(el("div", "t2", k1), el("div", "t1", v)); r.append(tx); body.append(r); };
-    info("Voice", s.voice || "");
     info("Wake", s.wake || "");
     info("Quiet hours", s.quiet_now ? "On now (school hours or night)" : "Off right now");
     const mac = s.os === "Mac";
@@ -1429,6 +1430,7 @@
       else if (a === "screen") api().submit("What's on my screen?");
       else if (a === "text") openPanel("text");
       else if (a === "lock") askLock();
+      else if (a === "phone") openPanel("phone");
     });
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }

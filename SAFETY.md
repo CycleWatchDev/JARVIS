@@ -222,13 +222,17 @@ Typing `@` and picking an app, account, file or contact only tells JARVIS which 
 gets names only (no file paths or phone numbers), and a message with an @ goes through exactly the same
 rules as any other: JARVIS still asks before sending, deleting, running commands or changing settings.
 
-## JARVIS on your phone (Settings > Phone)
+## JARVIS on your phone
 
-- **Off until you turn it on.** Nothing listens for a phone until you switch it on in Settings > Phone.
+- **Off until you turn it on.** Nothing listens for a phone until you switch it on (the **Pair your phone** box under the gauges).
 - **Pairing by QR code.** Each phone gets its own random key, carried after the `#` of the code's link,
   which browsers never send over the network. The phone signs every request with it; the key itself
   never crosses the Wi-Fi, so someone else on the network can't act as you. Remove a phone in Settings
   and its key stops working at once. An unused code expires after 10 minutes.
+- **The Windows firewall.** If your phone can't load the page, the phone page offers **Allow**. It adds
+  one rule named `JARVIS-phone` through Windows' own admin prompt: incoming connections to the phone port
+  only, from your home network (Private networks, local subnet) or from Tailscale addresses. Nothing else
+  is opened, and you can delete the rule in Windows Defender Firewall at any time.
 - **No replays.** Every action carries a counter that must be higher than the last, so a recorded
   request can't be sent again.
 - **Only your own network.** Addresses from the internet are refused. On plain Wi-Fi, JARVIS only
