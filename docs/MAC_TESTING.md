@@ -119,6 +119,16 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 40 | In Safari on the iPhone, tap **Share > Add to Home Screen**, then open JARVIS from the Home Screen. | The icon is the JARVIS arc reactor, and the home-screen JARVIS is already paired (no "scan a new code"). | |
 | 41 | From the phone, ask "turn on dark mode". When the question card appears, tap **No**. | The question shows on the phone, not the Mac. After No, it says "You said no on your phone, sir, so it wasn't done", and nothing changes. | |
 
+## New in 1.5.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 42 | In the Mac app's chat bar, click the 📎, pick a photo with some writing in it, type "what does this say?" and send. | The photo shows as a chip in the chat bar before sending. JARVIS reads the writing in the photo. | |
+| 43 | On the paired iPhone, tap 📎, choose a photo and a PDF, and send with no words. | Both show a percentage while sending. The phone says they were saved, and they're in **JARVIS From phone** in your home folder on the Mac. Nothing opens by itself. | |
+| 44 | On the iPhone, tap **🖥 Show me the screen**. Then on the Mac, open **Pair your phone** and turn off **Let my phone see the screen**, and tap it again. | First a picture of the Mac's screen appears (macOS may ask to allow screen recording for Python first). After turning it off, the phone says it's turned off. | |
+| 45 | On the Mac, open **This computer > Files** and click the phone button on a file. On the iPhone, tap the download button that appears. | "Sent to your phone" on the Mac. The iPhone downloads the same file. | |
+| 46 | Ask JARVIS on the Mac "send example.com to my phone". | It asks first ("send this link to your phone: …"). After Yes, a link appears on the phone. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

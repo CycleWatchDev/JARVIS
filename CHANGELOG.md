@@ -8,10 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-12 - Photos, files and your phone
+
 ### Added
 - **Attachments.** The 📎 next to the chat box, on the laptop and on your phone, sends JARVIS a photo, file or video. JARVIS looks at photos and reads PDFs, Word documents and text files. It can't watch videos, and says so. Files from your phone are saved in a **JARVIS From phone** folder; send one with no words and JARVIS just saves it. JARVIS can only open what you attached.
-- **Show me the screen** on your phone: a snapshot of the laptop's screen. The laptop notes each time, and you can turn it off on the phone page.
+- **Show me the screen** on your phone: a snapshot of the laptop's screen. The laptop notes each time, and you can turn it off under **Pair your phone** on the laptop.
 - **Send to phone.** Ask JARVIS to "send my essay to my phone" or "send me that link" (it asks first), or click the phone button on any file in **This computer > Files** or **Downloads**. It shows up in JARVIS on your phone to download or open.
+
+### Fixed
+- An open phone page now keeps showing new messages after JARVIS restarts, without a reload.
 
 ## [1.4.0] - 2026-12-12 - JARVIS on your phone
 
@@ -89,7 +94,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...v1.2.0
