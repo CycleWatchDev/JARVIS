@@ -184,6 +184,10 @@ def run_voice(cfg, store, args) -> int:
                 state["bridge"] = start_bridge(j, hud, ears)
                 if hasattr(hud, "attach"):
                     hud.attach(state["bridge"], asyncio.get_running_loop())
+                from .companion import start_companion     # JARVIS on your phone (Settings > Phone)
+                state["companion"] = start_companion(j, state["bridge"], hud, prefs, cfg.data_dir)
+                if hasattr(hud, "attach_companion"):
+                    hud.attach_companion(state["companion"])
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
@@ -239,6 +243,8 @@ def run_voice(cfg, store, args) -> int:
         finally:
             if state.get("bridge"):
                 state["bridge"].stop()
+            if state.get("companion"):
+                state["companion"].stop()
             if hud:
                 if hasattr(hud, "root"):
                     hud.root.after(0, hud.close)

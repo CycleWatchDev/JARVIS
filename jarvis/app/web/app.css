@@ -102,6 +102,10 @@ svg.ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-wid
   border: 1px solid var(--line); color: var(--muted); }
 .field:focus-within { border-color: var(--line-hi); box-shadow: 0 0 0 3px rgba(79, 209, 255, .08); }
 .field input { flex: 1; background: none; border: 0; outline: 0; color: var(--text); }
+.phone-qr { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 10px; }
+.qr-card { width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.qr-pic { width: 200px; height: 200px; padding: 8px; border-radius: 12px; background: #fff; }
+.qr-pic svg { width: 100%; height: 100%; display: block; }
 .group-label { font: 500 10px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin: 14px 6px 6px; }
 .row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; cursor: pointer; transition: background .15s; }
 .row:hover, .row.sel { background: rgba(110, 220, 255, .07); }

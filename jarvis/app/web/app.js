@@ -704,6 +704,65 @@
   function buttonCtl(body, label, sub, text, onclick) {
     const r = settingRow(body, label, sub); const b = el("button", "mini", text); b.onclick = onclick; r.append(b); return r;
   }
+  // Settings > Phone (jarvis/companion.py): switch it on, mark this network as home, pair a phone.
+  function qrSvg(rows) {                      // rows of "0"/"1" from jarvis/qr.py, drawn without any HTML
+    const NS = "http://www.w3.org/2000/svg", n = rows.length + 8;
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", `0 0 ${n} ${n}`); s.setAttribute("shape-rendering", "crispEdges");
+    const bg = document.createElementNS(NS, "rect"); bg.setAttribute("width", n); bg.setAttribute("height", n); bg.setAttribute("fill", "#fff");
+    let d = "";
+    rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] === "1") d += `M${x + 4},${y + 4}h1v1h-1z`; });
+    const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); p.setAttribute("fill", "#000");
+    s.append(bg, p);
+    return s;
+  }
+  async function drawPhone(box, info, qr) {
+    info = info || (await api().phone_info()) || {};
+    box.textContent = "";
+    if (info.error) toast(info.error);
+    const on = settingRow(box, "Use JARVIS from your phone", info.on ? (info.running ? "On. Your phone talks to this laptop directly; nothing goes through the internet." : "Couldn't start: " + (info.error || "try again.")) : "Off. Nothing listens for a phone.");
+    const t = el("button", "toggle" + (info.on ? " on" : ""));
+    t.onclick = async () => drawPhone(box, await api().phone_set(!info.on));
+    on.append(t);
+    if (!info.on || !info.available) return;
+    const net = info.network || {};
+    const here = settingRow(box, "This network", net.label ? net.label + (net.home ? " · marked as home" : " · not marked as home") : "JARVIS can't tell which network this is. Tailscale still works.");
+    if (net.label && !net.home) {
+      const b = el("button", "mini", "Mark as home");
+      b.onclick = async () => drawPhone(box, await api().phone_allow_network());
+      here.append(b);
+    }
+    (info.networks || []).filter((n) => n.id !== net.id).forEach((n) => {
+      const r = settingRow(box, "Home network", n.label);
+      const b = el("button", "mini danger", "Forget"); b.onclick = async () => drawPhone(box, await api().phone_forget_network(n.id));
+      r.append(b);
+    });
+    (info.devices || []).forEach((d) => {
+      const r = settingRow(box, d.name, d.pending ? "Waiting for the phone to scan the code" : "Paired · last used " + (!d.last ? "never" : ago(d.last) === "now" ? "just now" : ago(d.last) + " ago"));
+      const b = el("button", "mini danger", d.pending ? "Cancel" : "Remove");
+      b.onclick = async () => drawPhone(box, await api().phone_remove(d.id));
+      r.append(b);
+    });
+    const pr = settingRow(box, "Pair a phone", "Shows a code to scan with the phone's camera. It works for 10 minutes; the phone then keeps its own key.");
+    const pb = el("button", "mini", "Pair a phone");
+    pb.onclick = async () => {
+      const r = await api().phone_pair();
+      if (!r || !r.ok) { toast((r && r.error) || "Couldn't make a code."); return; }
+      drawPhone(box, await api().phone_info(), r);
+    };
+    pr.append(pb);
+    if (qr && qr.codes) {
+      const wrap = el("div", "phone-qr");
+      qr.codes.forEach((c) => {
+        const card = el("div", "qr-card");
+        const pic = el("div", "qr-pic"); pic.append(qrSvg(c.rows));
+        card.append(pic, el("div", "t1", c.label), el("div", "t2", "Scan with " + qr.name + "'s camera, open the link, then Add to Home Screen."));
+        wrap.append(card);
+      });
+      box.append(wrap);
+    }
+  }
+
   function section(body, title, sub) {
     body.append(el("div", "group-label", title));
     if (sub) { const d = el("div", "t2 wrap section-note", sub); body.append(d); }
@@ -1049,6 +1108,10 @@
       [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
     choiceCtl(body, "big_model", "Big tasks", "When you say \"think hard\", and for Build mode.",
       [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
+
+    section(body, "Phone", "Use JARVIS from your phone's browser: type to it, answer its questions, watch your builds. Only on networks you mark as home, or over Tailscale.");
+    const phoneBox = el("div", "phone-box"); body.append(phoneBox);
+    drawPhone(phoneBox);
 
     section(body, "App");
     toggleCtl(body, "music", "Launch music", "The hard-rock intro every time JARVIS starts.");

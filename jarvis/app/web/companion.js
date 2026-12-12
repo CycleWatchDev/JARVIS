@@ -1,0 +1,154 @@
+// JARVIS on your phone (jarvis/companion.py). The QR code's link carries this phone's key after the
+// "#", which the browser never sends. The key stays on the phone; every request is signed with it
+// (HMAC-SHA256 of the time, a counter, the path and the body) and the laptop checks the signature.
+// Phone browsers only offer their own crypto on https pages, so SHA-256 is written out here.
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const STORE = "jarvis-phone";
+
+  // ---------------------------------------------------------------- SHA-256 and HMAC (FIPS 180-4)
+  const ror = (x, n) => (x >>> n) | (x << (32 - n));
+  const primes = [];
+  for (let c = 2; primes.length < 64; c++) if (primes.every((p) => c % p)) primes.push(c);
+  const frac = (x) => ((x - Math.floor(x)) * 4294967296) >>> 0;
+  const K = new Uint32Array(primes.map((p) => frac(Math.cbrt(p))));
+  const H0 = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));
+  function sha256(bytes) {
+    const len = bytes.length, n = ((len + 9 + 63) >> 6) << 6;
+    const m = new Uint8Array(n); m.set(bytes); m[len] = 0x80;
+    const dv = new DataView(m.buffer);
+    dv.setUint32(n - 4, (len * 8) >>> 0); dv.setUint32(n - 8, Math.floor(len / 536870912));
+    const H = new Uint32Array(H0), W = new Uint32Array(64);
+    for (let off = 0; off < n; off += 64) {
+      for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const x = W[i - 15], y = W[i - 2];
+        W[i] = W[i - 16] + (ror(x, 7) ^ ror(x, 18) ^ (x >>> 3)) + W[i - 7] + (ror(y, 17) ^ ror(y, 19) ^ (y >>> 10));
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0;
+        const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    const out = new Uint8Array(32), odv = new DataView(out.buffer);
+    H.forEach((v, i) => odv.setUint32(i * 4, v));
+    return out;
+  }
+  function hmac(key, msg) {
+    const k = new Uint8Array(64); k.set(key.length > 64 ? sha256(key) : key);
+    const inner = new Uint8Array(64 + msg.length), outer = new Uint8Array(96);
+    for (let i = 0; i < 64; i++) { inner[i] = k[i] ^ 0x36; outer[i] = k[i] ^ 0x5c; }
+    inner.set(msg, 64); outer.set(sha256(inner), 64);
+    return sha256(outer);
+  }
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const utf8 = (s) => new TextEncoder().encode(s);
+  function unb64url(s) {
+    const t = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+    return Uint8Array.from(t, (ch) => ch.charCodeAt(0));
+  }
+  window.__jarvisSign = (key, msg) => hex(hmac(unb64url(key), utf8(msg)));   // checked by the tests
+
+  // ---------------------------------------------------------------- this phone's key
+  let me = null;
+  try { me = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { me = null; }
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("d") && h.get("k")) {
+    me = { d: h.get("d"), k: h.get("k"), c: Date.now() };     // the counter starts high and only goes up
+    localStorage.setItem(STORE, JSON.stringify(me));
+  }
+  if (location.hash) history.replaceState(null, "", location.pathname);   // the key leaves the address bar
+
+  function unpaired(why) {
+    document.body.classList.add("unpaired");
+    if (why) $("unpairedWhy").textContent = why;
+    $("status").textContent = "Not paired"; $("dot").className = "dot";
+  }
+
+  async function api(path, obj, retry) {
+    const body = JSON.stringify(obj || {});
+    const ts = Math.floor(Date.now() / 1000);
+    let count = 0;
+    if (path !== "/api/poll") { me.c += 1; count = me.c; localStorage.setItem(STORE, JSON.stringify(me)); }
+    const sig = hex(hmac(unb64url(me.k), utf8(`${ts}\n${count}\n${path}\n${body}`)));
+    const r = await fetch(path, { method: "POST", body, headers: { "Content-Type": "application/json",
+      "X-Jarvis-Device": me.d, "X-Jarvis-Time": String(ts), "X-Jarvis-Count": String(count), "X-Jarvis-Sig": sig } });
+    const data = await r.json().catch(() => ({ ok: false, error: "The laptop sent something odd." }));
+    if (r.status === 409 && !retry) return api(path, obj, true);
+    if (r.status === 401) { if (/paired/.test(data.error || "")) { localStorage.removeItem(STORE); unpaired(data.error); } throw new Error(data.error); }
+    if (!r.ok) throw new Error(data.error || "The laptop said no.");
+    return data;
+  }
+
+  // ---------------------------------------------------------------- the page
+  let since = 0, timer = null, answered = null;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function banner(text) { $("banner").textContent = text || ""; $("banner").classList.toggle("show", !!text); }
+  function addMsg(who, text) {
+    $("empty").hidden = true;
+    $("chat").append(el("div", "msg " + who, text));
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+  function show(d) {
+    const st = d.status || {};
+    const busy = d.working || st.busy;
+    $("dot").className = "dot " + (busy ? "busy" : st.online ? "on" : "");
+    $("status").textContent = busy ? "Working" : st.online ? "Online" : "Offline";
+    (d.messages || []).forEach((m) => { if (m.id > since) { since = m.id; addMsg(m.who === "you" ? "you" : "jarvis", m.text); } });
+    const q = d.question;
+    $("question").classList.toggle("show", !!q && q.id !== answered);
+    if (q) $("qText").textContent = "Allow: " + q.text + "?", $("question").dataset.id = q.id;
+    const builds = d.builds || [];
+    $("buildsCard").hidden = !builds.length;
+    const box = $("builds"); box.textContent = "";
+    builds.forEach((b) => {
+      const row = el("div", "build"), t = el("div", "t");
+      t.append(el("div", "n", b.name), el("div", "s", b.status === "working" ? (b.step || "Starting…") : (b.summary || "")));
+      row.append(t, el("span", "tag", { working: "Building", done: "Ready", stopped: "Stopped", failed: "Problem" }[b.status] || b.status));
+      if (b.status === "working") {
+        const s = el("button", "mini", "Stop"); s.type = "button";
+        s.onclick = () => api("/api/stop_build", { id: b.id }).then(poll, (e) => banner(e.message));
+        row.append(s);
+      }
+      box.append(row);
+    });
+  }
+  async function poll() {
+    if (!me || document.hidden) return;
+    try { show(await api("/api/poll", { since })); banner(""); }
+    catch (e) { if (me) banner(e.message || "Can't reach the laptop. Is it on, and on the same Wi-Fi?"); $("dot").className = "dot"; $("status").textContent = "Offline"; }
+  }
+  function every() { clearInterval(timer); timer = setInterval(poll, 1500); poll(); }
+
+  async function send(text) {
+    text = (text || "").trim();
+    if (!text) return;
+    try {
+      const r = await api("/api/send", { text });
+      if (!r.ok) banner(r.error);
+    } catch (e) { banner(e.message); }
+    poll();
+  }
+  async function answer(yes) {
+    const id = $("question").dataset.id; answered = id;
+    $("question").classList.remove("show");
+    try { await api("/api/answer", { id, yes }); } catch (e) { banner(e.message); }
+  }
+
+  function start() {
+    if (!me || !me.d || !me.k) { unpaired(); return; }
+    ["What's due this week?", "What's on my screen?", "Summarize my unread email"].forEach((s) => {
+      const b = el("button", "chip", s); b.type = "button"; b.onclick = () => send(s); $("chips").append(b);
+    });
+    $("ask").onsubmit = (e) => { e.preventDefault(); const v = $("askIn").value; $("askIn").value = ""; send(v); };
+    $("qYes").onclick = () => answer(true);
+    $("qNo").onclick = () => answer(false);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+    api("/api/hello", {}).then(() => every(), (e) => { banner(e.message); every(); });
+  }
+  start();
+})();

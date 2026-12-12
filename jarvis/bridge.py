@@ -91,12 +91,22 @@ def call(request: dict, timeout: float = 10.0, path: Path | None = None) -> dict
 # JARVIS side
 # ---------------------------------------------------------------------------
 
-class _Watch:
-    """While one Claude app task runs: tag every laptop question with where it came from, and note
-    any 'no' on the laptop and any refusal by the safety policy, so the page hears ok=false."""
+class Source:
+    """Where a task came from, if not the Claude app: how it's labelled on the laptop, the note added
+    for JARVIS, and (for the phone) who answers its "Shall I?" questions instead of the laptop."""
 
-    def __init__(self, jarvis):
+    def __init__(self, label: str, note: str, ask=None):
+        self.label, self.note, self.ask = label, note, ask
+
+
+class _Watch:
+    """While one Claude app (or phone) task runs: tag every laptop question with where it came from,
+    or send it to `asker` instead, and note any 'no' and any refusal by the safety policy, so the
+    page hears ok=false."""
+
+    def __init__(self, jarvis, asker=None):
         self.jarvis, self.declined, self.refused = jarvis, [], []
+        self.asker = asker
         self._undo = []
 
     def _patch(self, obj, name, fn):
@@ -111,7 +121,7 @@ class _Watch:
         ask, decide = confirmer.ask, turn.decide
 
         async def tagged_ask(description: str) -> bool:
-            ok = await ask(description + FROM_APP)
+            ok = await (self.asker(description) if self.asker else ask(description + FROM_APP))
             if not ok:
                 self.declined.append(description)
             return ok
@@ -256,9 +266,12 @@ class BridgeHost:
         self.ears.wake.set()
         return {"ok": True, "summary": "JARVIS is listening on the laptop. Speak now."}
 
-    async def run_task(self, task: object, quiet: bool = False) -> dict:
+    async def run_task(self, task: object, quiet: bool = False, source: Source | None = None) -> dict:
         """quiet: asked by the JARVIS app itself (the Gmail summary). Same checks and confirmations;
-        the reply keeps the task's own format and the request isn't shown as a conversation line."""
+        the reply keeps the task's own format and the request isn't shown as a conversation line.
+        source: the phone (jarvis/companion.py): its label and note, and its own yes/no."""
+        label = source.label if source else "Claude app"
+        note = source.note if source else CLAUDE_APP_NOTE
         task, problem = clean_task(task)
         if problem:
             return {"ok": False, "summary": problem}
@@ -284,10 +297,10 @@ class BridgeHost:
             if quiet:
                 self._hud("thinking", "")
             else:
-                print(f"\nClaude app: {task}")
-                self._hud("thinking", f"Claude app: {task}")
-            with _Watch(j) as watch:
-                reply = await j.ask(task if quiet else task + CLAUDE_APP_NOTE)
+                print(f"\n{label}: {task}")
+                self._hud("thinking", f"{label}: {task}")
+            with _Watch(j, asker=source.ask if source else None) as watch:
+                reply = await j.ask(task if quiet else task + note)
             if not quiet:
                 print(f"JARVIS: {reply}")
             summary = reply.strip() if quiet else plain(reply)
@@ -295,14 +308,15 @@ class BridgeHost:
                 return {"ok": False, "summary": summary or "JARVIS lost its connection to Claude "
                                                            "part-way, so it may not be finished."}
             if watch.declined:
-                return {"ok": False, "summary": summary or f"You said no on the laptop, {self.address}, "
+                where = "on your phone" if source else "on the laptop"
+                return {"ok": False, "summary": summary or f"You said no {where}, {self.address}, "
                                                            "so it wasn't done."}
             if watch.refused:
                 return {"ok": False, "summary": summary or plain(watch.refused[0])}
             return {"ok": bool(summary), "summary": summary or "JARVIS finished without saying anything."}
         except Exception as exc:
             from .privacy import redact
-            log.warning("Claude app task failed: %s", redact(exc))
+            log.warning("%s task failed: %s", label, redact(exc))
             return {"ok": False, "summary": "JARVIS hit a problem doing that, so it may not be done. "
                                             "The details are on the laptop."}
         finally:

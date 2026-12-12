@@ -177,6 +177,7 @@ class AppUI:
         from .texting import Texting
         self.texting = Texting()
         self.bridge = None
+        self.companion = None                 # JARVIS on your phone (attach_companion)
         self._loop = None
         self._out: queue.Queue = queue.Queue()
         self._ready = {"main": threading.Event(), "orb": threading.Event(), "hud": threading.Event()}
@@ -596,6 +597,10 @@ class AppUI:
 
     def attach_voice(self, speaker) -> None:
         self.speaker = speaker
+
+    def attach_companion(self, companion) -> None:
+        """JARVIS on your phone (jarvis/companion.py), for Settings > Phone."""
+        self.companion = companion
 
     def attach(self, bridge=None, loop=None) -> None:
         """Lets the app ask JARVIS things quietly (the Gmail summary) through the same safe path
@@ -1189,6 +1194,49 @@ class Api:
     def build_stop(self, build_id: int) -> bool:
         from ..bigtask import builds_for
         return builds_for(self._ui.data_dir).stop(int(build_id))
+
+    # --- Settings > Phone (jarvis/companion.py): pair a phone, mark home networks ----------------
+    def _companion(self):
+        return getattr(self._ui, "companion", None)
+
+    def phone_info(self) -> dict:
+        c = self._companion()
+        if c is None:
+            return {"available": False, "on": bool(self._ui.prefs.get("phone"))}
+        return {"available": True, "on": bool(self._ui.prefs.get("phone"))} | c.info()
+
+    def phone_set(self, on: bool) -> dict:
+        c = self._companion()
+        self._ui.prefs.set("phone", bool(on))
+        if c is not None:
+            if on:
+                c.start()
+            else:
+                c.stop()
+        return self.phone_info()
+
+    def phone_pair(self) -> dict:
+        c = self._companion()
+        if c is None or not c.running:
+            return {"ok": False, "error": "Turn on \"Use JARVIS from your phone\" first."}
+        return c.pair()
+
+    def phone_remove(self, dev_id: str) -> dict:
+        c = self._companion()
+        if c is not None:
+            c.remove(str(dev_id))
+        return self.phone_info()
+
+    def phone_allow_network(self) -> dict:
+        c = self._companion()
+        r = c.allow_network() if c is not None else {"ok": False, "error": "Not ready yet."}
+        return self.phone_info() | ({"error": r["error"]} if not r.get("ok") else {})
+
+    def phone_forget_network(self, net_id: str) -> dict:
+        c = self._companion()
+        if c is not None:
+            c.forget_network(str(net_id))
+        return self.phone_info()
 
     # --- Settings > Report a problem (jarvis/report.py): you see it all, you paste it, you submit ----
     def report_preview(self) -> dict:

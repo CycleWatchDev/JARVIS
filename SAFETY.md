@@ -221,3 +221,22 @@ logged as "text Mom", never their wording (`jarvis/safety_log.py`,
 Typing `@` and picking an app, account, file or contact only tells JARVIS which one you mean. The page
 gets names only (no file paths or phone numbers), and a message with an @ goes through exactly the same
 rules as any other: JARVIS still asks before sending, deleting, running commands or changing settings.
+
+## JARVIS on your phone (Settings > Phone)
+
+- **Off until you turn it on.** Nothing listens for a phone until you switch it on in Settings > Phone.
+- **Pairing by QR code.** Each phone gets its own random key, carried after the `#` of the code's link,
+  which browsers never send over the network. The phone signs every request with it; the key itself
+  never crosses the Wi-Fi, so someone else on the network can't act as you. Remove a phone in Settings
+  and its key stops working at once. An unused code expires after 10 minutes.
+- **No replays.** Every action carries a counter that must be higher than the last, so a recorded
+  request can't be sent again.
+- **Only your own network.** Addresses from the internet are refused. On plain Wi-Fi, JARVIS only
+  answers on networks you've marked as home: plain Wi-Fi isn't encrypted, so on a shared network
+  someone could read the chat (though not send anything). Tailscale addresses work anywhere, because
+  Tailscale encrypts everything.
+- **Nothing new is allowed.** A phone message goes through exactly the same path as the Claude app:
+  the same brain and the same rules. Its "Shall I?" questions appear on the phone with Yes and No; no
+  answer within two minutes is a no. The laptop shows "Phone: …" while it works on a phone request.
+- **The phone page shows only text**, never runs anything it receives, and only talks to the laptop
+  it came from.

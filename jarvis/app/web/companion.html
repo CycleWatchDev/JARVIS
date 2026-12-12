@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020509">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<title>JARVIS</title>
+<style>
+  :root { --bg: #020509; --card: rgba(8, 26, 38, .85); --line: rgba(110, 220, 255, .16); --line-hi: rgba(110, 220, 255, .38);
+    --cyan: #4fd1ff; --cyan-hi: #bff4ff; --text: #d9f5ff; --muted: #7fa9ba; --faint: #4d7383; --red: #ff626e; --green: #5be3a5;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: radial-gradient(120% 60% at 50% 0%, rgba(79, 209, 255, .12), transparent 60%), var(--bg); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; }
+  header { display: flex; align-items: center; gap: 10px; padding: 16px 18px 10px; }
+  .logo { font: 600 13px var(--mono); letter-spacing: .32em; color: var(--cyan-hi); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 3px rgba(77, 115, 131, .2); }
+  .dot.on { background: var(--green); box-shadow: 0 0 10px rgba(91, 227, 165, .7); }
+  .dot.busy { background: var(--cyan); box-shadow: 0 0 10px rgba(79, 209, 255, .8); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #status { margin-left: auto; font: 500 11px var(--mono); letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 12px; }
+  .card { border-radius: 16px; background: var(--card); border: 1px solid var(--line); padding: 14px; }
+  .banner { border-color: rgba(255, 98, 110, .45); color: #ffd5d9; display: none; }
+  .banner.show { display: block; }
+  #question { display: none; border-color: var(--cyan); box-shadow: 0 0 24px rgba(79, 209, 255, .18); }
+  #question.show { display: block; }
+  #question .q { margin: 4px 0 12px; font-size: 16px; }
+  .row { display: flex; gap: 10px; }
+  .btn { flex: 1; height: 46px; border-radius: 12px; border: 1px solid var(--line-hi); font-weight: 600; }
+  .btn.yes { background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; border: 0; }
+  .label { font: 600 10px var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+  #chat { display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 86%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.you { align-self: flex-end; background: rgba(79, 209, 255, .16); border: 1px solid var(--line-hi); }
+  .msg.jarvis { align-self: flex-start; background: var(--card); border: 1px solid var(--line); }
+  .empty { color: var(--muted); font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(8, 26, 38, .6); font-size: 13px; color: var(--text); }
+  .build { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .build:first-of-type { border-top: 0; }
+  .build .t { flex: 1; min-width: 0; }
+  .build .n { font-size: 14px; }
+  .build .s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font: 600 9px var(--mono); letter-spacing: .1em; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line-hi); color: var(--cyan-hi); text-transform: uppercase; }
+  .mini { padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 98, 110, .5); color: #ffd5d9; font-size: 12px; }
+  form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--bg) 30%); }
+  form input { flex: 1; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); outline: 0; font-size: 16px; }
+  form button { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; font-size: 20px; font-weight: 700; }
+  #unpaired { display: none; text-align: center; padding: 40px 24px; }
+  #unpaired h1 { font: 600 18px var(--mono); letter-spacing: .2em; color: var(--cyan-hi); }
+  #unpaired p { color: var(--muted); }
+  body.unpaired main, body.unpaired form { display: none; }
+  body.unpaired #unpaired { display: block; }
+  .note { font-size: 12px; color: var(--faint); text-align: center; }
+</style>
+</head>
+<body>
+  <header><span class="dot" id="dot"></span><span class="logo">J.A.R.V.I.S.</span><span id="status">Connecting</span></header>
+  <section id="unpaired">
+    <h1>J.A.R.V.I.S.</h1>
+    <p id="unpairedWhy">This phone isn't paired yet.</p>
+    <p>On the laptop, open <b>Settings › Phone</b>, press <b>Pair a phone</b>, and scan the code with this phone's camera.</p>
+  </section>
+  <main>
+    <div class="card banner" id="banner"></div>
+    <div class="card" id="question">
+      <div class="label">JARVIS asks</div>
+      <div class="q" id="qText"></div>
+      <div class="row"><button class="btn" id="qNo" type="button">No</button><button class="btn yes" id="qYes" type="button">Yes, go ahead</button></div>
+    </div>
+    <div id="chat"><div class="empty" id="empty">Ask JARVIS anything. It works on the laptop and asks you here before anything risky.</div></div>
+    <div class="chips" id="chips"></div>
+    <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
+    <div class="note">Messages only. Anything that sends, deletes or changes something still needs your yes.</div>
+  </main>
+  <form id="ask" autocomplete="off">
+    <input id="askIn" placeholder="Ask JARVIS…" enterkeyhint="send" maxlength="500" aria-label="Message to JARVIS">
+    <button type="submit" aria-label="Send">→</button>
+  </form>
+  <script src="companion.js"></script>
+</body>
+</html>

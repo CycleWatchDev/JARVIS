@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **JARVIS on your phone** (Settings > Phone). Turn it on, mark your home Wi-Fi, press **Pair a phone** and scan the code with your phone's camera. Your phone gets a JARVIS page (add it to your home screen): type to JARVIS, answer its "Shall I?" questions with Yes or No, and watch or stop your builds. It works only on networks you've marked as home, or anywhere over [Tailscale](https://tailscale.com). Every request is signed with a key that never leaves the phone, and a phone can't do anything you couldn't do by typing to JARVIS on the laptop ([SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md)).
+
 ## [1.3.0] - 2026-12-11 - The + menu and @
 
 ### Added
