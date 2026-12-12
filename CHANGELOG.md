@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- **Talking from the phone works.** Every phone recording failed with "couldn't read the recording", because the newer audio library dropped an option the speech model still used. Recordings are now decoded directly.
+
 ## [1.7.0] - 2026-12-12 - JARVIS talks back on your phone
 
 ### Added

@@ -36,10 +36,39 @@ def wake(text: str) -> tuple[bool, str]:
     return True, rest[:1].upper() + rest[1:]
 
 
+def decode(data: bytes, rate: int = 16000):
+    """A phone recording (mp4/AAC from an iPhone, webm/Opus from Android) as mono float32 samples.
+
+    Done with PyAV directly: faster-whisper's own decode_audio passes an option PyAV 19 removed, so it
+    fails on every clip with a TypeError."""
+    import av
+    import numpy as np
+    chunks = []
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
+    with av.open(io.BytesIO(data), mode="r") as container:
+        stream = next((s for s in container.streams if s.type == "audio"), None)
+        if stream is None:
+            return np.zeros(0, dtype=np.float32)
+        frames = container.decode(stream)
+        while True:
+            try:
+                frame = next(frames)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:      # a damaged packet: skip it, keep the rest
+                continue
+            for f in resampler.resample(frame):
+                chunks.append(f.to_ndarray().reshape(-1))
+        for f in resampler.resample(None):
+            chunks.append(f.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+
 def transcribe(data: bytes, model) -> str:
     """The words in a phone recording (mp4/AAC from an iPhone, webm/Opus from Android)."""
-    from faster_whisper.audio import decode_audio
-    audio = decode_audio(io.BytesIO(data), sampling_rate=16000)
+    audio = decode(data)
     if audio.size < 16000 * 0.3:
         return ""
     with _lock:

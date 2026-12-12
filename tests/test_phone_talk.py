@@ -243,15 +243,14 @@ def test_speech_cleans_text_and_uses_the_ryan_voice(monkeypatch):
 
 def test_transcribe_reads_phone_audio(monkeypatch):
     import numpy as np
-    import faster_whisper.audio as fa
-    monkeypatch.setattr(fa, "decode_audio", lambda f, sampling_rate: np.zeros(16000, dtype=np.float32))
+    monkeypatch.setattr(phone_voice, "decode", lambda data: np.zeros(16000, dtype=np.float32))
 
     class Model:
         def transcribe(self, audio, **kw):
             assert kw["language"] == "en" and kw["vad_filter"]
             return [type("S", (), {"text": " Hello"})(), type("S", (), {"text": " Jarvis."})()], None
     assert phone_voice.transcribe(b"mp4", Model()) == "Hello Jarvis."
-    monkeypatch.setattr(fa, "decode_audio", lambda f, sampling_rate: np.zeros(100, dtype=np.float32))
+    monkeypatch.setattr(phone_voice, "decode", lambda data: np.zeros(100, dtype=np.float32))
     assert phone_voice.transcribe(b"mp4", Model()) == ""            # a tap, not speech
 
 
@@ -566,3 +565,58 @@ def test_heic_photos_open_on_the_laptop(tmp_path):
     Image.new("RGB", (64, 48), (200, 30, 30)).save(p, format="HEIF")
     out = attachments.look(attachments.add(p, "phone"))
     assert out[0]["type"] == "image" and out[0]["mimeType"] == "image/jpeg"
+
+
+# --- real phone recordings (no stand-in decoder: this is what failed on PyAV 19) -------------------------
+def _clip(fmt: str, codec: str, seconds: float = 1.5, options=None) -> bytes:
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    import io
+    buf = io.BytesIO()
+    out = av.open(buf, "w", format=fmt, options=options or {})
+    stream = out.add_stream(codec, rate=48000)
+    stream.layout = "mono"
+    t = np.arange(int(48000 * seconds)) / 48000
+    pcm = (0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    for i in range(0, len(pcm), 960):
+        frame = av.AudioFrame.from_ndarray(pcm[i:i + 960].reshape(1, -1), format="flt", layout="mono")
+        frame.sample_rate = 48000
+        for packet in stream.encode(frame):
+            out.mux(packet)
+    for packet in stream.encode(None):
+        out.mux(packet)
+    out.close()
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("fmt,codec,options", [
+    ("mp4", "aac", None),                                                            # iPhone
+    ("mp4", "aac", {"movflags": "frag_keyframe+empty_moov+default_base_moof"}),     # iPhone, streamed
+    ("webm", "libopus", None),                                                       # Android / Chrome
+])
+def test_real_phone_recordings_decode(fmt, codec, options):
+    try:
+        data = _clip(fmt, codec, options=options)
+    except Exception as exc:                       # this PyAV build has no such encoder
+        pytest.skip(f"can't make a {fmt}/{codec} clip here: {exc}")
+    audio = phone_voice.decode(data)
+    assert audio.dtype.name == "float32"
+    assert 16000 * 1.3 < audio.size < 16000 * 1.7      # about 1.5 s at 16 kHz
+    assert 0.1 < float(abs(audio).max()) <= 1.0
+
+
+def test_a_real_clip_reaches_the_speech_model():
+    data = _clip("mp4", "aac", seconds=1.0)
+    seen = {}
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen["n"] = audio.size
+            return iter([type("S", (), {"text": " hello "})()]), None
+    assert phone_voice.transcribe(data, Model()) == "hello"
+    assert seen["n"] > 15000
+
+
+def test_garbage_is_an_error_not_a_crash():
+    with pytest.raises(Exception):
+        phone_voice.decode(b"not audio at all")
