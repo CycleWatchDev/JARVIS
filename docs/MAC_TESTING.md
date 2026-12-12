@@ -94,6 +94,14 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 30 | While it's waiting for a step, say "Hey Jarvis" (or press Cmd+Option+J). | It stops and the rings disappear. | |
 | 31 | In **Settings**, press **Report a problem**. | A preview of the report shows with no links, emails, phone numbers or your user name in it. **Copy and open GitHub** opens the bug form; close it without submitting. | |
 
+## New in 1.2.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 32 | Open **Settings**. | **Brain** is the first section: Everyday set to **Sonnet**, Big tasks set to **Fable**. | |
+| 33 | Say "Hey Jarvis, think hard about how to plan a week of revision for three exams." | It says "Let me think that through properly" first, then gives an answer (it may take a minute). It doesn't give up early. | |
+| 34 | Open **Activity > Builds**, type "a simple snake game" and press **Build it**. Say yes when asked. | A new build shows as Building, then Ready with a short summary, and a notification appears. **Open folder** opens `~/JARVIS Projects/snake-game` with the game inside. Nothing outside that folder changes. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

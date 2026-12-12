@@ -8,9 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11 - Big task mode
+
 ### Added
 - **Big task mode.** Say "think hard about..." or "take your time" and that one request goes to the strongest model with the most thinking. Say "build me a website for my chess club" (or use Activity > Builds) and, after one yes, a separate Claude Code worker builds it in your JARVIS Projects folder while you carry on; you get a notification when it's ready. It works only in that folder, runs only its own code, and never installs or publishes anything by itself ([SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md)).
 - **Choose the brain**, at the top of Settings: Sonnet (the quick default), Opus or Fable for everyday answers, and separately for big tasks (Fable by default).
+- Three new checks (32 to 34) in the [Mac test checklist](https://github.com/CycleWatchDev/JARVIS/blob/main/docs/MAC_TESTING.md).
+
+### Changed
+- Everyday answers now use Sonnet by default, for quicker replies. Pick Opus or Fable in Settings if you prefer.
 
 ## [1.1.0] - 2026-12-11 - Show me how
 
@@ -62,7 +68,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/CycleWatchDev/JARVIS/releases/tag/v1.0.0
