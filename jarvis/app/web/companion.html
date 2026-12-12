@@ -100,6 +100,17 @@
   .check input { width: 20px; height: 20px; accent-color: var(--cyan); }
   select { font: inherit; color: var(--text); background: rgba(4, 16, 24, .9); border: 1px solid var(--line-hi); border-radius: 10px; padding: 6px 8px; }
   .btn:disabled { opacity: .45; }
+  #today .top { display: flex; align-items: baseline; gap: 10px; }
+  #today .wx { margin-left: auto; font: 600 13px var(--mono); color: var(--cyan-hi); text-align: right; }
+  #today .wx small { display: block; font: 12px -apple-system, "Segoe UI", sans-serif; color: var(--muted); }
+  .due { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .due:first-of-type { border-top: 0; }
+  .due .t { flex: 1; min-width: 0; }
+  .due .c { font-size: 12px; color: var(--muted); }
+  .due .w { font: 600 11px var(--mono); color: var(--cyan-hi); white-space: nowrap; padding-top: 2px; }
+  .late { color: #ffd5d9; font-size: 13px; margin-top: 6px; }
+  .nextup { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
+  #listening.hands { color: var(--cyan-hi); }
 </style>
 </head>
 <body>
@@ -111,6 +122,12 @@
   </section>
   <main>
     <div class="card banner" id="banner"></div>
+    <div class="card" id="today" hidden>
+      <div class="top"><div class="label">Today</div><div class="wx" id="tWx"></div></div>
+      <div id="tDue"></div>
+      <div class="late" id="tLate" hidden></div>
+      <div class="nextup" id="tNext" hidden></div>
+    </div>
     <div class="card" id="secureCard" hidden>
       <div class="label">Secure address</div>
       <p class="cardtext">To talk to JARVIS and get notifications, switch to the laptop's secure address. It works anywhere, as long as Tailscale is on.</p>

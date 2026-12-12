@@ -480,3 +480,89 @@ def test_refused_bodies_are_read_first_so_the_answer_arrives(server):
     c, phone, _ = server
     status, body, _ = phone.raw("/api/send", b"x" * (companion.MAX_BODY + 1))
     assert status == 400 and json.loads(body)["error"] == "Bad request."
+
+
+# --- hands-free, the Today card, and HEIC photos (1.7) --------------------------------------------------
+def test_wake_words_only_at_the_start():
+    assert phone_voice.wake("Hey Jarvis, what's due this week?") == (True, "What's due this week?")
+    assert phone_voice.wake("OK Jervis play music") == (True, "Play music")
+    assert phone_voice.wake("Jarvis.") == (True, "")
+    assert phone_voice.wake("I told Jarvis yesterday") == (False, "")      # not addressed to JARVIS
+    assert phone_voice.wake("jarvisfoo") == (False, "")
+    assert phone_voice.wake("") == (False, "")
+
+
+def test_hands_free_drops_everything_not_for_jarvis(server, monkeypatch):
+    c, phone, _ = server
+    c.whisper = lambda: "model"
+    said = {"t": "so anyway the bus was late"}
+    monkeypatch.setattr(phone_voice, "transcribe", lambda data, model: said["t"])
+    _, body, _ = phone.raw("/api/hear", b"\x00" * 4000, "application/octet-stream")
+    assert json.loads(body) == {"ok": True, "wake": False, "text": ""}          # the phone isn't told what it was
+    said["t"] = "Hey Jarvis, what's due tomorrow?"
+    _, body, _ = phone.raw("/api/hear", b"\x00" * 4000, "application/octet-stream")
+    assert json.loads(body) == {"ok": True, "wake": True, "text": "What's due tomorrow?"}
+    said["t"] = ""
+    _, body, _ = phone.raw("/api/hear", b"\x00" * 4000, "application/octet-stream")
+    assert json.loads(body) == {"ok": True, "wake": False}                       # silence
+    assert c.messages == []                                       # nothing reached JARVIS from here
+    c.whisper = None
+    _, body, _ = phone.raw("/api/hear", b"\x00" * 4000, "application/octet-stream")
+    assert "speech model" in json.loads(body)["error"]
+
+
+class Calendar(Planner):
+    def __init__(self, **kw):
+        self.events = kw.pop("events", [])
+        super().__init__(**kw)
+
+    def window(self, a, b):
+        return self.events
+
+
+def test_today_card_shows_due_late_next_and_weather(tmp_path, monkeypatch):
+    c = Companion(tmp_path, network=lambda: HOME, hud=Hud())
+    assert c.today()["calendar"] is False and c.today()["weather"] is None
+    tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+    c.planner = Calendar(
+        today=[dict(row("Lab report", "Chemistry"), due_local="2026-12-14 23:59"),
+               dict(row("Quiz", "Math"), all_day=1),
+               dict(row("Assembly"), kind="event")] + [row(f"Item {i}") for i in range(4)],
+        late=[row("Essay draft", "English")],
+        events=[dict(row("Biology test", "Biology"), kind="event", due_local=tomorrow + " 9:30 AM")])
+    c.hud.prefs["hud_city"] = "Springfield"
+    monkeypatch.setattr(c, "weather_now", lambda: {"ok": True, "temp": 41, "high": 48, "low": 33, "units": "F",
+                                                   "text": "Cloudy", "icon": "cloud", "place": "Springfield", "rain": 10})
+    d = c.today()
+    assert d["due"][0] == {"title": "Lab report", "course": "Chemistry", "when": "11:59 PM"}
+    assert d["due"][1]["when"] == "All day" and len(d["due"]) == 4 and d["more"] == 2      # events aren't "due"
+    assert d["late"] == 1
+    assert d["next"] == {"title": "Biology test", "course": "Biology", "when": "9:30 AM", "day": "Tomorrow"}
+    assert d["weather"]["temp"] == 41 and d["weather"]["text"] == "Cloudy"
+
+
+def test_today_card_over_the_server(server):
+    c, phone, _ = server
+    c.planner = Calendar(today=[row("Lab report", "Chemistry")])
+    _, d = phone.api("/api/today")
+    assert d["ok"] and d["due"][0]["title"] == "Lab report" and d["calendar"] is True
+
+
+def test_the_page_has_hands_free_and_the_today_card():
+    from jarvis.companion import WEB
+    html = (WEB / "companion.html").read_text(encoding="utf-8")
+    js = (WEB / "companion.js").read_text(encoding="utf-8")
+    assert 'id="today"' in html and 'id="tDue"' in html and 'id="tWx"' in html
+    assert "👂 Hands-free" in js and '"/api/hear"' in js and '"/api/today"' in js
+    assert "if (document.hidden) handsOff()" in js and "HANDS_IDLE = 5 * 60000" in js
+
+
+def test_heic_photos_open_on_the_laptop(tmp_path):
+    pillow_heif = pytest.importorskip("pillow_heif")
+    from PIL import Image
+    from jarvis import attachments
+    pillow_heif.register_heif_opener()
+    p = tmp_path / "IMG_0001.HEIC"
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(p, format="HEIF")
+    out = attachments.look(attachments.add(p, "phone"))
+    assert out[0]["type"] == "image" and out[0]["mimeType"] == "image/jpeg"

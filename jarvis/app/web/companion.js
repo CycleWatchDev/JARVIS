@@ -228,7 +228,7 @@
   // ---------------------------------------------------------------- talking (hold 🎙) and listening
   // The phone records while you hold 🎙 (or from one tap to the next), the laptop writes down the words,
   // and they go to JARVIS like a typed message. Phones only allow the microphone on https pages.
-  let rec = null, downAt = 0, recTimer = null, actx = null, playing = null;
+  let rec = null, downAt = 0, recTimer = null, actx = null, playing = null, talkingUntil = 0;
   function audio() {               // made during a tap, so the phone lets JARVIS's answer play later
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
@@ -238,7 +238,9 @@
   }
   function micUi(state) {
     $("mic").classList.toggle("rec", state === "rec"); $("mic").classList.toggle("wait", state === "wait");
+    if (state === "rec") $("listening").textContent = "Listening… let go (or tap 🎙) to send";
     $("listening").classList.toggle("show", state === "rec");
+    $("listening").classList.remove("hands");
   }
   async function startRec() {
     if (!window.isSecureContext || !navigator.mediaDevices || !window.MediaRecorder) {
@@ -281,9 +283,131 @@
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || "JARVIS's voice isn't available right now.");
       const buf = await ctx.decodeAudioData(await r.arrayBuffer());
       if (playing) { try { playing.stop(); } catch (e) { /* already ended */ } }
-      playing = ctx.createBufferSource(); playing.buffer = buf; playing.connect(ctx.destination); playing.start();
+      playing = ctx.createBufferSource(); playing.buffer = buf; playing.connect(ctx.destination);
+      talkingUntil = Date.now() + buf.duration * 1000 + 600;     // hands-free doesn't listen to JARVIS himself
+      playing.start();
     } catch (e) { banner(e.message); }
     if (btn) btn.textContent = "🔊";
+  }
+
+  // ---------------------------------------------------------------- hands-free: "Hey Jarvis"
+  // With 👂 on, this phone watches how loud the microphone is (on the phone itself). When someone speaks,
+  // that burst is recorded and sent to the laptop, which only acts on it if it starts with "Jarvis".
+  // It turns itself off after five quiet minutes, or when the page is hidden.
+  const HANDS_IDLE = 5 * 60000;
+  let hands = null;
+  function handsUi(text) {
+    $("listening").textContent = text || "";
+    $("listening").classList.toggle("show", !!text);
+    $("listening").classList.toggle("hands", !!hands);
+    const chip = $("handsChip"); if (chip) chip.classList.toggle("on", !!hands);
+  }
+  async function handsOn() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !window.MediaRecorder) {
+      banner(secureUrl ? "Hands-free needs the secure address: tap “Switch to the secure address” above." : "Hands-free needs the laptop's secure address (HTTPS in Tailscale).");
+      return;
+    }
+    const ctx = audio();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { banner("JARVIS can't use the microphone. Allow it for this page, then try again."); return; }
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    hands = { stream, an, data: new Float32Array(an.fftSize), floor: 0.01, loud: 0, rec: null, lastLoud: 0, start: 0,
+      follow: 0, active: Date.now(), busy: false };
+    hands.timer = setInterval(handsTick, 50);
+    handsUi("Hands-free: say “Hey Jarvis…”");
+  }
+  function handsOff(why) {
+    if (!hands) return;
+    clearInterval(hands.timer);
+    if (hands.rec && hands.rec.state === "recording") { hands.rec.onstop = null; hands.rec.stop(); }
+    hands.stream.getTracks().forEach((t) => t.stop());
+    hands = null; handsUi("");
+    if (why) banner(why);
+  }
+  function handsTick() {
+    const h = hands; if (!h) return;
+    if (Date.now() - h.active > HANDS_IDLE) { handsOff("Hands-free turned off after five quiet minutes. Tap 👂 to turn it on again."); return; }
+    h.an.getFloatTimeDomainData(h.data);
+    let sum = 0; for (let i = 0; i < h.data.length; i++) sum += h.data[i] * h.data[i];
+    const rms = Math.sqrt(sum / h.data.length), now = Date.now();
+    const busy = h.busy || sending || rec || now < talkingUntil;
+    if (!h.rec) {
+      if (busy) { h.loud = 0; return; }
+      if (rms < h.floor * 2.5) h.floor = h.floor * 0.97 + rms * 0.03;     // learn the room's quiet
+      h.loud = rms > Math.max(0.02, h.floor * 3.5) ? h.loud + 1 : 0;
+      if (h.loud >= 3) {                                                  // 150 ms of speech: record it
+        const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+        const r = new MediaRecorder(h.stream, type ? { mimeType: type } : undefined), parts = [];
+        r.ondataavailable = (ev) => { if (ev.data && ev.data.size) parts.push(ev.data); };
+        r.onstop = () => handsHeard(new Blob(parts, { type: r.mimeType || "audio/mp4" }));
+        h.rec = r; h.start = h.lastLoud = now; r.start();
+        handsUi(now < h.follow ? "Listening…" : "Hands-free: hearing something…");
+      }
+      return;
+    }
+    if (rms > Math.max(0.015, h.floor * 2.5)) h.lastLoud = now;
+    if (now - h.lastLoud > 1100 || now - h.start > 12000) { const r = h.rec; h.rec = null; h.busy = true; r.stop(); }
+  }
+  async function handsHeard(blob) {
+    const h = hands; if (!h) return;
+    const follow = Date.now() < h.follow;
+    try {
+      if (blob.size < 1500) return;
+      if (follow) {                                       // just said "Hey Jarvis": this is the question
+        const r = await api("/api/voice", null, false, new Uint8Array(await blob.arrayBuffer()));
+        h.follow = 0;
+        if (r.ok && r.text) { h.active = Date.now(); speakNext = true; await send(r.text); }
+        return;
+      }
+      const r = await api("/api/hear", null, false, new Uint8Array(await blob.arrayBuffer()));
+      if (!r.ok) { handsOff(r.error); return; }
+      if (!r.wake) return;                                 // not for JARVIS: dropped
+      h.active = Date.now();
+      if (r.text) { speakNext = true; await send(r.text); }
+      else { h.follow = Date.now() + 8000; chime(); }      // "Hey Jarvis" on its own: listen for the question
+    } catch (e) { banner(e.message); }
+    finally {
+      if (hands) { hands.busy = false; handsUi(Date.now() < hands.follow ? "Yes? Listening…" : "Hands-free: say “Hey Jarvis…”"); }
+    }
+  }
+  function chime() {
+    const ctx = audio(); if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+    o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.3);
+    talkingUntil = Date.now() + 350;
+  }
+
+  // ---------------------------------------------------------------- the Today card
+  let todayAt = 0;
+  async function drawToday(force) {
+    if (!force && Date.now() - todayAt < 5 * 60000) return;
+    todayAt = Date.now();
+    let d;
+    try { d = await api("/api/today", {}); } catch (e) { return; }
+    if (!d.ok) return;
+    const wx = $("tWx"); wx.textContent = "";
+    if (d.weather && d.weather.temp != null) {
+      wx.append(d.weather.temp + "°" + (d.weather.units || ""));
+      const s = el("small", null, [d.weather.text, d.weather.high != null ? "H " + d.weather.high + "° L " + d.weather.low + "°" : ""].filter(Boolean).join(" · "));
+      wx.append(s);
+    }
+    const box = $("tDue"); box.textContent = "";
+    if (!d.calendar) box.append(el("div", "c", "Your school calendar isn't connected on the laptop."));
+    else if (!d.due.length) box.append(el("div", "c", d.error || "Nothing due today."));
+    d.due.forEach((x) => {
+      const row = el("div", "due"), t = el("div", "t");
+      t.append(el("div", null, x.title)); if (x.course) t.append(el("div", "c", x.course));
+      row.append(t, el("div", "w", x.when || "")); box.append(row);
+    });
+    if (d.more) box.append(el("div", "c", "and " + d.more + " more"));
+    $("tLate").hidden = !d.late; $("tLate").textContent = d.late ? "⚠ " + d.late + " overdue" : "";
+    $("tNext").hidden = !d.next;
+    if (d.next) $("tNext").textContent = "Next: " + d.next.title + (d.next.day ? " · " + d.next.day : "") + (d.next.when && d.next.when !== "All day" ? " " + d.next.when : "");
+    $("today").hidden = false;
   }
 
   // ---------------------------------------------------------------- notifications and the morning brief
@@ -419,6 +543,8 @@
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
+    const ear = el("button", "chip", "👂 Hands-free"); ear.type = "button"; ear.id = "handsChip";
+    ear.onclick = () => { if (hands) handsOff(); else handsOn(); }; $("chips").append(ear);
     [["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"], ["🔔 Notifications", "notifyCard"]].forEach(([label, card]) => {
       const b = el("button", "chip", label); b.type = "button";
       b.onclick = () => {
@@ -440,7 +566,7 @@
       const picked = Array.from($("pick").files); $("pick").value = "";
       tray = tray.concat(await Promise.all(picked.map(jpegOf))).slice(0, 5); drawTray();
     };
-    $("mic").onpointerdown = (e) => { e.preventDefault(); if (rec) stopRec(); else startRec(); };
+    $("mic").onpointerdown = (e) => { e.preventDefault(); if (rec) stopRec(); else { handsOff(); startRec(); } };
     $("mic").onpointerup = () => { if (rec && Date.now() - downAt > 450) stopRec(); };   // held: let go to send
     $("mic").oncontextmenu = (e) => e.preventDefault();
     $("secureGo").onclick = () => { if (secureUrl) location.href = secureUrl + "#d=" + encodeURIComponent(me.d) + "&k=" + encodeURIComponent(me.k); };
@@ -452,8 +578,11 @@
     if (window.isSecureContext) worker();
     $("qYes").onclick = () => answer(true);
     $("qNo").onclick = () => answer(false);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-    api("/api/hello", {}).then(() => every(), (e) => { banner(e.message); every(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) handsOff(); else { poll(); drawToday(); }
+    });
+    setInterval(() => { if (!document.hidden) drawToday(); }, 60000);
+    api("/api/hello", {}).then(() => { every(); drawToday(true); }, (e) => { banner(e.message); every(); });
   }
   start();
 })();

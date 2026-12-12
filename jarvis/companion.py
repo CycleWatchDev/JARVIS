@@ -489,6 +489,8 @@ class Companion:
             return self.brief_set(req.get("on"), req.get("time"))
         if path == "/api/brief_now":
             return self.brief_now()
+        if path == "/api/today":
+            return self.today()
         return {"ok": False, "error": "Unknown request."}
 
     def poll(self, since=0, phone: dict | None = None, secure: bool = False) -> dict:
@@ -904,6 +906,77 @@ class Companion:
         from . import phone_voice
         return phone_voice.speech(str(text or ""))
 
+    def hear(self, body: bytes) -> dict:
+        """Hands-free: a burst of speech the phone picked up. Only what starts with "Jarvis" comes back;
+        anything else is dropped, and the phone isn't even told what it was."""
+        from . import phone_voice
+        r = self.voice(body)
+        if not r.get("ok"):
+            return {"ok": True, "wake": False} if "didn't catch" in str(r.get("error")) else r
+        woke, rest = phone_voice.wake(r["text"])
+        return {"ok": True, "wake": woke, "text": rest if woke else ""}
+
+    # --- the Today card at the top of the phone page -------------------------------------------------
+    def weather_now(self):
+        city = self._pref("hud_city", "")
+        if not city:
+            return None
+        try:
+            if self._weather is None:
+                from .hudmode import Weather
+                self._weather = Weather()
+            return self._weather.get(city, self._pref("hud_units", "F"))
+        except Exception:
+            return None
+
+    def today(self) -> dict:
+        from datetime import datetime, timedelta, timezone
+
+        def when(r: dict) -> str:
+            if r.get("all_day"):
+                return "All day"
+            m = re.search(r"(\d{1,2}:\d{2}\s*[AaPp][Mm]|\d{1,2}:\d{2})", str(r.get("due_local") or ""))
+            if not m:
+                return ""
+            t = m.group(1)
+            if re.fullmatch(r"\d{1,2}:\d{2}", t):                 # 23:59 -> 11:59 PM
+                h, mi = (int(x) for x in t.split(":"))
+                t = f"{(h + 11) % 12 + 1}:{mi:02d} {'AM' if h < 12 else 'PM'}"
+            return t
+
+        def item(r: dict) -> dict:
+            return {"title": str(r.get("title") or "")[:90], "course": str(r.get("course_title") or "")[:50],
+                    "when": when(r)}
+        out: dict = {"ok": True, "due": [], "more": 0, "late": 0, "next": None, "weather": None,
+                     "calendar": self.planner is not None}
+        if self.planner is not None:
+            try:
+                late = self.planner.overdue(days_back=14)
+                rows = [r for r in self.planner.named_range("today") if r not in late and r.get("kind") != "event"]
+                out["late"] = len(late)
+                out["due"] = [item(r) for r in rows[:4]]
+                out["more"] = max(0, len(rows) - 4)
+                now = datetime.now(timezone.utc)
+                events = [r for r in self.planner.window(now, now + timedelta(days=7)) if r.get("kind") == "event"]
+                if events:
+                    nxt = item(events[0])
+                    day = str(events[0].get("due_local") or "")[:10]
+                    try:
+                        d = datetime.strptime(day, "%Y-%m-%d").date()
+                        today = datetime.now().date()
+                        nxt["day"] = ("Today" if d == today else "Tomorrow" if d == today + timedelta(days=1)
+                                      else d.strftime("%A"))
+                    except ValueError:
+                        nxt["day"] = ""
+                    out["next"] = nxt
+            except Exception as exc:
+                log.warning("phone today card: calendar unavailable (%s)", type(exc).__name__)
+                out["error"] = "Couldn't read your calendar just now."
+        w = self.weather_now()
+        if w and w.get("ok"):
+            out["weather"] = {k: w.get(k) for k in ("temp", "high", "low", "units", "text", "icon", "place", "rain")}
+        return out
+
     # --- notifications (phone_push.py) ---------------------------------------------------------------
     def vapid(self):
         from . import phone_push
@@ -1019,17 +1092,7 @@ class Companion:
 
     def make_brief(self) -> tuple[str, str]:
         from .brief import morning_brief
-        weather = None
-        city = self._pref("hud_city", "")
-        if city:
-            try:
-                if self._weather is None:
-                    from .hudmode import Weather
-                    self._weather = Weather()
-                weather = self._weather.get(city, self._pref("hud_units", "F"))
-            except Exception:
-                weather = None
-        return morning_brief(self.planner, weather, address=self.address)
+        return morning_brief(self.planner, self.weather_now(), address=self.address)
 
     def brief_now(self) -> dict:
         short, text = self.make_brief()
@@ -1279,7 +1342,7 @@ def _handler(c: Companion):
                 return self._json(200, c.share(phone, self.headers.get("Content-Type") or "", body))
             piece = re.fullmatch(r"/api/upload/([0-9a-f]{12})/(\d{1,10})", path)
             from .phone_voice import MAX_CLIP
-            limit = CHUNK if piece else MAX_CLIP if path == "/api/voice" else MAX_BODY
+            limit = CHUNK if piece else MAX_CLIP if path in ("/api/voice", "/api/hear") else MAX_BODY
             if not path.startswith("/api/") or not 0 <= n <= limit:
                 return self._refuse(n, 400, {"ok": False, "error": "Bad request."})
             body = self.rfile.read(n)
@@ -1292,6 +1355,8 @@ def _handler(c: Companion):
                 return self._json(200, c.share_setup(phone, str(self.headers.get("Host") or ""), self.secure))
             if path == "/api/voice":
                 return self._json(200, c.voice(body))
+            if path == "/api/hear":
+                return self._json(200, c.hear(body))
             if path == "/api/speak":
                 try:
                     said = c.speak(json.loads(body.decode("utf-8") or "{}").get("text"))

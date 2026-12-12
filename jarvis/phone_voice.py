@@ -6,12 +6,16 @@ internet), and the phone sends that text as an ordinary message: the same path, 
 typing it. The clip itself is never saved.
 
 JARVIS's answer can be read out on the phone in his own voice (the Ryan voice, made the same way as on
-the laptop)."""
+the laptop).
+
+Hands-free: with 👂 on, the phone listens for loud sounds itself and sends each burst of speech here. Only
+words that start with "Jarvis" (or "Hey Jarvis") go any further; everything else is dropped unread."""
 from __future__ import annotations
 
 import asyncio
 import io
 import logging
+import re
 import threading
 
 log = logging.getLogger("jarvis.phone_voice")
@@ -19,6 +23,17 @@ log = logging.getLogger("jarvis.phone_voice")
 MAX_CLIP = 2 * 1024 * 1024           # about four minutes of phone audio; the page stops at one minute
 MAX_SPEAK = 1500                     # characters read out at once
 _lock = threading.Lock()             # one phone clip at a time
+# "Jarvis", "Hey Jarvis", "OK Jarvis, ..." at the start (the speech model sometimes hears Jervis or Jarvas)
+WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello|ok|okay|yo)\W+)?j[ae]rv[ai]s\b\W*(.*)$", re.I | re.S)
+
+
+def wake(text: str) -> tuple[bool, str]:
+    """(said "Jarvis" first, the rest of what was said)."""
+    m = WAKE.match(str(text or ""))
+    if not m:
+        return False, ""
+    rest = m.group(1).strip()
+    return True, rest[:1].upper() + rest[1:]
 
 
 def transcribe(data: bytes, model) -> str:

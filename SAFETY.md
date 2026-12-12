@@ -301,6 +301,12 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   with the local speech model and never saves the audio. The phone then sends those words as an ordinary
   message: the same path, the same "Shall I?" questions. Reading answers aloud sends only JARVIS's own
   answer text to the voice service the laptop already uses for his voice.
+- **Hands-free only acts on "Jarvis".** With 👂 on, the phone itself watches how loud the microphone is.
+  Each burst of speech is sent to the laptop (signed, like every request), turned into words by the local
+  speech model, and dropped unless it starts with "Jarvis" or "Hey Jarvis". The phone isn't told what a
+  dropped burst said, and no audio or words are saved. It only listens while the page is open and in
+  front, it pauses while JARVIS is talking, and it turns itself off after five quiet minutes. What it hears
+  after "Jarvis" goes to JARVIS as an ordinary message.
 - **Notifications are encrypted for one phone.** A phone that turns them on gives the laptop its push
   address and keys. Each notification is encrypted for that phone alone (RFC 8291), so Apple's push
   service carries it without being able to read it, and is signed with the laptop's own key (VAPID). Only
