@@ -1087,8 +1087,9 @@ class Watch:
                     if self.interrupted():
                         self.reason = "interrupted"
                     elif self.limit and self.clock() - last > self.limit:
+                        from .bigtask import thinking_deeply
                         from .guide import waiting
-                        if waiting():                    # "Show me how": the user is doing a step
+                        if waiting() or thinking_deeply():   # the user is doing a step / "think hard"
                             last = self.clock()
                         else:
                             self.reason = "too long"

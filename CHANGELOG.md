@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Big task mode.** Say "think hard about..." or "take your time" and that one request goes to the strongest model with the most thinking. Say "build me a website for my chess club" (or use Activity > Builds) and, after one yes, a separate Claude Code worker builds it in your JARVIS Projects folder while you carry on; you get a notification when it's ready. It works only in that folder, runs only its own code, and never installs or publishes anything by itself ([SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md)).
+- **Choose the brain**, at the top of Settings: Sonnet (the quick default), Opus or Fable for everyday answers, and separately for big tasks (Fable by default).
+
 ## [1.1.0] - 2026-12-11 - Show me how
 
 ### Added

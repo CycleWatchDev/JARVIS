@@ -126,7 +126,10 @@ SPEC: dict[str, Any] = {
     "cursor_speed": Num(1.0, 0.5, 2.5),
     "gesture_hand": Choice("either", ("either", "right", "left")),
     "hand_outline": Bool(True),
-    "update_check": Bool(True),           # ask GitHub once a day for a new JARVIS (jarvis/updates.py)
+    "update_check": Bool(True),
+    # which Claude model answers (jarvis/bigtask.py MODELS); Sonnet is the quick everyday default
+    "model": Choice("sonnet", ("sonnet", "opus", "fable")),
+    "big_model": Choice("fable", ("sonnet", "opus", "fable")),   # "think hard" and Build mode           # ask GitHub once a day for a new JARVIS (jarvis/updates.py)
 }
 
 DEFAULTS = {k: (list(v.default) if isinstance(v, Flags) else v.default) for k, v in SPEC.items()}

@@ -385,8 +385,11 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     from .safety_log import SafetyLog
     if getattr(confirmer, "journal", None) is None:
         confirmer.journal = SafetyLog(store)   # what it refused or asked about: the app's Safety page
+    from . import bigtask
+    from .bigtask import everyday_model
     tools = build_tools(cfg, store, client) + build_system_tools(store) + build_phone_tools(confirmer) + [
-        connections_tool(status if status is not None else {})]
+        connections_tool(status if status is not None else {})] + bigtask.build_tools(
+        bigtask.builds_for(cfg.data_dir))
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.
@@ -413,7 +416,8 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         setting_sources=[],
         skills=[],
         cwd=str(cfg.data_dir),
-        model=cfg.model,
+        model=everyday_model(cfg)[0],
+        fallback_model=everyday_model(cfg)[1],
         effort=cfg.effort,
         env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true",   # your claude.ai connectors (Gmail, Drive, Slack...)
              **{k: "" for k in HIDDEN_FROM_CLAUDE}},
@@ -498,11 +502,16 @@ class Jarvis:
         def make(resume):
             opts = build_options(self.cfg, self.store, confirmer=self.confirmer, status=self.status,
                                  turn=self.turn)
+            if getattr(self, "_deep", False):
+                from .bigtask import deepen
+                deepen(opts, self.cfg.data_dir)   # "think hard": the big-task model, the most effort
             if resume:
                 opts.resume = resume
             return ClaudeSDKClient(opts)
         from .memory import Memory
+        from .bigtask import everyday_model
         self._memory_rev = Memory(self.store).revision()     # the memories in this prompt
+        self._model_now = everyday_model(self.cfg)            # the model chosen in Settings
         client = make(self.session_id)
         try:
             await client.connect()
@@ -524,6 +533,11 @@ class Jarvis:
                 self._memory_rev = rev
             elif rev != had:
                 await self.reconnect()
+            else:
+                from .bigtask import everyday_model
+                now, was = everyday_model(self.cfg), getattr(self, "_model_now", None)
+                if was is not None and now != was:   # a new model picked in Settings
+                    await self.reconnect()
         except Exception:
             pass
 
@@ -627,6 +641,27 @@ class Jarvis:
         calls: dict[str, tuple[str, dict]] = {}
         if self._unfinished:
             await self._drain()
+        from . import bigtask
+        deep = bigtask.wants_deep(text)
+        if deep:
+            yield f"Let me think that through properly, {self.address}. "
+        if deep != getattr(self, "_deep", False):
+            # switch model and effort on the same conversation (the next ordinary request switches back)
+            self._deep = deep
+            if not await self.reconnect():
+                self._deep = False
+                if not await self.reconnect():
+                    raise RuntimeError("couldn't reconnect to Claude")
+        if deep:
+            self.on_activity("Thinking deeply")
+            bigtask._thinking.set()
+        try:
+            async for chunk in self._ask(text, now_local, calls):
+                yield chunk
+        finally:
+            bigtask._thinking.clear()
+
+    async def _ask(self, text: str, now_local, calls: dict) -> AsyncIterator[str]:
         self._unfinished = True
         await self.client.query(f"[{now_local:%A %Y-%m-%d %I:%M %p}] {text}")
         streamed = False

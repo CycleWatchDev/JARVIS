@@ -1112,6 +1112,32 @@ class Api:
                 u.on_boot_done()
             u.start_update_checks()
 
+    # --- Activity > Builds (jarvis/bigtask.py): what Build mode is making, and where ----------------
+    def builds(self) -> list[dict]:
+        from ..bigtask import builds_for
+        out = []
+        for b in reversed(builds_for(self._ui.data_dir).all()):
+            out.append({k: b.get(k) for k in ("id", "name", "status", "started", "finished", "summary", "needs")}
+                       | {"folder": Path(str(b.get("folder") or "")).name, "step": (b.get("steps") or [""])[-1]})
+        return out
+
+    def build_open(self, build_id: int) -> bool:
+        """Opens the build's folder (only ever one inside JARVIS Projects)."""
+        from .. import platform as plat
+        from ..bigtask import builds_for, inside, projects_root
+        b = builds_for(self._ui.data_dir).get(int(build_id))
+        if not b:
+            return False
+        folder = Path(b["folder"])
+        if not folder.is_dir() or not inside(folder, projects_root()):
+            return False
+        plat.open_target(str(folder))
+        return True
+
+    def build_stop(self, build_id: int) -> bool:
+        from ..bigtask import builds_for
+        return builds_for(self._ui.data_dir).stop(int(build_id))
+
     # --- Settings > Report a problem (jarvis/report.py): you see it all, you paste it, you submit ----
     def report_preview(self) -> dict:
         from ..report import build

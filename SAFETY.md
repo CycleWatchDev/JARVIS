@@ -195,3 +195,23 @@ logged as "text Mom", never their wording (`jarvis/safety_log.py`,
 - **It locks once per absence** and only re-arms after you've been seen again. When the camera turns
   on, you count as present, so it never locks the moment you switch it on.
 - Off by default, like everything camera-related.
+
+## Big task mode (Build mode)
+
+- **One yes, up front.** `build_project` always asks first ("build ... in your JARVIS Projects folder.
+  The builder writes files only there and runs its own code to test it; it installs and publishes
+  nothing"), and is refused outright once a request has read outside content, like running a command.
+- **A separate worker with a short leash.** The builder is its own Claude Code session. It has no
+  connectors, none of JARVIS's tools, none of your Claude Code settings, and no web access, and your
+  private settings are blanked from its environment.
+- **Files only in its folder.** Reading, writing, editing and searching are allowed only inside that
+  project's folder in JARVIS Projects (links resolved, `..` caught).
+- **Only its own code.** By itself it may run `python`, `node`, `pytest`, `npm test`/`npm run`/`npm start`
+  and local `git` (no push, pull, clone or remotes): one plain command at a time, with no `;`, `&&`, `|`,
+  `>`, `$` or backticks, and no path outside the folder. Installing (`pip`, `npm install`, `npx`, `uv`),
+  the internet and publishing are refused.
+- **Installing is a second yes.** What a build needs installed goes into the project's own `.venv` or
+  `node_modules` through `project_install`, which asks first, and never into the computer's own Python.
+- **Its report is the builder's words**, which JARVIS reports but doesn't follow (`build_status` counts
+  as outside content).
+- `tests/test_bigtask.py` checks every one of these.

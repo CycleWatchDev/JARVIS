@@ -31,18 +31,23 @@ SAFE_OWN = {
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
     "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
     "look_at_screen", "point_on_screen", "wait_for_user",
+    "build_status", "stop_build",
 }
+# Not in SAFE_OWN, so they need a yes, and refused outright after outside content (they run code):
+# build_project (a coding worker builds in JARVIS Projects) and project_install (installs packages).
+RUNS_CODE_OWN = {"build_project", "project_install"}
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections",
-            "look_at_screen", "wait_for_user"}
+            "look_at_screen", "wait_for_user", "build_status"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
 # every click made "play a YouTube video" a string of yes/no questions.
 OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
                 "add_task", "snooze", "mark_done", "reopen",
-                "point_on_screen"}   # only draws marks that clicks pass through: fine after looking
+                "point_on_screen",   # only draws marks that clicks pass through: fine after looking
+                "stop_build"}        # only stops a build
 
 # JARVIS's own tools that send, but ask the user themselves after preparing the draft, so the user
 # hears exactly what will go out (send_text: Phone Link). Allowed to start untainted; refused outright
@@ -561,7 +566,7 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     mode = _mode(args)
     if server == "jarvis":
-        return (name == "forget_note" or name in OWN_SELF_CONFIRM
+        return (name == "forget_note" or name in OWN_SELF_CONFIRM or name in RUNS_CODE_OWN
                 or (name == "open_app" and bool(open_target_risk(args.get("target"))))
                 or (name == "open_url" and bool(url_risk(args.get("url")))))
     if server in DESKTOP_SERVERS:
@@ -623,6 +628,8 @@ def taint_source(tool: str, args: dict) -> str:
             return "your school calendar"
         if name in ("look_at_screen", "wait_for_user"):
             return "the screen"
+        if name == "build_status":
+            return "a build report"
         return ""
     if server in DESKTOP_SERVERS:
         mode = _mode(args)
@@ -761,6 +768,15 @@ def describe(tool: str, args: dict) -> str:
         return f'text {str(args.get("to"))[:60]}: "{str(args.get("message"))[:160]}"'
     if server == "jarvis" and name == "forget_note":
         return f"delete saved note number {args.get('id')}"
+    if server == "jarvis" and name == "build_project":
+        what = (f"carry on with build {args.get('build_id')}" if args.get("build_id")
+                else f"build \"{str(args.get('name') or 'a project')[:60]}\"")
+        return (f"{what} in your JARVIS Projects folder. The builder writes files only there and runs its own "
+                "code to test it; it installs and publishes nothing")
+    if server == "jarvis" and name == "project_install":
+        pk = args.get("packages")
+        pk = ", ".join(map(str, pk)) if isinstance(pk, list) else str(pk or "")
+        return f"install {str(args.get('kind') or '')} packages into build {args.get('build_id')}'s folder: {pk[:120]}"
     words = re.sub(r"[_\-]+", " ", re.sub(r"^(slack|gmail|notion)[_\-]", "", name, flags=re.I)).strip()
     target = ""
     for k in ("to", "recipient", "channel", "channel_id", "title", "subject", "name", "path", "fileId",

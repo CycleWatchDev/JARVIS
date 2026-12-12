@@ -17,6 +17,7 @@
     gmail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     queue: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    builds: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     power: '<path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0"/>',
     ask: '<path d="M4 5h16v11H9l-5 4z"/>',
@@ -54,6 +55,7 @@
     ["gmail", "Gmail", ""],
     ["queue", "Task queue", ""],
     ["activity", "Activity", ""],
+    ["builds", "Builds", "What Build mode is making, in your JARVIS Projects folder"],
   ];
   // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
   // [key, sidebar label, icon, [[page, tab label], ...]]
@@ -61,7 +63,7 @@
     ["talk", "Messages", "text", [["text", "Text"], ["gmail", "Gmail"]]],
     ["memory", "Memory", "memory", [["memory", "Memory"]]],
     ["computer", "This computer", "apps", [["apps", "Apps"], ["files", "Files"], ["downloads", "Downloads"], ["windows", "Windows"]]],
-    ["log", "Activity", "activity", [["queue", "Tasks"], ["activity", "Activity"], ["safety", "Safety"]]],
+    ["log", "Activity", "activity", [["queue", "Tasks"], ["activity", "Activity"], ["builds", "Builds"], ["safety", "Safety"]]],
     ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["hud", "HUD"], ["presence", "Presence"], ["gestures", "Gestures"]]],
   ];
   const groupOf = (k) => GROUPS.find((g) => g[3].some((t) => t[0] === k)) || null;
@@ -137,6 +139,50 @@
     };
     box.append(f);
     return box;
+  }
+  // Activity > Builds (jarvis/bigtask.py): ask for a build, see each one, open its folder or stop it.
+  const BUILD_STATUS = { working: "Building", done: "Ready", stopped: "Stopped", failed: "Problem" };
+  function renderBuilds(body) {
+    const box = el("div", "guide-box");
+    box.append(el("div", "t1", "Build something"),
+      el("div", "t2", "Describe a website, app, game or tool. JARVIS asks you once, then builds it in your JARVIS Projects folder while you carry on."));
+    const f = el("form", "guide-form");
+    const inp = el("input"); inp.id = "buildIn"; inp.placeholder = "e.g. a website for my chess club";
+    inp.setAttribute("aria-label", "What should JARVIS build?");
+    const go = el("button", "mini", "Build it"); go.type = "submit";
+    f.append(inp, go);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const t = inp.value.trim();
+      if (!t) { inp.focus(); return; }
+      inp.value = "";
+      send("Build mode: build me " + t.replace(/^(build( me)?|make( me)?)\s+/i, ""));
+      toast("JARVIS will ask you before it starts.");
+    };
+    box.append(f);
+    body.append(box);
+    const items = panelData || [];
+    if (!items.length) { body.append(el("div", "empty", "Nothing built yet.")); return; }
+    items.forEach((b) => {
+      const r = el("div", "row"); r.style.alignItems = "flex-start";
+      const tx = el("div", "txt");
+      tx.append(el("div", "t1", b.name));
+      const line = b.status === "working" ? (b.step || "Starting…") : (b.summary || "");
+      const t2 = el("div", "t2", line); t2.style.whiteSpace = "normal"; tx.append(t2);
+      if (b.needs) tx.append(el("div", "t2", "Needs installing: " + b.needs + " (ask JARVIS)"));
+      tx.append(el("div", "t2", "JARVIS Projects › " + b.folder + " · " + ago(b.started) + " ago"));
+      r.append(tx, el("span", "chip " + (b.status === "done" ? "done" : b.status === "working" ? "running" : "queued"), BUILD_STATUS[b.status] || b.status));
+      const open = el("button", "mini", "Open folder");
+      open.onclick = async () => { if (!(await api().build_open(b.id))) toast("That folder isn't there any more."); };
+      r.append(open);
+      if (b.status === "working") {
+        const s = el("button", "mini danger", "Stop");
+        s.onclick = async () => { await api().build_stop(b.id); setTimeout(() => openPanel("builds", true), 600); };
+        r.append(s);
+      }
+      body.append(r);
+    });
+    if (items.some((b) => b.status === "working")) setTimeout(() => { if (panel === "builds") openPanel("builds", true); }, 5000);
   }
   function send(v) {
     if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return; }
@@ -301,7 +347,7 @@
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "activity" ? (await a.hello()).activity : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
+        : k === "activity" ? (await a.hello()).activity : k === "builds" ? await a.builds() : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
         : k in FEATURE_PAGES ? await FEATURE_PAGES[k].load()
         : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
@@ -492,6 +538,8 @@
       const items = (panelData || []).slice().reverse();
       if (!items.length) body.append(el("div", "empty", "JARVIS hasn't done anything on the laptop yet."));
       items.forEach((a) => { const r = rowEl("›", a.text, "", ago(a.t)); r.style.cursor = "default"; body.append(r); });
+    } else if (k === "builds") {
+      renderBuilds(body);
     } else if (k === "text") {
       renderText(body);
     } else if (k === "memory") {
@@ -889,6 +937,12 @@
 
   function renderSettings(body) {
     const s = panelData || {};
+    section(body, "Brain", "Which Claude model answers. Sonnet is the fastest, Opus a strong all-rounder, Fable the smartest. All use your own Claude account.");
+    choiceCtl(body, "model", "Everyday", "For ordinary questions and jobs.",
+      [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
+    choiceCtl(body, "big_model", "Big tasks", "When you say \"think hard\", and for Build mode.",
+      [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]]);
+
     section(body, "App");
     toggleCtl(body, "music", "Launch music", "The hard-rock intro every time JARVIS starts.");
     toggleCtl(body, "follow", "Orb follows you", "The small orb jumps to whichever screen your mouse is on.");
@@ -1079,6 +1133,10 @@
     { name: "Ask JARVIS", sub: "Send what you typed", run: (q) => q && api().submit(q), needs: true },
     { name: "Add to task queue", sub: "Do it after the current job", run: async (q) => { if (q) { await api().queue_add(q); toast("Added to the queue"); } }, needs: true },
     { name: "Text someone", sub: "You see exactly what's sent first.", run: () => openPanel("text"), prefix: "text" },
+    { name: "Think hard about…", sub: "The strongest model and more thinking, for one hard question", prefix: "think",
+      run: (q) => { $("askIn").value = /^think hard/i.test(q || "") ? q : "Think hard: "; $("askIn").focus(); } },
+    { name: "Build something…", sub: "A website, app or game, built in your JARVIS Projects folder", prefix: "build",
+      run: () => openPanel("builds") },
     { name: "Show me how…", sub: "JARVIS guides you step by step on your screen; you do the clicking", prefix: "show me",
       run: (q) => showMeHow(SHOW_ME.test(q || "") ? q : "") },
     { name: "What's due this week?", run: () => api().submit("What's due this week?") },
