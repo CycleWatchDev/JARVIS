@@ -390,6 +390,8 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     tools = build_tools(cfg, store, client) + build_system_tools(store) + build_phone_tools(confirmer) + [
         connections_tool(status if status is not None else {})] + bigtask.build_tools(
         bigtask.builds_for(cfg.data_dir))
+    from . import attachments, companion
+    tools += attachments.build_tools() + companion.build_tools()     # attachments; files and links to the phone
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.

@@ -32,14 +32,18 @@ SAFE_OWN = {
     "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
     "look_at_screen", "point_on_screen", "wait_for_user",
     "build_status", "stop_build",
+    "look_at_attachment",   # only what the user attached themselves (attachments.py); no path argument
 }
+# Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
+# paired phone). After outside content it still asks rather than being refused: it can only reach the
+# user's own phone, never anyone else.
 # Not in SAFE_OWN, so they need a yes, and refused outright after outside content (they run code):
 # build_project (a coding worker builds in JARVIS Projects) and project_install (installs packages).
 RUNS_CODE_OWN = {"build_project", "project_install"}
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections",
-            "look_at_screen", "wait_for_user", "build_status"}
+            "look_at_screen", "wait_for_user", "build_status", "look_at_attachment"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -609,7 +613,7 @@ def _passes_text_on(server: str, name: str, args: dict) -> bool:
     if server in DESKTOP_SERVERS:
         return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification", "AppleScript")
     if server == "jarvis":
-        return name in ("remember", "add_task", "set_reminder", "send_text")
+        return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone")
     if not server:
         return False
     return not is_read(f"mcp__{server}__{name}", args)
@@ -630,6 +634,8 @@ def taint_source(tool: str, args: dict) -> str:
             return "the screen"
         if name == "build_status":
             return "a build report"
+        if name == "look_at_attachment":
+            return "a file you attached"
         return ""
     if server in DESKTOP_SERVERS:
         mode = _mode(args)
@@ -766,6 +772,11 @@ def describe(tool: str, args: dict) -> str:
         return f"open {str(args.get('target'))[:160]}"
     if server == "jarvis" and name == "send_text":
         return f'text {str(args.get("to"))[:60]}: "{str(args.get("message"))[:160]}"'
+    if server == "jarvis" and name == "send_to_phone":
+        if str(args.get("path") or "").strip():
+            name = re.split(r"[\\/]", str(args.get("path")).rstrip("/\\"))[-1]
+            return f"send {name[:80]} to your phone"
+        return f"send this link to your phone: {str(args.get('url'))[:160]}"
     if server == "jarvis" and name == "forget_note":
         return f"delete saved note number {args.get('id')}"
     if server == "jarvis" and name == "build_project":

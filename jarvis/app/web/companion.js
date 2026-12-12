@@ -71,36 +71,75 @@
     $("status").textContent = "Not paired"; $("dot").className = "dot";
   }
 
-  async function api(path, obj, retry) {
-    const body = JSON.stringify(obj || {});
+  // Every request is signed: the time, a counter (actions only), the path and the body's bytes.
+  function signed(path, bytes, type) {
     const ts = Math.floor(Date.now() / 1000);
     let count = 0;
     if (path !== "/api/poll") { me.c += 1; count = me.c; localStorage.setItem(STORE, JSON.stringify(me)); }
-    const sig = hex(hmac(unb64url(me.k), utf8(`${ts}\n${count}\n${path}\n${body}`)));
-    const r = await fetch(path, { method: "POST", body, headers: { "Content-Type": "application/json",
-      "X-Jarvis-Device": me.d, "X-Jarvis-Time": String(ts), "X-Jarvis-Count": String(count), "X-Jarvis-Sig": sig } });
+    const head = utf8(`${ts}\n${count}\n${path}\n`), msg = new Uint8Array(head.length + bytes.length);
+    msg.set(head); msg.set(bytes, head.length);
+    return fetch(path, { method: "POST", body: bytes, headers: { "Content-Type": type,
+      "X-Jarvis-Device": me.d, "X-Jarvis-Time": String(ts), "X-Jarvis-Count": String(count), "X-Jarvis-Sig": hex(hmac(unb64url(me.k), msg)) } });
+  }
+  async function api(path, obj, retry, raw) {
+    const r = await signed(path, raw || utf8(JSON.stringify(obj || {})), raw ? "application/octet-stream" : "application/json");
     const data = await r.json().catch(() => ({ ok: false, error: "The laptop sent something odd." }));
-    if (r.status === 409 && !retry) return api(path, obj, true);
+    if (r.status === 409 && !retry) return api(path, obj, true, raw);
     if (r.status === 401) { if (/paired/.test(data.error || "")) { localStorage.removeItem(STORE); unpaired(data.error); } throw new Error(data.error); }
     if (!r.ok) throw new Error(data.error || "The laptop said no.");
     return data;
   }
 
   // ---------------------------------------------------------------- the page
-  let since = 0, timer = null, answered = null;
+  let since = 0, timer = null, answered = null, session = null;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   function banner(text) { $("banner").textContent = text || ""; $("banner").classList.toggle("show", !!text); }
   function addMsg(who, text) {
     $("empty").hidden = true;
-    $("chat").append(el("div", "msg " + who, text));
+    const m = el("div", "msg " + who, text);
+    $("chat").append(m);
     window.scrollTo(0, document.body.scrollHeight);
+    return m;
+  }
+  const mb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  // A file JARVIS sent from the laptop: fetched (signed) only when you tap it, then saved by the phone.
+  function fileButton(f) {
+    const b = el("button", "get", "⬇ " + f.name + " · " + mb(f.size)); b.type = "button";
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Getting " + f.name + "…";
+      try {
+        const r = await signed("/api/file/" + f.id, new Uint8Array(0), "application/octet-stream");
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || "The laptop said no.");
+        const url = URL.createObjectURL(await r.blob());
+        const a = el("a"); a.href = url; a.download = f.name; document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        b.textContent = "✓ " + f.name;
+      } catch (e) { banner(e.message); b.textContent = "⬇ " + f.name + " · " + mb(f.size); }
+      b.disabled = false;
+    };
+    return b;
+  }
+  function linkButton(l) {
+    const a = el("a", "get", "↗ " + (l.title || l.url));
+    if (/^https?:\/\//i.test(l.url)) { a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    return a;
   }
   function show(d) {
+    if (d.session && d.session !== session) {     // JARVIS restarted: its message numbers began again
+      const fresh = session !== null; session = d.session;
+      if (fresh && since) { since = 0; poll(); return; }
+    }
     const st = d.status || {};
     const busy = d.working || st.busy;
     $("dot").className = "dot " + (busy ? "busy" : st.online ? "on" : "");
     $("status").textContent = busy ? "Working" : st.online ? "Online" : "Offline";
-    (d.messages || []).forEach((m) => { if (m.id > since) { since = m.id; addMsg(m.who === "you" ? "you" : "jarvis", m.text); } });
+    (d.messages || []).forEach((m) => {
+      if (m.id <= since) return;
+      since = m.id;
+      const box = addMsg(m.who === "you" ? "you" : "jarvis", m.text);
+      if (m.file) box.append(fileButton(m.file));
+      if (m.link) box.append(linkButton(m.link));
+    });
     const q = d.question;
     $("question").classList.toggle("show", !!q && q.id !== answered);
     if (q) $("qText").textContent = "Allow: " + q.text + "?", $("question").dataset.id = q.id;
@@ -126,14 +165,54 @@
   }
   function every() { clearInterval(timer); timer = setInterval(poll, 1500); poll(); }
 
+  // ---------------------------------------------------------------- photos, files and videos
+  // Picked files wait as chips above the box and go with the next message, in signed 1 MB pieces.
+  let tray = [], sending = false;
+  function drawTray() {
+    const t = $("tray"); t.textContent = "";
+    tray.forEach((f, i) => {
+      const c = el("div", "att");
+      c.append(el("span", "nm", (f.type.startsWith("image/") ? "🖼 " : f.type.startsWith("video/") ? "🎬 " : "📄 ") + f.name),
+        el("span", "pc", f.pct != null ? f.pct + "%" : mb(f.size)));
+      if (!sending) { const x = el("button", null, "×"); x.type = "button"; x.onclick = () => { tray.splice(i, 1); drawTray(); }; c.append(x); }
+      t.append(c);
+    });
+  }
+  async function upload(f) {
+    const s = await api("/api/upload_start", { name: f.name, size: f.size });
+    if (!s.ok) throw new Error(s.error);
+    for (let off = 0; off < f.size;) {
+      const piece = new Uint8Array(await f.slice(off, off + s.chunk).arrayBuffer());
+      const r = await api(`/api/upload/${s.id}/${off}`, null, false, piece);
+      if (!r.ok) throw new Error(r.error);
+      off += piece.length; f.pct = Math.floor((off / f.size) * 100); drawTray();
+    }
+    const d = await api("/api/upload_done", { id: s.id });
+    if (!d.ok) throw new Error(d.error);
+    return d.file.id;
+  }
   async function send(text) {
     text = (text || "").trim();
-    if (!text) return;
+    if ((!text && !tray.length) || sending) return;
+    sending = true; drawTray();
     try {
-      const r = await api("/api/send", { text });
-      if (!r.ok) banner(r.error);
-    } catch (e) { banner(e.message); }
+      const files = [];
+      for (const f of tray) files.push(await upload(f));
+      const r = await api("/api/send", { text, files });
+      if (!r.ok) banner(r.error); else { tray = []; $("askIn").value = ""; }
+    } catch (e) { banner(e.message); tray.forEach((f) => { f.pct = null; }); }
+    sending = false; drawTray();
     poll();
+  }
+  async function screen() {
+    try {
+      const r = await api("/api/screen", {});
+      if (!r.ok) { banner(r.error); return; }
+      const box = addMsg("jarvis shot", "The laptop's screen just now:");
+      const img = el("img"); img.alt = "The laptop's screen"; img.src = r.image;
+      img.onload = () => window.scrollTo(0, document.body.scrollHeight);
+      box.append(img);
+    } catch (e) { banner(e.message); }
   }
   async function answer(yes) {
     const id = $("question").dataset.id; answered = id;
@@ -143,10 +222,12 @@
 
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
-    ["What's due this week?", "What's on my screen?", "Summarize my unread email"].forEach((s) => {
+    const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
+    ["What's due this week?", "Summarize my unread email"].forEach((s) => {
       const b = el("button", "chip", s); b.type = "button"; b.onclick = () => send(s); $("chips").append(b);
     });
-    $("ask").onsubmit = (e) => { e.preventDefault(); const v = $("askIn").value; $("askIn").value = ""; send(v); };
+    $("ask").onsubmit = (e) => { e.preventDefault(); send($("askIn").value); };
+    $("pick").onchange = () => { tray = tray.concat(Array.from($("pick").files)).slice(0, 5); $("pick").value = ""; drawTray(); };
     $("qYes").onclick = () => answer(true);
     $("qNo").onclick = () => answer(false);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

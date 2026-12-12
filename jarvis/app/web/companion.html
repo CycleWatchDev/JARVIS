@@ -58,6 +58,16 @@
   .mini { padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 98, 110, .5); color: #ffd5d9; font-size: 12px; }
   form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
     background: linear-gradient(transparent, var(--bg) 30%); }
+  .clip { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); font-size: 20px; }
+  #tray { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; position: sticky; bottom: 70px; }
+  #tray:empty { display: none; }
+  .att { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 8px 6px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line-hi); font-size: 13px; }
+  .att .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52vw; }
+  .att .pc { font: 600 11px var(--mono); color: var(--cyan-hi); }
+  .att button { color: var(--muted); font-size: 16px; padding: 0 2px; }
+  .msg .get { display: block; margin-top: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-hi); color: var(--cyan-hi); font-size: 14px; text-align: left; text-decoration: none; }
+  .msg img { display: block; width: 100%; margin-top: 8px; border-radius: 10px; border: 1px solid var(--line); }
+  .msg.shot { max-width: 100%; }
   form input { flex: 1; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); outline: 0; font-size: 16px; }
   form button { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; font-size: 20px; font-weight: 700; }
   #unpaired { display: none; text-align: center; padding: 40px 24px; }
@@ -73,7 +83,7 @@
   <section id="unpaired">
     <h1>J.A.R.V.I.S.</h1>
     <p id="unpairedWhy">This phone isn't paired yet.</p>
-    <p>On the laptop, open <b>Settings › Phone</b>, press <b>Pair a phone</b>, and scan the code with this phone's camera.</p>
+    <p>On the laptop, click <b>Pair your phone</b> (under the gauges), press <b>Pair a phone</b>, and scan the code with this phone's camera.</p>
   </section>
   <main>
     <div class="card banner" id="banner"></div>
@@ -87,7 +97,10 @@
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
     <div class="note">Messages only. Anything that sends, deletes or changes something still needs your yes.</div>
   </main>
+  <div id="tray"></div>
   <form id="ask" autocomplete="off">
+    <label class="clip" for="pick" aria-label="Attach a photo, file or video">📎</label>
+    <input type="file" id="pick" multiple hidden>
     <input id="askIn" placeholder="Ask JARVIS…" enterkeyhint="send" maxlength="500" aria-label="Message to JARVIS">
     <button type="submit" aria-label="Send">→</button>
   </form>

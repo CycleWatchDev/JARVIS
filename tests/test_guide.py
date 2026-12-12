@@ -208,7 +208,7 @@ def test_the_app_shrinks_to_the_orb_for_a_spoken_show_me_how():
 def test_the_app_has_a_way_in():
     js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.js").read_text(encoding="utf-8")
     assert 'name: "Show me how…"' in js and "showMeHow(" in js
-    assert "api().shrink()" in js.split("function send(v, mentions)")[1].split("function addMsg")[0]
+    assert "api().shrink()" in js.split("function send(v, mentions, files)")[1].split("function addMsg")[0]
 
 
 def test_show_me_how_has_one_home_the_plus_menu():

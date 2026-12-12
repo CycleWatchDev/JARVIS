@@ -168,10 +168,32 @@
     });
     if (items.some((b) => b.status === "working")) setTimeout(() => { if (panel === "builds") openPanel("builds", true); }, 5000);
   }
-  function send(v, mentions) {
-    if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return; }
+  function send(v, mentions, files) {
+    if (state !== "idle" && state !== "offline") {
+      if (files && files.length) { toast("JARVIS is busy. Send the attachment again in a moment."); return false; }
+      api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return true;
+    }
     if (SHOW_ME.test(v)) { toast("Guiding you on your screen. Say \"Hey Jarvis\" to stop."); api().shrink(); }
-    api().submit(v, mentions || []);
+    api().submit(v, mentions || [], files || []);
+    return true;
+  }
+  // The paperclip: files you pick sit as chips in the chat bar and go with the next message. JARVIS
+  // can look at those (attachments.py) and nothing else on the laptop.
+  let attached = [];
+  function drawTray() {
+    const t = $("tray"); t.textContent = "";
+    attached.forEach((f, i) => {
+      const c = el("span", "file-chip"); c.title = f.name;
+      const x = el("b", null, "×"); x.title = "Remove";
+      x.onclick = () => { attached.splice(i, 1); drawTray(); };
+      c.append(el("span", null, (f.kind === "photo" ? "🖼 " : f.kind === "video" ? "🎬 " : "📄 ") + f.name), x);
+      t.append(c);
+    });
+  }
+  async function pickFiles() {
+    const r = (await api().attach_pick()) || {};
+    if (r.error) toast(r.error);
+    attached = attached.concat(r.files || []).slice(0, 5); drawTray(); $("askIn").focus();
   }
 
   // ------------------------------------------------------------------ the + menu and @
@@ -396,9 +418,11 @@
   }
   function refreshCards() { loadDue(); loadSystem(); phoneTile(); }
   // The fifth box under the gauges: pair a phone, or how the paired one is doing.
+  let phonePaired = false;                     // Files and Downloads rows get a "Send to phone" button
   async function phoneTile() {
     let p; try { p = await api().phone_brief(); } catch (e) { return; }
     if (!p) return;
+    phonePaired = p.paired > 0 && p.running !== false;
     const b = document.querySelector('.actions [data-act="phone"]'); if (!b) return;
     b.querySelector(".t1").textContent = p.paired ? (p.connected ? "Your phone · connected" : "Your phone") : "Pair your phone";
     b.querySelector(".t2").textContent = p.paired ? "Ask it “What's due this week?”" : "Then ask “What's due this week?” from the couch";
@@ -592,6 +616,11 @@
         const ext = (f.name.split(".").pop() || "").slice(0, 4).toUpperCase();
         const size = f.size != null ? (f.size > 1e6 ? (f.size / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1e3)) + " KB") : "";
         const r = rowEl(ext || "•", f.name, size, ago(f.when), () => (k === "files" ? api().open_file(f.id) : api().open_download(f.id, false)));
+        if (phonePaired) {
+          const p = el("button", "mini act"); p.innerHTML = icon("phone"); p.title = "Send to phone";
+          p.onclick = async (e) => { e.stopPropagation(); const r = await api().phone_push(k, f.id); toast(r && r.ok ? "Sent to your phone" : (r && r.error) || "Couldn't send it"); };
+          r.append(p);
+        }
         if (k === "downloads") {
           const b = el("button", "mini act"); b.innerHTML = icon("folder"); b.title = "Show in folder";
           b.onclick = (e) => { e.stopPropagation(); api().open_download(f.id, true); };
@@ -745,6 +774,7 @@
       };
       fw.append(b);
     } else if (info.firewall === "ok") settingRow(box, "Firewall", "Phones on your home networks are allowed through.");
+    toggleCtl(box, "phone_screen", "Let my phone see the screen", "“Show me the screen” on the phone shows a snapshot of this laptop's screen. The laptop notes each time.");
     (info.networks || []).filter((n) => n.id !== net.id).forEach((n) => {
       const r = settingRow(box, "Home network", n.label);
       const b = el("button", "mini danger", "Forget"); b.onclick = async () => drawPhone(box, await api().phone_forget_network(n.id));
@@ -1388,14 +1418,16 @@
       e.preventDefault();
       if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { api().stop(); return; }
       const v = $("askIn").value.trim();
-      if (!v) return;
+      if (!v && !attached.length) return;
       const picked = mentionPicks.filter((m) => v.toLowerCase().includes("@" + m.name.toLowerCase()));
-      send(asMode(v), picked);
+      if (!send(v ? asMode(v) : "", picked, attached.map((f) => f.id))) return;
+      attached = []; drawTray();
       if (askMode === "build") toast("JARVIS will ask you before it starts.");
       $("askIn").value = ""; mentionPicks = []; closeMentions(); $("plusMenu").classList.remove("open");
       setMode("chat");
     });
     $("plus").onclick = togglePlus;
+    $("clip").onclick = pickFiles;
     $("modeChip").onclick = () => { setMode("chat"); $("askIn").focus(); };
     $("askIn").addEventListener("keydown", mentionKeys);
     $("askIn").addEventListener("input", updateMentions);

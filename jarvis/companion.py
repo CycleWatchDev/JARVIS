@@ -16,6 +16,11 @@ How it stays safe:
   * Nothing new is allowed. A phone message goes to JARVIS through the same path as the Claude app
     (bridge.run_task): the same brain, the same safety policy. Its "Shall I?" questions go to the
     phone, with Yes and No; no answer within two minutes counts as no.
+  * Photos, files and videos from the phone arrive in signed pieces (each piece is its own signed
+    request) and are saved in the "JARVIS From phone" folder; nothing is opened or run. JARVIS can
+    look at them only through attachments.py. "Show me the screen" sends a snapshot only to a paired
+    phone, and the laptop shows that it happened. Sending a file or link to the phone is a JARVIS
+    tool that asks first, every time; or a click on a file in the laptop app.
 
 State lives in companion.json in JARVIS's data folder: the paired phones (with their keys), and the
 networks you've marked as home.
@@ -49,6 +54,8 @@ MAX_PHONES = 5
 ASK_SECONDS = 120                    # a question nobody answers is a no
 CLOCK_SLACK = 600                    # seconds a phone's clock may differ from the laptop's
 MAX_BODY = 8 * 1024
+CHUNK = 1024 * 1024                  # bytes in one upload piece (each signed on its own)
+MAX_UPLOADS = 5                      # files in one message
 PHONE_NOTE = ("\n(Typed on the user's phone, which is paired with this laptop; they may not be at the "
               "laptop. Reply in plain text, one to three short sentences: what you did, or why not.)")
 
@@ -195,11 +202,15 @@ class Companion:
         self.lock = threading.RLock()
         self.messages: list[dict] = []
         self._next_msg = 0
+        self.session = secrets.token_hex(4)      # message numbers start again after a restart: tells the phone
         self.question: dict | None = None
         self._answers: dict[str, asyncio.Future] = {}
         self.working = False
         self.last_seen = 0.0
         self._fw = ("", 0.0)                     # (firewall_state(), when), kept 30 s
+        self.uploads: dict[str, dict] = {}       # pieces arriving from the phone
+        self.received: dict[str, dict] = {}      # finished uploads, by id (attachments.add)
+        self.outbox: dict[str, dict] = {}        # files sent to the phone, by id
         self.server: ThreadingHTTPServer | None = None
         self.error = ""
 
@@ -325,7 +336,8 @@ class Companion:
 
     def brief(self) -> dict:
         """For the phone box: no network or firewall lookups."""
-        return {"paired": sum(1 for d in self.devices() if not d.get("pending")), "connected": self.connected()}
+        return {"paired": sum(1 for d in self.devices() if not d.get("pending")), "connected": self.connected(),
+                "running": self.running}
 
     # --- who may ask ---------------------------------------------------------------------------
     def check_client(self, ip: str) -> str:
@@ -379,7 +391,13 @@ class Companion:
         if path == "/api/poll":
             return self.poll(req.get("since"))
         if path == "/api/send":
-            return self.send(req.get("text"))
+            return self.send(req.get("text"), req.get("files"))
+        if path == "/api/upload_start":
+            return self.upload_start(req.get("name"), req.get("size"))
+        if path == "/api/upload_done":
+            return self.upload_done(str(req.get("id") or ""))
+        if path == "/api/screen":
+            return self.screen(phone)
         if path == "/api/answer":
             return {"ok": self.answer(str(req.get("id") or ""), req.get("yes") is True)}
         if path == "/api/stop_build":
@@ -404,7 +422,7 @@ class Companion:
             except Exception:
                 pass
         q = self.question
-        return {"ok": True, "status": status, "working": self.working,
+        return {"ok": True, "session": self.session, "status": status, "working": self.working,
                 "messages": self._since(since),
                 "question": {"id": q["id"], "text": q["text"]} if q else None,
                 "builds": self.builds()}
@@ -426,14 +444,35 @@ class Companion:
             pass
         return out
 
-    def _say(self, who: str, text: str) -> None:
+    def _say(self, who: str, text: str, **extra) -> None:
         with self.lock:
             self._next_msg += 1
-            self.messages.append({"id": self._next_msg, "who": who, "text": text, "t": self._now()})
+            self.messages.append({"id": self._next_msg, "who": who, "text": text, "t": self._now(), **extra})
             del self.messages[:-60]
 
-    def send(self, text) -> dict:
+    def _laptop_note(self, text: str) -> None:
+        """A line in the laptop app's status, so what the phone did is never invisible."""
+        fn = getattr(self.hud, "activity", None)
+        if fn:
+            try:
+                fn(text)
+            except Exception:
+                pass
+
+    def send(self, text, files=None) -> dict:
+        from . import attachments
         from .bridge import Source, clean_task
+        ids = files if isinstance(files, list) else []
+        items = [self.received[i] for i in ids[:MAX_UPLOADS] if isinstance(i, str) and i in self.received]
+        if not items and ids:
+            return {"ok": False, "error": "That file didn't finish sending. Try again."}
+        names = "\n".join("📎 " + it["name"] for it in items)
+        if items and not str(text or "").strip():      # nothing to ask: just keep it on the laptop
+            self._say("you", names)
+            where = f"the {attachments.inbox().name} folder on the laptop"
+            self._say("jarvis", (f"Saved {items[0]['name']} to {where}, sir." if len(items) == 1
+                                 else f"Saved {len(items)} files to {where}, sir."))
+            return {"ok": True}
         task, problem = clean_task(text)
         if problem:
             return {"ok": False, "error": problem}
@@ -442,11 +481,12 @@ class Companion:
         if self.working or self.bridge.busy:
             return {"ok": False, "error": "JARVIS is busy on the laptop. Try again in a moment."}
         self.working = True
-        self._say("you", task)
+        self._say("you", task + ("\n" + names if names else ""))
+        full = task + attachments.note(items)
 
         async def run():
             try:
-                r = await self.bridge.run_task(task, source=Source("Phone", PHONE_NOTE, self.ask))
+                r = await self.bridge.run_task(full, source=Source("Phone", PHONE_NOTE, self.ask))
                 self._say("jarvis", r.get("summary") or "Done.")
             except Exception:
                 log.exception("phone task failed")
@@ -456,6 +496,132 @@ class Companion:
 
         asyncio.run_coroutine_threadsafe(run(), self.loop)
         return {"ok": True}
+
+    # --- photos, files and videos from the phone ------------------------------------------------
+    def upload_start(self, name, size) -> dict:
+        from . import attachments
+        try:
+            size = int(size)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Bad file."}
+        if not 0 <= size <= attachments.MAX_FILE:
+            return {"ok": False, "error": f"That's too big: up to {attachments.MAX_FILE // (1024 * 1024)} MB at once."}
+        folder = attachments.inbox()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            part_dir = folder / ".incoming"
+            part_dir.mkdir(exist_ok=True)
+            import shutil
+            if shutil.disk_usage(folder).free < size + 1024 ** 3:
+                return {"ok": False, "error": "The laptop is nearly out of space."}
+        except OSError as exc:
+            return {"ok": False, "error": f"Couldn't save on the laptop ({exc.strerror or exc})."}
+        with self.lock:
+            for uid, u in list(self.uploads.items()):          # a piece unfinished for an hour is dropped
+                if self._now() - u["t"] > 3600:
+                    self._drop_upload(uid)
+            if len(self.uploads) >= MAX_UPLOADS * 2:
+                return {"ok": False, "error": "Too many files at once. Send them a few at a time."}
+            uid = secrets.token_hex(6)
+            part = part_dir / f"{uid}.part"
+            part.write_bytes(b"")
+            self.uploads[uid] = {"name": attachments.safe_name(name), "size": size, "got": 0, "part": part,
+                                 "t": self._now()}
+        return {"ok": True, "id": uid, "chunk": CHUNK}
+
+    def upload_chunk(self, uid: str, offset: str, body: bytes) -> dict:
+        with self.lock:
+            u = self.uploads.get(uid)
+            if u is None:
+                return {"ok": False, "error": "That upload isn't going on any more."}
+            if str(offset) != str(u["got"]) or u["got"] + len(body) > u["size"]:
+                return {"ok": False, "error": "A piece arrived out of order.", "got": u["got"]}
+            with open(u["part"], "ab") as f:
+                f.write(body)
+            u["got"] += len(body)
+            u["t"] = self._now()
+            return {"ok": True, "got": u["got"]}
+
+    def upload_done(self, uid: str) -> dict:
+        from . import attachments
+        with self.lock:
+            u = self.uploads.get(uid)
+            if u is None or u["got"] != u["size"]:
+                return {"ok": False, "error": "That file didn't arrive in full. Try again."}
+            self.uploads.pop(uid)
+            dest = attachments.unique_path(attachments.inbox(), u["name"])
+            os.replace(u["part"], dest)
+            item = attachments.add(dest, "phone")
+            self.received[item["id"]] = item
+        self._laptop_note(f"Your phone sent {item['name']}")
+        log.info("phone sent a %s (%s bytes)", item["kind"], item["size"])
+        return {"ok": True, "file": attachments.public(item)}
+
+    def _drop_upload(self, uid: str) -> None:
+        u = self.uploads.pop(uid, None)
+        if u:
+            try:
+                Path(u["part"]).unlink()
+            except OSError:
+                pass
+
+    # --- the laptop's screen, on the phone ---------------------------------------------------------
+    def screen(self, phone: dict) -> dict:
+        prefs = getattr(self.hud, "prefs", None)
+        if prefs is not None and not prefs.get("phone_screen"):
+            return {"ok": False, "error": "Showing the screen on your phone is turned off on the laptop."}
+        from . import screen as screen_mod
+        try:
+            data, w, h = screen_mod.capture()
+        except Exception as exc:
+            return {"ok": False, "error": f"Couldn't see the screen ({exc})."}
+        self._laptop_note(f"{phone.get('name', 'Your phone')} looked at the screen")
+        log.info("phone looked at the screen")
+        return {"ok": True, "image": "data:image/jpeg;base64," + data, "w": w, "h": h}
+
+    # --- files and links to the phone --------------------------------------------------------------
+    def paired(self) -> int:
+        return self.brief()["paired"]
+
+    def push_file(self, path) -> str:
+        """Puts a laptop file in the phone chat to download. '' when done, else why not."""
+        from . import attachments
+        from .policy import PRIVATE_FILE
+        if not self.running or not self.paired():
+            return "No phone is paired, or the phone page is off."
+        try:
+            p = Path(str(path)).expanduser().resolve()
+            if not p.is_file():
+                return "There's no file there."
+            size = p.stat().st_size
+        except OSError:
+            return "There's no file there."
+        if PRIVATE_FILE.search(str(p)) or self.data_dir.resolve() in p.parents:
+            return "That's a private file (keys, passwords or JARVIS's own settings); JARVIS doesn't send those."
+        if size > attachments.MAX_FILE:
+            return f"That's too big for the phone: up to {attachments.MAX_FILE // (1024 * 1024)} MB."
+        oid = secrets.token_hex(6)
+        with self.lock:
+            self.outbox[oid] = {"name": p.name, "size": size, "path": p, "t": self._now()}
+            for k in [k for k, v in self.outbox.items() if self._now() - v["t"] > 86400]:
+                self.outbox.pop(k, None)
+        self._say("jarvis", f"Here's {p.name}.", file={"id": oid, "name": p.name, "size": size})
+        self._laptop_note(f"Sent {p.name} to your phone")
+        return ""
+
+    def push_link(self, url, title="") -> str:
+        u = str(url or "").strip()
+        if not re.fullmatch(r"https?://[^\s<>\"']{1,2000}", u):
+            return "Only ordinary web links (http or https) can go to the phone."
+        t = " ".join(str(title or "").split())[:120] or u[:80]
+        self._say("jarvis", f"Here's the link: {t}", link={"url": u, "title": t})
+        self._laptop_note("Sent a link to your phone")
+        return ""
+
+    def outgoing(self, oid: str) -> dict | None:
+        with self.lock:
+            v = self.outbox.get(oid)
+            return dict(v) if v else None
 
     async def ask(self, description: str) -> bool:
         """A "Shall I?" question for a phone task: shown on the phone, answered there. No answer = no."""
@@ -504,15 +670,49 @@ class Companion:
             return False
         self.server.daemon_threads = True
         self.error = ""
+        global current
+        current = self
         threading.Thread(target=self.server.serve_forever, name="jarvis-phone", daemon=True).start()
         log.info("phone page on port %s", port())
         return True
 
     def stop(self) -> None:
+        global current
+        if current is self:
+            current = None
         srv, self.server = self.server, None
         if srv is not None:
             srv.shutdown()
             srv.server_close()
+
+
+current: Companion | None = None             # the running one, for JARVIS's send_to_phone tool
+
+
+def build_tools() -> list:
+    """send_to_phone: a laptop file or a web link into the phone chat. policy.py asks first, every time."""
+    import asyncio
+    from claude_agent_sdk import tool
+
+    @tool("send_to_phone", "Send a file from this laptop (full path), or a web link (url), to the user's "
+          "paired phone, where it shows up in JARVIS on the phone to download or open. Give path or url.",
+          {"path": str, "url": str})
+    async def send_to_phone(args):
+        args = args or {}
+        c = current
+        if c is None:
+            err = "The phone page is off on the laptop (the Pair your phone box turns it on)."
+        elif str(args.get("path") or "").strip():
+            err = await asyncio.to_thread(c.push_file, args["path"])
+        elif str(args.get("url") or "").strip():
+            err = c.push_link(args["url"])
+        else:
+            err = "Give a file path or a link."
+        if err:
+            return {"content": [{"type": "text", "text": err}], "is_error": True}
+        return {"content": [{"type": "text", "text": "Sent. It's in JARVIS on the phone now."}]}
+
+    return [send_to_phone]
 
 
 def _handler(c: Companion):
@@ -542,6 +742,30 @@ def _handler(c: Companion):
             self.end_headers()
             self.wfile.write(body)
 
+        def _file(self, item: dict | None) -> None:
+            """A file sent to the phone, in pieces, as a download (never shown as a page)."""
+            from urllib.parse import quote
+            try:
+                f = open(item["path"], "rb") if item else None
+            except OSError:
+                f = None
+            if f is None:
+                return self._json(404, {"ok": False, "error": "That file isn't on the laptop any more."})
+            with f:
+                size = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(item["name"]))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                while True:
+                    block = f.read(256 * 1024)
+                    if not block:
+                        break
+                    self.wfile.write(block)
+
         def _json(self, status: int, obj: dict) -> None:
             self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
@@ -563,12 +787,19 @@ def _handler(c: Companion):
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
-            if not path.startswith("/api/") or not 0 <= n <= MAX_BODY:
+            piece = re.fullmatch(r"/api/upload/([0-9a-f]{12})/(\d{1,10})", path)
+            limit = CHUNK if piece else MAX_BODY
+            if not path.startswith("/api/") or not 0 <= n <= limit:
                 return self._json(400, {"ok": False, "error": "Bad request."})
             body = self.rfile.read(n)
             phone, status, why = c.verify(path, body, self.headers)
             if phone is None:
                 return self._json(status, {"ok": False, "error": why})
+            if piece:
+                return self._json(200, c.upload_chunk(piece.group(1), piece.group(2), body))
+            fetch = re.fullmatch(r"/api/file/([0-9a-f]{12})", path)
+            if fetch:
+                return self._file(c.outgoing(fetch.group(1)))
             try:
                 req = json.loads(body.decode("utf-8") or "{}")
             except ValueError:

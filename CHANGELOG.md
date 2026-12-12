@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Attachments.** The 📎 next to the chat box, on the laptop and on your phone, sends JARVIS a photo, file or video. JARVIS looks at photos and reads PDFs, Word documents and text files. It can't watch videos, and says so. Files from your phone are saved in a **JARVIS From phone** folder; send one with no words and JARVIS just saves it. JARVIS can only open what you attached.
+- **Show me the screen** on your phone: a snapshot of the laptop's screen. The laptop notes each time, and you can turn it off on the phone page.
+- **Send to phone.** Ask JARVIS to "send my essay to my phone" or "send me that link" (it asks first), or click the phone button on any file in **This computer > Files** or **Downloads**. It shows up in JARVIS on your phone to download or open.
+
 ## [1.4.0] - 2026-12-12 - JARVIS on your phone
 
 ### Added

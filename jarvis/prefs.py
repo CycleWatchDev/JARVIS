@@ -130,6 +130,7 @@ SPEC: dict[str, Any] = {
     # which Claude model answers (jarvis/bigtask.py MODELS); Sonnet is the quick everyday default
     "model": Choice("sonnet", ("sonnet", "opus", "fable")),
     "big_model": Choice("fable", ("sonnet", "opus", "fable")),   # "think hard" and Build mode
+    "phone_screen": Bool(True),           # a paired phone may ask for a snapshot of the screen
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
 }
 

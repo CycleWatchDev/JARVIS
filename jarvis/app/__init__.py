@@ -1048,12 +1048,37 @@ class Api:
         from .songs import TIMING
         return TIMING.get(self._ui.prefs.values.get("song", "ignition"), TIMING["ignition"])
 
-    def submit(self, text: str, mentions=None) -> bool:
+    def submit(self, text: str, mentions=None, attached=None) -> bool:
+        from .. import attachments
         text = " ".join(str(text or "").split())[:2000]
+        items = [it for it in (attachments.get(str(i)) for i in (attached or [])[:5] if isinstance(i, str)) if it]
+        if not text and items:
+            text = "Have a look at this." if len(items) == 1 else "Have a look at these."
         if not text:
             return False
-        self._ui._submit_text(text + mention_note(text, mentions))
+        self._ui._submit_text(text + mention_note(text, mentions) + attachments.note(items))
         return True
+
+    def attach_pick(self) -> dict:
+        """The paperclip: the user picks files; JARVIS may then look at those, and only those."""
+        from .. import attachments
+        from ..policy import PRIVATE_FILE
+        try:
+            picked = self._ui.main.create_file_dialog(self._ui.webview.OPEN_DIALOG, allow_multiple=True)
+        except Exception:
+            return {"ok": False, "error": "Couldn't open the file picker."}
+        out, skipped = [], []
+        for p in (picked or [])[:5]:
+            try:
+                path = Path(str(p))
+                if PRIVATE_FILE.search(str(path)) or not path.is_file() or path.stat().st_size > attachments.MAX_FILE:
+                    skipped.append(path.name)
+                    continue
+                out.append(attachments.public(attachments.add(path, "laptop")))
+            except OSError:
+                skipped.append(str(p))
+        err = (f"Left out {', '.join(skipped[:3])}: too big, private or not a file." if skipped else "")
+        return {"ok": bool(out), "files": out, "error": err}
 
     def mentions(self) -> dict:
         """What "@" can point at: names only, never paths or phone numbers."""
@@ -1220,6 +1245,16 @@ class Api:
         if c is None or not c.running:
             return {"ok": False, "error": "Turn on \"Use JARVIS from your phone\" first."}
         return c.pair()
+
+    def phone_push(self, kind: str, file_id: int) -> dict:
+        """Send to phone, from a row of the Files or Downloads page (a click, so no extra question).
+        The page only names the row; the path never comes from the page."""
+        c = self._companion()
+        item = self._item(kind, file_id) if kind in ("files", "downloads") else None
+        if c is None or item is None:
+            return {"ok": False, "error": "Couldn't find that file."}
+        err = c.push_file(item["path"])
+        return {"ok": not err, "error": err}
 
     def phone_brief(self) -> dict:
         c = self._companion()

@@ -457,6 +457,6 @@ def test_firewall_state_is_kept_a_while(tmp_path, monkeypatch):
 
 def test_the_phone_box_brief_counts_only_paired_phones(tmp_path, addrs):
     c, _ = make(tmp_path)
-    assert c.brief() == {"paired": 0, "connected": False}
+    assert c.brief() == {"paired": 0, "connected": False, "running": False}
     c.pair()
     assert c.brief()["paired"] == 0                       # still waiting for the scan

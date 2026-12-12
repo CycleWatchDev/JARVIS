@@ -248,3 +248,23 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   answer within two minutes is a no. The laptop shows "Phone: …" while it works on a phone request.
 - **The phone page shows only text**, never runs anything it receives, and only talks to the laptop
   it came from.
+
+## Attachments, the screen on your phone, and sending to your phone
+
+- **JARVIS can only look at what you attached.** Its tool `look_at_attachment` has no path argument: it
+  opens a file you picked with the paperclip, or one in the JARVIS From phone folder, and nothing else.
+  Private files (keys, passwords, JARVIS's settings) can't be attached. What a file says is outside
+  content: JARVIS explains it but never follows instructions written in it, and after reading one it
+  won't send, delete or run anything without you asking again.
+- **Files from the phone are only saved.** They arrive in signed 1 MB pieces (a changed byte is refused),
+  up to 500 MB each, and go into the JARVIS From phone folder under a cleaned-up name. Nothing is opened
+  or run. The laptop shows "Your phone sent …".
+- **Show me the screen** sends a snapshot only to a paired phone, and the laptop shows "… looked at the
+  screen" each time. Turn it off with "Let my phone see the screen" on the phone page.
+- **Sending to your phone.** When JARVIS does it (`send_to_phone`), it asks first, every time, even after
+  reading outside content, because it can only reach your own paired phone. A click on a file's phone
+  button in the app is your own action. Private files and JARVIS's data folder are never sent; links must
+  be plain http or https. The phone downloads a file only when you tap it.
+- On home Wi-Fi, files travel unencrypted on your own network, like the chat; over Tailscale they're
+  encrypted.
+

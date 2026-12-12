@@ -105,7 +105,7 @@ def test_the_model_row_is_the_settings_brain_choice():
 
 
 def test_typing_at_opens_the_list_and_sends_the_picks():
-    assert "api().mentions()" in JS and "api().submit(v, mentions || [])" in JS
-    assert "send(asMode(v), picked)" in JS
+    assert "api().mentions()" in JS and "api().submit(v, mentions || [], files || [])" in JS
+    assert "send(v ? asMode(v) : \"\", picked, attached.map((f) => f.id))" in JS
     for kind in ("app", "account", "file", "contact"):
         assert f'kind: "{kind}"' in JS and kind in app_mod.MENTION_KINDS
