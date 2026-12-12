@@ -424,6 +424,11 @@
     if (!p) return;
     phonePaired = p.paired > 0 && p.running !== false;
     const b = document.querySelector('.actions [data-act="phone"]'); if (!b) return;
+    if (p.blocked) {
+      b.querySelector(".t1").textContent = "Your phone can't connect";
+      b.querySelector(".t2").textContent = "This Wi-Fi isn't marked as home. Click to fix.";
+      return;
+    }
     b.querySelector(".t1").textContent = p.paired ? (p.connected ? "Your phone · connected" : "Your phone") : "Pair your phone";
     b.querySelector(".t2").textContent = p.paired ? "Ask it “What's due this week?”" : "Then ask “What's due this week?” from the couch";
   }
@@ -759,6 +764,7 @@
     const net = info.network || {};
     const here = settingRow(box, "This network", net.label ? net.label + (net.home ? " · marked as home" : " · not marked as home") : "JARVIS can't tell which network this is. Tailscale still works.");
     if (net.label && !net.home) {
+      if (info.blocked) here.querySelector(".t2").textContent = net.label + " · not marked as home. Your phone just tried to connect here: if this is your home Wi-Fi, mark it as home.";
       const b = el("button", "mini", "Mark as home");
       b.onclick = async () => drawPhone(box, await api().phone_allow_network());
       here.append(b);
@@ -775,6 +781,8 @@
       fw.append(b);
     } else if (info.firewall === "ok") settingRow(box, "Firewall", "Phones on your home networks are allowed through.");
     toggleCtl(box, "phone_screen", "Let my phone see the screen", "“Show me the screen” on the phone shows a snapshot of this laptop's screen. The laptop notes each time.");
+    toggleCtl(box, "phone_remote", "Phone remote", "Play/pause, volume, next and previous slide, and Lock. It can't type, click or unlock.");
+    toggleCtl(box, "phone_clipboard", "Share the clipboard with my phone", "Copy text from your phone to this laptop, or from this laptop to your phone when you ask on the phone. The laptop notes each time.");
     (info.networks || []).filter((n) => n.id !== net.id).forEach((n) => {
       const r = settingRow(box, "Home network", n.label);
       const b = el("button", "mini danger", "Forget"); b.onclick = async () => drawPhone(box, await api().phone_forget_network(n.id));

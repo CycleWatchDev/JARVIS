@@ -333,3 +333,112 @@ def test_the_phone_notices_a_restart(tmp_path):
     assert a.poll()["session"] != b.poll()["session"]
     js = (Path(__file__).resolve().parent.parent / "jarvis/app/web/companion.js").read_text(encoding="utf-8")
     assert "d.session !== session" in js and "since = 0; poll();" in js
+
+
+# --- the phone's remote, the shared clipboard, and sharing from other apps ------------------------
+def test_remote_buttons_are_a_fixed_set(monkeypatch):
+    from jarvis import remote, systools, platform as plat
+    pressed = []
+    monkeypatch.setattr(remote.sys, "platform", "win32")
+    monkeypatch.setattr(systools, "_press", lambda key, times=1: pressed.append((key, times)) or True)
+    monkeypatch.setattr(plat, "lock_screen", lambda: pressed.append("lock") or True)
+    assert remote.press("type hello") == "That isn't a remote button."
+    for b in ("play_pause", "volume_up", "slide_next", "slide_back", "lock"):
+        assert remote.press(b) == ""
+    assert pressed == [("play/pause media", 1), ("volume up", 2), ("right", 1), ("left", 1), "lock"]
+
+
+def test_the_remote_and_clipboard_over_the_server(server, monkeypatch):
+    from jarvis import remote
+    c, phone, hud = server
+    pressed, clip = [], {"text": "hello from the laptop"}
+    monkeypatch.setattr(remote, "press", lambda b: pressed.append(b) or "")
+    monkeypatch.setattr(remote, "get_clipboard", lambda: clip["text"])
+    monkeypatch.setattr(remote, "set_clipboard", lambda t: clip.update(text=t))
+    monkeypatch.setattr(remote, "private", lambda t: "SECRET" in t)
+    hud.prefs.update(phone_remote=True, phone_clipboard=True)
+    assert phone.api("/api/remote", {"button": "next"})[1]["ok"] and pressed == ["next"]
+    assert not phone.api("/api/remote", {"button": "enter"})[1]["ok"]
+    assert phone.api("/api/remote", {"button": "lock"})[1]["ok"] and hud.lines[-1] == "Phone 1 locked the laptop"
+    _, r = phone.api("/api/clip_get")
+    assert r["text"] == "hello from the laptop" and hud.lines[-1] == "Phone 1 copied the laptop's clipboard"
+    assert phone.api("/api/clip_set", {"text": "from the phone ✓"})[1]["ok"] and clip["text"] == "from the phone ✓"
+    assert not phone.api("/api/clip_set", {"text": "  "})[1]["ok"]
+    clip["text"] = "my SECRET link"
+    _, r = phone.api("/api/clip_get")
+    assert not r["ok"] and "private" in r["error"] and "SECRET" not in r["error"]
+    hud.prefs.update(phone_remote=False, phone_clipboard=False)
+    assert "turned off" in phone.api("/api/remote", {"button": "next"})[1]["error"]
+    assert "turned off" in phone.api("/api/clip_get")[1]["error"]
+    assert "turned off" in phone.api("/api/clip_set", {"text": "x"})[1]["error"]
+    assert pressed == ["next", "lock"]
+
+
+def test_the_windows_clipboard_goes_through_utf8(monkeypatch):
+    from jarvis import remote
+    seen = []
+
+    class R:
+        returncode = 0
+        stdout = "line one\r\nline two ✓\n"
+
+    monkeypatch.setattr(remote.sys, "platform", "win32")
+    monkeypatch.setattr(remote.subprocess, "run", lambda cmd, **kw: seen.append((cmd, kw.get("input"))) or R())
+    assert remote.get_clipboard() == "line one\nline two ✓"
+    remote.set_clipboard("café")
+    assert seen[-1][1] == "café" and "Set-Clipboard" in seen[-1][0][-1]
+    assert all("UTF8" in cmd[-1] for cmd, _ in seen)
+
+
+def _share(base, link_path, body, ctype):
+    req = urllib.request.Request(base + link_path, data=body, method="POST", headers={"Content-Type": ctype})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_sharing_from_other_apps(server, inbox):
+    c, phone, hud = server
+    status, body, _ = phone.raw("/api/share_setup", b"{}")
+    link = json.loads(body)["link"]
+    path = "/share/" + link.rsplit("/share/", 1)[1]
+    assert link.startswith(f"http://127.0.0.1:{companion.port()}/share/")      # the address the phone used
+    form = (b"--XYZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"IMG_0007.jpg\"\r\n"
+            b"Content-Type: image/jpeg\r\n\r\n\xff\xd8photo\r\n"
+            b"--XYZ\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhttps://example.com/page\r\n--XYZ--\r\n")
+    status, r = _share(phone.base, path, form, "multipart/form-data; boundary=XYZ")
+    assert status == 200 and r["saved"] == ["IMG_0007.jpg"]
+    assert (inbox / "IMG_0007.jpg").read_bytes() == b"\xff\xd8photo"
+    assert hud.lines[-1] == "Phone 1 shared IMG_0007.jpg"
+    _, p = phone.api("/api/poll", {"since": 0})
+    assert [f["name"] for f in p["shared"]["files"]] == ["IMG_0007.jpg"] and p["shared"]["text"] == "https://example.com/page"
+    assert phone.api("/api/poll", {"since": 0})[1]["shared"] is None          # shown once
+    assert c.poll()["shared"] is None                                          # never for no phone
+    status, r = _share(phone.base, path, b"%PDF-1.4 x", "application/pdf")
+    assert status == 200 and r["saved"][0].startswith("Shared ") and r["saved"][0].endswith(".pdf")
+    assert _share(phone.base, "/share/" + "x" * 32, b"hi", "text/plain")[0] == 401
+    phone.raw("/api/share_setup", b"{}")                                       # a new link...
+    assert _share(phone.base, path, b"hi", "text/plain")[0] == 401           # ...ends the old one
+    store = json.loads((c.data_dir / "companion.json").read_text(encoding="utf-8"))
+    assert link.rsplit("/", 1)[1] not in json.dumps(store)                     # only a hash is kept
+
+
+def test_a_share_can_be_asked_about_from_the_phone(server):
+    c, phone, _ = server
+    status, body, _ = phone.raw("/api/share_setup", b"{}")
+    path = "/share/" + json.loads(body)["link"].rsplit("/share/", 1)[1]
+    _share(phone.base, path, b"notes", "application/octet-stream")
+    fid = phone.api("/api/poll", {"since": 0})[1]["shared"]["files"][0]["id"]
+    assert phone.api("/api/send", {"text": "", "files": [fid]})[1]["ok"]
+    assert c.messages[-1]["text"].startswith("Saved Shared ")
+
+
+def test_the_phone_page_has_the_remote_clipboard_and_share():
+    web = Path(__file__).resolve().parent.parent / "jarvis/app/web"
+    js, html = (web / "companion.js").read_text(encoding="utf-8"), (web / "companion.html").read_text(encoding="utf-8")
+    for b in ("play_pause", "next", "previous", "volume_up", "volume_down", "mute", "slide_next", "slide_back", "lock"):
+        assert f'data-b="{b}"' in html
+    assert 'confirm("Lock the laptop?")' in js and "/api/clip_set" in js and "/api/share_setup" in js
+    assert "f.done ? f.id : await upload(f)" in js and "innerHTML" not in js

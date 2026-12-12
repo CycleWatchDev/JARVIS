@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Phone remote.** Tap **🎛 Remote** on your phone for play/pause, next and previous track, volume, the next and previous slide, and Lock. It can't type, click or unlock. Turn it off under **Pair your phone** on the laptop.
+- **Shared clipboard.** Tap **📋 Clipboard** on your phone to send text to the laptop's clipboard, or get the laptop's clipboard on your phone. The laptop notes each time, and JARVIS's private links and keys never leave it.
+- **Share from other iPhone apps.** Under **Share from other apps** on the phone page, JARVIS walks you through a 3-step Shortcut. Then **Share › Send to JARVIS** in Photos, Safari or Files saves the file to the **JARVIS From phone** folder, and it waits in the phone page, ready for your question.
+
+### Fixed
+- **A home-screen JARVIS that said "Offline".** When the laptop moves to a Wi-Fi network that isn't marked as home, the phone page now says so ("Not home Wi-Fi") and how to fix it, and the box under the gauges on the laptop says "Your phone can't connect". It reconnects by itself once you click **Mark as home**.
+- New pairing codes use the laptop's name on the network (like `mylaptop.local`) instead of its number, so a home-screen JARVIS keeps working when the router gives the laptop a new address.
+- The Safari JARVIS and the home-screen JARVIS on the same phone no longer trip over each other's request numbers.
+
 ## [1.5.0] - 2026-12-12 - Photos, files and your phone
 
 ### Added

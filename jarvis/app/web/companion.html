@@ -49,6 +49,19 @@
   .empty { color: var(--muted); font-size: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(8, 26, 38, .6); font-size: 13px; color: var(--text); }
+  .chip.on { border-color: var(--cyan); color: var(--cyan-hi); }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .pad button, .lockbtn { height: 52px; border-radius: 12px; border: 1px solid var(--line-hi); background: rgba(8, 26, 38, .6); font-size: 20px; color: var(--text); }
+  .pad button:active, .lockbtn:active { background: rgba(79, 209, 255, .2); }
+  .pad .wide { grid-column: span 2; font-size: 16px; }
+  .pad [data-b^="slide"] { font-size: 16px; }
+  .lockbtn { width: 100%; margin-top: 8px; font-size: 15px; }
+  #clipCard textarea { width: 100%; margin: 10px 0; padding: 10px; border-radius: 12px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); color: var(--text); font: 15px inherit; resize: vertical; }
+  .steps { margin: 10px 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.45; }
+  .steps li { margin-bottom: 6px; }
+  .linkish { color: var(--cyan-hi); text-decoration: underline; font-size: inherit; padding: 0; }
+  .hint { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .hint:empty { display: none; }
   .build { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
   .build:first-of-type { border-top: 0; }
   .build .t { flex: 1; min-width: 0; }
@@ -94,8 +107,40 @@
     </div>
     <div id="chat"><div class="empty" id="empty">Ask JARVIS anything. It works on the laptop and asks you here before anything risky.</div></div>
     <div class="chips" id="chips"></div>
+    <div class="card" id="remoteCard" hidden>
+      <div class="label">Remote</div>
+      <div class="pad">
+        <button type="button" data-b="previous" aria-label="Previous track">⏮</button>
+        <button type="button" data-b="play_pause" aria-label="Play or pause">⏯</button>
+        <button type="button" data-b="next" aria-label="Next track">⏭</button>
+        <button type="button" data-b="volume_down" aria-label="Volume down">🔉</button>
+        <button type="button" data-b="mute" aria-label="Mute">🔇</button>
+        <button type="button" data-b="volume_up" aria-label="Volume up">🔊</button>
+        <button type="button" data-b="slide_back" aria-label="Previous slide">◀ Slide</button>
+        <button type="button" data-b="slide_next" class="wide" aria-label="Next slide">Slide ▶</button>
+      </div>
+      <button type="button" class="lockbtn" data-b="lock">🔒 Lock the laptop</button>
+    </div>
+    <div class="card" id="clipCard" hidden>
+      <div class="label">Clipboard</div>
+      <textarea id="clipText" rows="3" maxlength="20000" placeholder="Paste text here to send it to the laptop's clipboard"></textarea>
+      <div class="row"><button class="btn" id="clipGet" type="button">Get the laptop's</button><button class="btn yes" id="clipSet" type="button">Send to laptop</button></div>
+      <div class="hint" id="clipHint"></div>
+    </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
-    <div class="note">Messages only. Anything that sends, deletes or changes something still needs your yes.</div>
+    <div class="card" id="shareCard" hidden>
+      <div class="label">Share from other apps</div>
+      <ol class="steps">
+        <li>Tap <b>Copy my share link</b> below.</li>
+        <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>Send to JARVIS</b>.</li>
+        <li>Tap <b>ⓘ</b> (or the name at the top), turn on <b>Show in Share Sheet</b>.</li>
+        <li>Add the action <b>Get Contents of URL</b>. Paste the link as the URL. Tap <b>Show More</b>: Method <b>POST</b>, Request Body <b>Form</b>, add a <b>File</b> field named <b>file</b> and set it to <b>Shortcut Input</b>.</li>
+        <li>Done. In Photos, Safari or Files, tap <b>Share</b> › <b>Send to JARVIS</b>. It waits here, ready for your question.</li>
+      </ol>
+      <button class="btn yes" id="shareCopy" type="button">Copy my share link</button>
+      <div class="hint" id="shareHint">The link only saves files to the JARVIS From phone folder. Copying it again makes a new one and the old one stops working.</div>
+    </div>
+    <div class="note">Messages only. Anything that sends, deletes or changes something still needs your yes. <button type="button" class="linkish" id="shareOpen">Share from other apps</button></div>
   </main>
   <div id="tray"></div>
   <form id="ask" autocomplete="off">

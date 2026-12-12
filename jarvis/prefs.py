@@ -131,6 +131,8 @@ SPEC: dict[str, Any] = {
     "model": Choice("sonnet", ("sonnet", "opus", "fable")),
     "big_model": Choice("fable", ("sonnet", "opus", "fable")),   # "think hard" and Build mode
     "phone_screen": Bool(True),           # a paired phone may ask for a snapshot of the screen
+    "phone_remote": Bool(True),           # a paired phone's remote: media keys, volume, slides, Lock
+    "phone_clipboard": Bool(True),        # a paired phone may copy text to and from the clipboard
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
 }
 

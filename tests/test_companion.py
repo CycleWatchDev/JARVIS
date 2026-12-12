@@ -31,6 +31,7 @@ class Clock:
 @pytest.fixture(autouse=True)
 def no_firewall_lookups(monkeypatch):
     monkeypatch.setattr(companion, "firewall_state", lambda: "")
+    monkeypatch.setattr(companion, "local_name", lambda ip: "")      # no mDNS questions from tests
 
 
 @pytest.fixture
@@ -457,6 +458,90 @@ def test_firewall_state_is_kept_a_while(tmp_path, monkeypatch):
 
 def test_the_phone_box_brief_counts_only_paired_phones(tmp_path, addrs):
     c, _ = make(tmp_path)
-    assert c.brief() == {"paired": 0, "connected": False, "running": False}
+    assert c.brief() == {"paired": 0, "connected": False, "running": False, "blocked": False}
     c.pair()
     assert c.brief()["paired"] == 0                       # still waiting for the scan
+
+
+# --- a laptop on a Wi-Fi network that isn't marked as home -----------------------------------------
+def test_a_phone_turned_away_is_flagged_on_the_laptop(tmp_path):
+    c, clock = make(tmp_path, net=("wifi:Other", "Other"))
+    assert not c.blocked()
+    assert c.check_client("192.168.4.20") == companion.NOT_HOME
+    assert c.brief()["blocked"] and c.info()["blocked"]
+    clock.t += 601
+    assert not c.blocked()                                   # only while it's recent
+    c.check_client("192.168.4.20")
+    c.allow_network()
+    assert not c.blocked()                                   # marked as home: nothing to fix
+    assert c.check_client("100.101.1.2") == "" and c.check_client("8.8.8.8")
+
+
+def test_the_page_opens_but_the_api_waits_for_a_home_network(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_PHONE_PORT", str(free_port()))
+    monkeypatch.setattr(companion, "client_kind", lambda ip: "lan")    # as if from a phone on the Wi-Fi
+    c = Companion(tmp_path, network=lambda: ("wifi:Other", "Other"))
+    assert c.start()
+    base = f"http://127.0.0.1:{companion.port()}"
+    try:
+        with urllib.request.urlopen(base + "/") as r:
+            assert r.status == 200 and b"companion.js" in r.read()
+        req = urllib.request.Request(base + "/api/poll", data=b"{}", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req)
+        assert e.value.code == 403
+        body = json.loads(e.value.read())
+        assert body["why"] == "not_home" and "Mark as home" in body["error"]
+        assert c.blocked()
+    finally:
+        c.stop()
+
+
+def test_the_page_refuses_the_internet(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_PHONE_PORT", str(free_port()))
+    monkeypatch.setattr(companion, "client_kind", lambda ip: "")
+    c = Companion(tmp_path, network=lambda: HOME)
+    c.allow_network()
+    assert c.start()
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"http://127.0.0.1:{companion.port()}/")
+        assert e.value.code == 403
+    finally:
+        c.stop()
+
+
+def test_codes_use_the_laptops_name_on_home_wifi(tmp_path, monkeypatch):
+    monkeypatch.setattr(companion, "addresses", lambda: [("Home Wi-Fi", "192.168.4.30"), ("Tailscale (works anywhere)", "100.90.1.2")])
+    monkeypatch.setattr(companion, "local_name", lambda ip: "laptop.local" if ip == "192.168.4.30" else "")
+    c, _ = make(tmp_path)
+    links = [x["link"] for x in c.pair()["codes"]]
+    assert links[0].startswith("http://laptop.local:") and links[1].startswith("http://100.90.1.2:")
+    monkeypatch.setattr(companion, "local_name", lambda ip: "")
+    assert c.pair()["codes"][0]["link"].startswith("http://192.168.4.30:")     # no answer: the number
+
+
+def test_local_name_only_uses_plain_names(monkeypatch):
+    monkeypatch.undo()
+    lookups = []
+
+    class Sock:
+        def __init__(self, *a): lookups.append("open")
+        def setsockopt(self, *a): pass
+        def bind(self, *a): raise OSError("not on this network")
+        def close(self): pass
+
+    monkeypatch.setattr(companion.socket, "socket", Sock)
+    companion._names.clear()
+    monkeypatch.setattr(companion.socket, "gethostname", lambda: "Bad Name!")
+    assert companion.local_name("192.168.4.30") == "" and lookups == []
+    monkeypatch.setattr(companion.socket, "gethostname", lambda: "My-Laptop.local")
+    assert companion.local_name("192.168.4.31") == "" and lookups == ["open"]
+    assert companion.local_name("192.168.4.31") == "" and lookups == ["open"]     # remembered
+    companion._names.clear()
+
+
+def test_the_phone_page_explains_and_counts_by_the_clock():
+    js = (WEB / "companion.js").read_text(encoding="utf-8")
+    assert "me.c = Math.max(me.c + 1, Date.now())" in js
+    assert 'e.why === "not_home" ? "Not home Wi-Fi"' in js

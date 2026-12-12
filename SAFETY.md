@@ -268,3 +268,22 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - On home Wi-Fi, files travel unencrypted on your own network, like the chat; over Tailscale they're
   encrypted.
 
+## The phone remote, the shared clipboard, and sharing from other apps
+
+- **The remote has fixed buttons only**: play/pause, next and previous track, volume, the next and previous
+  slide (the arrow keys) and Lock. It can't type, click, open anything or unlock. Lock is noted on the
+  laptop. Turn it off with "Phone remote" on the laptop's phone page.
+- **The clipboard is plain text, and only when you ask.** Text from the phone goes onto the laptop's
+  clipboard and nothing is pasted or run. The laptop's clipboard goes to the phone only when you tap "Get
+  the laptop's", never if it holds one of JARVIS's private links or keys, and the laptop notes each time.
+  Turn it off with "Share the clipboard with my phone".
+- **Share links only save files.** The iPhone Shortcut can't sign requests the way the phone page does,
+  so each phone gets its own share link. It can only save a file (up to 50 MB) to the JARVIS From phone
+  folder, or put a link or text in the phone page's box. Nothing reaches JARVIS until you ask about it
+  on the phone. Only a hash of the link's key is stored. Setting it up again makes a new link and the
+  old one stops working, and removing the phone ends it. Like the rest of the phone page, it only
+  works on networks marked as home, or over Tailscale.
+- **The page loads on any network; what it can do doesn't.** When the laptop is on a Wi-Fi network that
+  isn't marked as home, a phone still gets the page itself, which is the same for everyone and holds
+  nothing private, so it can say what's wrong. Every request still needs a home network and the phone's key.
+

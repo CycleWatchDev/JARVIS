@@ -38,6 +38,7 @@ import os
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -53,7 +54,8 @@ PAIR_MINUTES = 10                    # a QR code works this long, until the phon
 MAX_PHONES = 5
 ASK_SECONDS = 120                    # a question nobody answers is a no
 CLOCK_SLACK = 600                    # seconds a phone's clock may differ from the laptop's
-MAX_BODY = 8 * 1024
+MAX_SHARE = 50 * 1024 * 1024         # one share from another app (the 📎 in the page takes more)
+MAX_BODY = 96 * 1024                 # a message, or clipboard text (remote.MAX_CLIP characters)
 CHUNK = 1024 * 1024                  # bytes in one upload piece (each signed on its own)
 MAX_UPLOADS = 5                      # files in one message
 PHONE_NOTE = ("\n(Typed on the user's phone, which is paired with this laptop; they may not be at the "
@@ -157,6 +159,43 @@ def current_network() -> tuple[str, str]:
     return "", ""
 
 
+_names: dict[str, tuple[float, str]] = {}
+
+
+def local_name(ip: str) -> str:
+    """The laptop's name on the home network ("laptop.local"), when it answers to it there, else "".
+    A home-screen JARVIS opened by name keeps working when the router hands the laptop a new address.
+    Asked over mDNS on that network, and remembered for ten minutes."""
+    t, name = _names.get(ip, (0.0, ""))
+    if time.monotonic() - t < 600 and t:
+        return name
+    name = ""
+    host = socket.gethostname().split(".")[0].strip().lower()
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", host):
+        q = struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0) + bytes([len(host)]) + host.encode() + b"\x05local\x00"
+        q += struct.pack(">HH", 1, 0x8001)                    # an address, answered straight back
+        s = None
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+            s.bind((ip, 0))
+            s.settimeout(1.0)
+            s.sendto(q, ("224.0.0.251", 5353))
+            end = time.monotonic() + 1.0
+            while time.monotonic() < end:
+                data, _ = s.recvfrom(2048)
+                if socket.inet_aton(ip) in data and host.encode() in data.lower():
+                    name = host + ".local"
+                    break
+        except OSError:
+            pass
+        finally:
+            if s is not None:
+                s.close()
+    _names[ip] = (time.monotonic(), name)
+    return name
+
+
 def addresses() -> list[tuple[str, str]]:
     """[(label, ip)]: the laptop's address on the Wi-Fi, and on Tailscale if it's running."""
     out = []
@@ -199,6 +238,7 @@ class Companion:
         self.data_dir = Path(data_dir)
         self._network, self._now = network, now
         self._net_cache: tuple[float, tuple[str, str]] = (0.0, ("", ""))
+        self.turned_away = 0.0               # when a phone last tried from a network not marked as home
         self.lock = threading.RLock()
         self.messages: list[dict] = []
         self._next_msg = 0
@@ -210,6 +250,7 @@ class Companion:
         self._fw = ("", 0.0)                     # (firewall_state(), when), kept 30 s
         self.uploads: dict[str, dict] = {}       # pieces arriving from the phone
         self.received: dict[str, dict] = {}      # finished uploads, by id (attachments.add)
+        self.shared: dict[str, dict] = {}        # by phone: files and text shared from other apps, not yet shown
         self.outbox: dict[str, dict] = {}        # files sent to the phone, by id
         self.server: ThreadingHTTPServer | None = None
         self.error = ""
@@ -245,7 +286,8 @@ class Companion:
     def pair(self) -> dict:
         """A new key for one phone, shown as a QR code until the phone first uses it."""
         from .qr import matrix
-        links = [(label, f"http://{ip}:{port()}/") for label, ip in addresses()]
+        links = [(label, f"http://{(local_name(ip) if label == 'Home Wi-Fi' else '') or ip}:{port()}/")
+                 for label, ip in addresses()]
         if not links:
             return {"ok": False, "error": "This laptop isn't on a home network or Tailscale right now."}
         with self.lock:
@@ -322,7 +364,7 @@ class Companion:
         return {"running": self.running, "port": port(), "error": self.error,
                 "network": {"id": net_id, "label": label, "home": self.on_home_network()},
                 "networks": self.networks(), "devices": self.devices(),
-                "connected": self.connected(), "firewall": self.firewall()}
+                "connected": self.connected(), "firewall": self.firewall(), "blocked": self.blocked()}
 
     def connected(self) -> bool:
         return self._now() - self.last_seen < 30
@@ -337,7 +379,11 @@ class Companion:
     def brief(self) -> dict:
         """For the phone box: no network or firewall lookups."""
         return {"paired": sum(1 for d in self.devices() if not d.get("pending")), "connected": self.connected(),
-                "running": self.running}
+                "running": self.running, "blocked": self.blocked()}
+
+    def blocked(self) -> bool:
+        """A phone tried in the last ten minutes, but this network isn't marked as home."""
+        return bool(self.turned_away) and self._now() - self.turned_away < 600 and not self.on_home_network()
 
     # --- who may ask ---------------------------------------------------------------------------
     def check_client(self, ip: str) -> str:
@@ -346,8 +392,8 @@ class Companion:
         if not kind:
             return "Only phones on your own network can use JARVIS."
         if kind == "lan" and not self.on_home_network():
-            return ("JARVIS only answers phones on a network you've marked as home. On the laptop, open "
-                    "click “Pair your phone” under the gauges and mark this network.")
+            self.turned_away = self._now()
+            return NOT_HOME
         return ""
 
     def verify(self, path: str, body: bytes, headers) -> tuple[dict | None, int, str]:
@@ -389,7 +435,7 @@ class Companion:
     # --- what the phone can do -----------------------------------------------------------------
     def handle(self, path: str, req: dict, phone: dict) -> dict:
         if path == "/api/poll":
-            return self.poll(req.get("since"))
+            return self.poll(req.get("since"), phone)
         if path == "/api/send":
             return self.send(req.get("text"), req.get("files"))
         if path == "/api/upload_start":
@@ -398,6 +444,12 @@ class Companion:
             return self.upload_done(str(req.get("id") or ""))
         if path == "/api/screen":
             return self.screen(phone)
+        if path == "/api/remote":
+            return self.remote(str(req.get("button") or ""), phone)
+        if path == "/api/clip_get":
+            return self.clip_get(phone)
+        if path == "/api/clip_set":
+            return self.clip_set(req.get("text"), phone)
         if path == "/api/answer":
             return {"ok": self.answer(str(req.get("id") or ""), req.get("yes") is True)}
         if path == "/api/stop_build":
@@ -410,7 +462,7 @@ class Companion:
             return {"ok": True, "name": phone["name"]}
         return {"ok": False, "error": "Unknown request."}
 
-    def poll(self, since=0) -> dict:
+    def poll(self, since=0, phone: dict | None = None) -> dict:
         try:
             since = int(since or 0)
         except (TypeError, ValueError):
@@ -422,7 +474,11 @@ class Companion:
             except Exception:
                 pass
         q = self.question
-        return {"ok": True, "session": self.session, "status": status, "working": self.working,
+        waiting = None
+        if phone is not None:
+            with self.lock:
+                waiting = self.shared.pop(phone.get("id"), None)
+        return {"ok": True, "session": self.session, "status": status, "working": self.working, "shared": waiting,
                 "messages": self._since(since),
                 "question": {"id": q["id"], "text": q["text"]} if q else None,
                 "builds": self.builds()}
@@ -579,6 +635,130 @@ class Companion:
         log.info("phone looked at the screen")
         return {"ok": True, "image": "data:image/jpeg;base64," + data, "w": w, "h": h}
 
+    # --- sharing from other iPhone apps (a Shortcut) --------------------------------------------------
+    # The Shortcut can't sign requests, so each phone gets a separate share link. Its key can only save
+    # files to the JARVIS From phone folder (and pass along a link or text to the phone page's box):
+    # nothing reaches JARVIS until you ask about it on the phone. A new link replaces the old one.
+    def share_setup(self, phone: dict, host: str) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}(:\d{1,5})?", host or ""):
+            host = f"{(addresses() or [('', '127.0.0.1')])[0][1]}:{port()}"
+        token = secrets.token_urlsafe(24)
+        with self.lock:
+            d = self._load()
+            dev = next((x for x in d["devices"] if x.get("id") == phone.get("id")), None)
+            if dev is None:
+                return {"ok": False, "error": "This phone isn't paired any more."}
+            dev["share"] = hashlib.sha256(token.encode()).hexdigest()
+            self._save(d)
+        return {"ok": True, "link": f"http://{host}/share/{token}"}
+
+    def share_device(self, token: str) -> dict | None:
+        want = hashlib.sha256(str(token).encode()).hexdigest()
+        with self.lock:
+            for dev in self._live(self._load()):
+                if not dev.get("pending") and dev.get("share") and hmac.compare_digest(dev["share"], want):
+                    return {"id": dev["id"], "name": dev["name"]}
+        return None
+
+    def share(self, phone: dict, ctype: str, body: bytes) -> dict:
+        """Saves what the Shortcut sent: a form with files and/or text, or one file or text on its own."""
+        from . import attachments
+        import mimetypes
+        parts: list[tuple[str, str, bytes]] = []          # (file name, or "" for text; type; bytes)
+        ctype = (ctype or "").strip()
+        if ctype.lower().startswith("multipart/form-data"):
+            from email.parser import BytesParser
+            from email.policy import HTTP
+            msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + ctype.encode("latin-1", "replace")
+                                                      + b"\r\n\r\n" + body)
+            for part in msg.iter_parts() if msg.is_multipart() else []:
+                data = part.get_payload(decode=True) or b""
+                parts.append((part.get_filename() or "", part.get_content_type(), data))
+        else:
+            kind = ctype.split(";")[0].strip().lower()
+            text_like = kind.startswith("text/") or kind in ("application/json", "application/x-www-form-urlencoded", "")
+            name = "" if text_like else time.strftime("Shared %Y-%m-%d %H.%M.%S") + (mimetypes.guess_extension(kind) or ".bin")
+            parts.append((name, kind, body))
+        files, texts = [], []
+        folder = attachments.inbox()
+        for name, kind, data in parts[:MAX_UPLOADS]:
+            if not data:
+                continue
+            if not name:
+                text = data.decode("utf-8", "replace").strip()
+                if text:
+                    texts.append(text[:2000])
+                continue
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                path = attachments.unique_path(folder, attachments.safe_name(name))
+                path.write_bytes(data)
+            except OSError as exc:
+                return {"ok": False, "error": f"Couldn't save it on the laptop ({exc.strerror or exc})."}
+            item = attachments.add(path, "phone")
+            with self.lock:
+                self.received[item["id"]] = item
+            files.append(attachments.public(item))
+            self._laptop_note(f"{phone.get('name', 'Your phone')} shared {item['name']}")
+        if not files and not texts:
+            return {"ok": False, "error": "Nothing came through to share."}
+        with self.lock:
+            box = self.shared.setdefault(phone["id"], {"files": [], "text": ""})
+            box["files"] = (box["files"] + files)[-MAX_UPLOADS:]
+            if texts:
+                box["text"] = (box["text"] + "\n" + "\n".join(texts)).strip()[:2000]
+        what = ", ".join(f["name"] for f in files) or "the text"
+        return {"ok": True, "saved": [f["name"] for f in files],
+                "message": f"Sent {what} to JARVIS. Open JARVIS on your phone to ask about it."}
+
+    # --- the remote and the clipboard (remote.py) ----------------------------------------------------
+    def _allowed(self, pref: str) -> bool:
+        prefs = getattr(self.hud, "prefs", None)
+        return prefs is None or bool(prefs.get(pref))
+
+    def remote(self, button: str, phone: dict) -> dict:
+        from . import remote
+        if not self._allowed("phone_remote"):
+            return {"ok": False, "error": "The remote is turned off on the laptop."}
+        if button not in remote.BUTTONS:
+            return {"ok": False, "error": "That isn't a remote button."}
+        why = remote.press(button)
+        if why:
+            return {"ok": False, "error": why}
+        if button == "lock":
+            self._laptop_note(f"{phone.get('name', 'Your phone')} locked the laptop")
+            log.info("phone locked the laptop")
+        return {"ok": True}
+
+    def clip_get(self, phone: dict) -> dict:
+        from . import remote
+        if not self._allowed("phone_clipboard"):
+            return {"ok": False, "error": "Sharing the clipboard is turned off on the laptop."}
+        try:
+            text = remote.get_clipboard()
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        if remote.private(text):
+            return {"ok": False, "error": "The laptop's clipboard holds one of JARVIS's private links or keys, so it stays there."}
+        self._laptop_note(f"{phone.get('name', 'Your phone')} copied the laptop's clipboard")
+        return {"ok": True, "text": text}
+
+    def clip_set(self, text, phone: dict) -> dict:
+        from . import remote
+        if not self._allowed("phone_clipboard"):
+            return {"ok": False, "error": "Sharing the clipboard is turned off on the laptop."}
+        text = str(text or "")
+        if not text.strip():
+            return {"ok": False, "error": "There's nothing to copy."}
+        if len(text) > remote.MAX_CLIP:
+            return {"ok": False, "error": "That's too long for the clipboard."}
+        try:
+            remote.set_clipboard(text)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        self._laptop_note(f"{phone.get('name', 'Your phone')} put text on the clipboard")
+        return {"ok": True}
+
     # --- files and links to the phone --------------------------------------------------------------
     def paired(self) -> int:
         return self.brief()["paired"]
@@ -715,6 +895,10 @@ def build_tools() -> list:
     return [send_to_phone]
 
 
+NOT_HOME = ("The laptop is on a Wi-Fi network that isn't marked as home. On the laptop, click “Pair your "
+            "phone” under the gauges, then Mark as home. This page reconnects by itself.")
+
+
 def _handler(c: Companion):
     files = {"/": ("companion.html", "text/html; charset=utf-8"),
              "/companion.js": ("companion.js", "text/javascript; charset=utf-8"),
@@ -770,9 +954,11 @@ def _handler(c: Companion):
             self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
         def do_GET(self):
-            why = c.check_client(self.client_address[0])
-            if why:
-                return self._send(403, why.encode("utf-8"), "text/plain; charset=utf-8")
+            # The page and its icons hold nothing private (they're the same for everyone), so a phone on
+            # this network gets them even when it isn't marked as home: a home-screen JARVIS then opens and
+            # says what's wrong. Everything it can ask for still needs a home network and the phone's key.
+            if not client_kind(self.client_address[0]):
+                return self._send(403, b"Only phones on your own network can use JARVIS.", "text/plain; charset=utf-8")
             f = files.get(self.path.split("?")[0])
             if not f:
                 return self._send(404, b"Not found", "text/plain")
@@ -781,12 +967,22 @@ def _handler(c: Companion):
         def do_POST(self):
             why = c.check_client(self.client_address[0])
             if why:
-                return self._json(403, {"ok": False, "error": why})
+                return self._json(403, {"ok": False, "error": why, "why": "not_home" if why == NOT_HOME else "network"})
             path = self.path.split("?")[0]
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
+            shared = re.fullmatch(r"/share/([A-Za-z0-9_-]{20,64})", path)
+            if shared:
+                if not 0 < n <= MAX_SHARE:
+                    return self._json(400, {"ok": False, "error": f"Share up to {MAX_SHARE // (1024 * 1024)} MB at once. "
+                                                                  "For bigger files, use the 📎 in JARVIS."})
+                phone = c.share_device(shared.group(1))
+                if phone is None:
+                    return self._json(401, {"ok": False, "error": "This share link isn't valid any more. Set it up again in JARVIS on your phone."})
+                body = self.rfile.read(n)
+                return self._json(200, c.share(phone, self.headers.get("Content-Type") or "", body))
             piece = re.fullmatch(r"/api/upload/([0-9a-f]{12})/(\d{1,10})", path)
             limit = CHUNK if piece else MAX_BODY
             if not path.startswith("/api/") or not 0 <= n <= limit:
@@ -797,6 +993,8 @@ def _handler(c: Companion):
                 return self._json(status, {"ok": False, "error": why})
             if piece:
                 return self._json(200, c.upload_chunk(piece.group(1), piece.group(2), body))
+            if path == "/api/share_setup":
+                return self._json(200, c.share_setup(phone, str(self.headers.get("Host") or "")))
             fetch = re.fullmatch(r"/api/file/([0-9a-f]{12})", path)
             if fetch:
                 return self._file(c.outgoing(fetch.group(1)))

@@ -75,7 +75,9 @@
   function signed(path, bytes, type) {
     const ts = Math.floor(Date.now() / 1000);
     let count = 0;
-    if (path !== "/api/poll") { me.c += 1; count = me.c; localStorage.setItem(STORE, JSON.stringify(me)); }
+    // Each action's number only goes up. It follows the clock, so the Safari JARVIS and the home-screen
+    // JARVIS (same key, separate storage) never reuse each other's numbers.
+    if (path !== "/api/poll") { me.c = Math.max(me.c + 1, Date.now()); count = me.c; localStorage.setItem(STORE, JSON.stringify(me)); }
     const head = utf8(`${ts}\n${count}\n${path}\n`), msg = new Uint8Array(head.length + bytes.length);
     msg.set(head); msg.set(bytes, head.length);
     return fetch(path, { method: "POST", body: bytes, headers: { "Content-Type": type,
@@ -86,7 +88,7 @@
     const data = await r.json().catch(() => ({ ok: false, error: "The laptop sent something odd." }));
     if (r.status === 409 && !retry) return api(path, obj, true, raw);
     if (r.status === 401) { if (/paired/.test(data.error || "")) { localStorage.removeItem(STORE); unpaired(data.error); } throw new Error(data.error); }
-    if (!r.ok) throw new Error(data.error || "The laptop said no.");
+    if (!r.ok) { const e = new Error(data.error || "The laptop said no."); e.why = data.why; throw e; }
     return data;
   }
 
@@ -129,6 +131,11 @@
       const fresh = session !== null; session = d.session;
       if (fresh && since) { since = 0; poll(); return; }
     }
+    if (d.shared) {
+      (d.shared.files || []).forEach((f) => { if (tray.length < 5) tray.push(Object.assign({ done: true }, f)); });
+      if (d.shared.text) $("askIn").value = ($("askIn").value + " " + d.shared.text).trim();
+      drawTray();
+    }
     const st = d.status || {};
     const busy = d.working || st.busy;
     $("dot").className = "dot " + (busy ? "busy" : st.online ? "on" : "");
@@ -161,7 +168,12 @@
   async function poll() {
     if (!me || document.hidden) return;
     try { show(await api("/api/poll", { since })); banner(""); }
-    catch (e) { if (me) banner(e.message || "Can't reach the laptop. Is it on, and on the same Wi-Fi?"); $("dot").className = "dot"; $("status").textContent = "Offline"; }
+    catch (e) {
+      const reach = e instanceof TypeError || !e.message;          // no answer at all
+      if (me) banner(reach ? "Can't reach the laptop. Is it on, and on the same Wi-Fi as this phone?" : e.message);
+      $("dot").className = "dot";
+      $("status").textContent = e.why === "not_home" ? "Not home Wi-Fi" : "Offline";
+    }
   }
   function every() { clearInterval(timer); timer = setInterval(poll, 1500); poll(); }
 
@@ -172,7 +184,8 @@
     const t = $("tray"); t.textContent = "";
     tray.forEach((f, i) => {
       const c = el("div", "att");
-      c.append(el("span", "nm", (f.type.startsWith("image/") ? "🖼 " : f.type.startsWith("video/") ? "🎬 " : "📄 ") + f.name),
+      const kind = f.done ? f.kind : f.type.startsWith("image/") ? "photo" : f.type.startsWith("video/") ? "video" : "file";
+      c.append(el("span", "nm", (kind === "photo" ? "🖼 " : kind === "video" ? "🎬 " : "📄 ") + f.name),
         el("span", "pc", f.pct != null ? f.pct + "%" : mb(f.size)));
       if (!sending) { const x = el("button", null, "×"); x.type = "button"; x.onclick = () => { tray.splice(i, 1); drawTray(); }; c.append(x); }
       t.append(c);
@@ -197,12 +210,54 @@
     sending = true; drawTray();
     try {
       const files = [];
-      for (const f of tray) files.push(await upload(f));
+      for (const f of tray) files.push(f.done ? f.id : await upload(f));
       const r = await api("/api/send", { text, files });
       if (!r.ok) banner(r.error); else { tray = []; $("askIn").value = ""; }
     } catch (e) { banner(e.message); tray.forEach((f) => { f.pct = null; }); }
     sending = false; drawTray();
     poll();
+  }
+  // ---------------------------------------------------------------- the remote and the clipboard
+  async function press(button) {
+    if (button === "lock" && !confirm("Lock the laptop?")) return;
+    try {
+      const r = await api("/api/remote", { button });
+      if (!r.ok) banner(r.error); else if (navigator.vibrate) navigator.vibrate(10);
+    } catch (e) { banner(e.message); }
+  }
+  function hint(t) { $("clipHint").textContent = t || ""; }
+  async function clipSet() {
+    const text = $("clipText").value;
+    if (!text.trim()) { hint("Paste or type some text first."); return; }
+    try {
+      const r = await api("/api/clip_set", { text });
+      if (!r.ok) hint(r.error); else { hint("On the laptop's clipboard. Paste it there with Ctrl+V (⌘V on a Mac)."); $("clipText").value = ""; }
+    } catch (e) { hint(e.message); }
+  }
+  async function clipGet() {
+    try {
+      const r = await api("/api/clip_get", {});
+      if (!r.ok) { hint(r.error); return; }
+      if (!r.text) { hint("The laptop's clipboard has no text."); return; }
+      const t = $("clipText"); t.value = r.text;
+      const copied = await copyText(r.text, t);
+      hint(copied ? "Copied to this phone." : "Here it is. Tap and hold the text, then Select All and Copy.");
+    } catch (e) { hint(e.message); }
+  }
+  async function copyText(text, box) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* not on plain http */ }
+    box.value = text; box.focus(); box.select(); box.setSelectionRange(0, text.length);
+    try { return document.execCommand("copy"); } catch (e) { return false; }
+  }
+  async function shareLink() {
+    try {
+      const r = await api("/api/share_setup", {});
+      if (!r.ok) { $("shareHint").textContent = r.error; return; }
+      const t = el("textarea"); t.readOnly = true; t.rows = 2; t.style.width = "100%";
+      $("shareHint").textContent = ""; $("shareHint").append(t);
+      const ok = await copyText(r.link, t);
+      $("shareHint").prepend(ok ? "Copied. Paste it into the Shortcut. " : "Tap and hold the link below, Select All, Copy. ");
+    } catch (e) { $("shareHint").textContent = e.message; }
   }
   async function screen() {
     try {
@@ -223,6 +278,16 @@
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
+    [["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"]].forEach(([label, card]) => {
+      const b = el("button", "chip", label); b.type = "button";
+      b.onclick = () => { const c = $(card); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden); if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };
+      $("chips").append(b);
+    });
+    document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
+    $("clipSet").onclick = clipSet;
+    $("shareOpen").onclick = () => { const c = $("shareCard"); c.hidden = !c.hidden; if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };
+    $("shareCopy").onclick = shareLink;
+    $("clipGet").onclick = clipGet;
     ["What's due this week?", "Summarize my unread email"].forEach((s) => {
       const b = el("button", "chip", s); b.type = "button"; b.onclick = () => send(s); $("chips").append(b);
     });
