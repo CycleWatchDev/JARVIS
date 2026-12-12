@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-12 - Talking from the phone works
+
 ### Fixed
 - **Talking from the phone works.** Every phone recording failed with "couldn't read the recording", because the newer audio library dropped an option the speech model still used. Recordings are now decoded directly.
 
@@ -123,7 +125,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...v1.5.0
