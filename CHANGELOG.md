@@ -8,11 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed
-- **A tidier sidebar, with nothing in two places.** Activity is gone: Builds and the task queue are at the bottom of the **+** menu, and Show me how is one of its modes. **Camera & gestures** and **HUD** have their own sidebar buttons again. Safety moved into Settings. The model choice is only in the **+** menu now, so it left Settings.
+## [1.4.0] - 2026-12-12 - JARVIS on your phone
 
 ### Added
-- **JARVIS on your phone.** Click **Pair your phone** under the gauges, turn it on, mark your home Wi-Fi, press **Pair a phone** and scan the code with your phone's camera. Your phone gets a JARVIS page (add it to your home screen): type to JARVIS, answer its "Shall I?" questions with Yes or No, and watch or stop your builds. It works only on networks you've marked as home, or anywhere over [Tailscale](https://tailscale.com). Every request is signed with a key that never leaves the phone, and a phone can't do anything you couldn't do by typing to JARVIS on the laptop ([SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md)).
+- **JARVIS on your phone.** Click **Pair your phone** under the gauges, turn it on, mark your home Wi-Fi, press **Pair a phone** and scan the code with your phone's camera. Your phone gets a JARVIS page; add it to your home screen and it gets the JARVIS arc-reactor icon: type to JARVIS, answer its "Shall I?" questions with Yes or No, and watch or stop your builds. It works only on networks you've marked as home, or anywhere over [Tailscale](https://tailscale.com). Every request is signed with a key that never leaves the phone, and a phone can't do anything you couldn't do by typing to JARVIS on the laptop ([SAFETY.md](https://github.com/CycleWatchDev/JARVIS/blob/main/SAFETY.md)).
+- **Phone can't connect on Windows?** The phone page offers **Allow**, which adds one narrow firewall rule after Windows' own admin prompt. Without it, a home network can silently block your phone.
+
+### Changed
+- **A tidier sidebar, with nothing in two places.** Activity is gone: Builds and the task queue are at the bottom of the **+** menu, and Show me how is one of its modes. **Camera & gestures** and **HUD** have their own sidebar buttons again. Safety moved into Settings. The model choice is only in the **+** menu now, so it left Settings.
 
 ## [1.3.0] - 2026-12-11 - The + menu and @
 
@@ -81,7 +84,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...v1.1.0

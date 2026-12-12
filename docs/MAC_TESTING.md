@@ -98,16 +98,26 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 
 | # | Do this | It should | Result |
 |---|---|---|---|
-| 32 | Open **Settings**. | **Brain** is the first section: Everyday set to **Sonnet**, Big tasks set to **Fable**. | |
+| 32 | Click **+** on the left of the chat box and look at the model row. | With Chat picked it says "Model for everyday" with **Sonnet** lit; with Build picked, "Model for big tasks" with **Fable** lit. | |
 | 33 | Say "Hey Jarvis, think hard about how to plan a week of revision for three exams." | It says "Let me think that through properly" first, then gives an answer (it may take a minute). It doesn't give up early. | |
-| 34 | Open **Activity > Builds**, type "a simple snake game" and press **Build it**. Say yes when asked. | A new build shows as Building, then Ready with a short summary, and a notification appears. **Open folder** opens `~/JARVIS Projects/snake-game` with the game inside. Nothing outside that folder changes. | |
+| 34 | Click **+**, then **Builds** at the bottom of the menu. Type "a simple snake game" and press **Build it**. Say yes when asked. | A new build shows as Building, then Ready with a short summary, and a notification appears. **Open folder** opens `~/JARVIS Projects/snake-game` with the game inside. Nothing outside that folder changes. | |
 
 ## New in 1.3.0
 
 | # | Do this | It should | Result |
 |---|---|---|---|
-| 35 | Click **+** on the left of the chat box. Pick **Build**, then click **+** again and look at the model row. | A menu with Chat, Think hard, Build and Show me how. After picking Build, a "BUILD ×" label sits in the chat box, and the model row says "Model for big tasks". Picking a model there changes Settings > Brain to match. | |
+| 35 | Click **+** on the left of the chat box. Pick **Build**, then click **+** again and look at the model row. | A menu with Chat, Think hard, Build and Show me how. After picking Build, a "BUILD ×" label sits in the chat box, and the model row says "Model for big tasks". Picking a model there is still picked the next time you open **+**. | |
 | 36 | In the chat box, type `@` then the first letters of an app you have (e.g. `@saf` for Safari). Press **Enter**, finish the sentence ("open a new tab") and send it. | A list of apps, accounts and contacts appears above the box; Enter fills in the full name. JARVIS goes straight to that app. | |
+
+## New in 1.4.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 37 | Look at the sidebar, then open **Settings**. | Buttons for Messages, Memory, This computer, **Camera & gestures**, **HUD**, then Settings at the bottom. No Activity. Settings has three tabs: General, Voice, Safety, and no model choice. | |
+| 38 | Click **Pair your phone** (the wide box under Open an app). Turn it on, click **Mark as home**, then **Pair a phone**. If the Mac asks whether Python may accept incoming connections, click **Allow**. | A QR code appears. There's no firewall button (that's only on Windows). | |
+| 39 | With an iPhone on the same Wi-Fi, scan the code with the Camera app and open the link. Tap **What's due this week?** | The JARVIS page opens with a green **Online** dot and answers. On the Mac, the phone shows as Paired, and the box under the gauges says "Your phone". | |
+| 40 | In Safari on the iPhone, tap **Share > Add to Home Screen**, then open JARVIS from the Home Screen. | The icon is the JARVIS arc reactor, and the home-screen JARVIS is already paired (no "scan a new code"). | |
+| 41 | From the phone, ask "turn on dark mode". When the question card appears, tap **No**. | The question shows on the phone, not the Mac. After No, it says "You said no on your phone, sir, so it wasn't done", and nothing changes. | |
 
 ## Reporting
 
