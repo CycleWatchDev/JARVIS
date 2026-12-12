@@ -139,6 +139,21 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 50 | Move the Mac to a Wi-Fi network that isn't marked as home (a phone hotspot works), then open JARVIS on the iPhone on that same network. | The phone page says **Not home Wi-Fi** and how to fix it, and the box under the gauges on the Mac says "Your phone can't connect". After **Mark as home**, the phone reconnects by itself. | |
 | 51 | On the phone page, tap **Share from other apps** and follow the steps to make the Shortcut. Then share a photo from Photos with **Send to JARVIS**. | It's saved in **JARVIS From phone** on the Mac, and the photo waits above the box on the phone page. | |
 
+## New in 1.7.0
+
+These need Tailscale on the Mac and the iPhone, with **HTTPS certificates** switched on in the Tailscale account (admin console › DNS).
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 52 | Under **Pair your phone** on the Mac, look at **Secure address**. Then pair the iPhone with the **Tailscale** code. | It says **On, over Tailscale**, and the phone opens an `https://…ts.net` address. | |
+| 53 | On the phone, hold **🎙**, say "What's due this week?", and let go. | The question appears as a message, JARVIS answers, and reads the answer out loud on the phone. | |
+| 54 | Add the secure page to the iPhone's Home Screen, open it from there, tap **🔔 Notifications › Turn on notifications**, and allow them. | A test notification arrives. Tap **Send a test** for another. | |
+| 55 | From the phone, ask JARVIS to do something that needs your OK (like "make a folder called Test on the desktop"), then close the page straight away. | A "JARVIS needs your OK" notification arrives; tapping it opens the page with Yes and No. | |
+| 56 | Tick **☀️ Morning brief**, then tap **Brief me now**. | A "Good morning" message with today's work (and the weather, if a city is set) appears, with 🔊 to hear it. | |
+| 57 | Tap **👂 Hands-free** and say "Hey Jarvis, what time is it?" Then talk about something else for a bit. | JARVIS answers the question. The other talk does nothing. | |
+| 58 | Share a photo from the Photos app with **Send to JARVIS** (it arrives as HEIC), then ask "what's in this photo?" | JARVIS describes the photo. | |
+| 59 | Look at the top of the phone page. | A **Today** card shows what's due today, anything overdue, the next calendar event and the weather. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

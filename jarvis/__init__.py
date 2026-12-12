@@ -1,3 +1,3 @@
 """JARVIS, a voice assistant for Windows and macOS."""
 
-__version__ = "1.6.0"          # matches the newest GitHub release tag (v1.6.0); jarvis/updates.py compares it
+__version__ = "1.7.0"          # matches the newest GitHub release tag (v1.7.0); jarvis/updates.py compares it

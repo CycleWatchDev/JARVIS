@@ -8,14 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-12 - JARVIS talks back on your phone
+
 ### Added
 - **Talk to JARVIS from your phone.** Hold **🎙** on the phone page and speak, then let go. The laptop writes down your words with the same speech model voice mode uses, and they go to JARVIS like a typed message. JARVIS reads the answer out loud on your phone in his own voice. Tap **🔊** on any answer to hear it again.
 - **Notifications on your phone.** Tap **🔔 Notifications** on the phone page and turn them on. Reminders, finished builds, JARVIS's "Shall I?" questions, and his answers while the page is closed now show up on your phone. Only your phone can read them. On an iPhone, open JARVIS from the Home Screen to turn them on. Turn them off on the phone or under **Pair your phone** on the laptop.
 - **Morning brief.** Pick a time under **🔔 Notifications** and JARVIS sends what's due today, anything overdue, tomorrow's work and the weather every morning. **Brief me now** sends one straight away.
+- **Hands-free on the phone.** Tap **👂 Hands-free** and say "Hey Jarvis, what's due tomorrow?" without touching anything. Say just "Hey Jarvis" and wait for the chime to ask your question. It turns itself off after five quiet minutes, or when you leave the page.
+- **Today card.** The top of the phone page shows what's due today (with times), anything overdue, the next event on your school calendar, and the weather. It keeps itself up to date.
 - **A secure address over Tailscale.** When HTTPS is switched on in your Tailscale account, the phone page gets a secure `https://` address, which iPhones need before they allow the microphone and notifications. New Tailscale pairing codes use it. A phone paired the old way shows **Switch to the secure address**, which moves it over without pairing again.
 
 ### Fixed
-- iPhone photos (HEIC) picked with the 📎 are turned into JPEGs on the phone, so JARVIS can look at them. With the optional `pillow-heif` package, the laptop opens HEIC files too.
+- **iPhone photos (HEIC).** Photos picked with the 📎 are turned into JPEGs on the phone, and photos shared from the Photos app now open on the laptop too (the new `pillow-heif` package), so JARVIS can look at them.
 - A phone request that was too big now always gets its answer, instead of the connection being cut first on a Mac.
 
 ## [1.6.0] - 2026-12-12 - Your phone as a remote
@@ -116,7 +120,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...v1.4.0
