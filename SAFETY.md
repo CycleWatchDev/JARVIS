@@ -233,6 +233,10 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   one rule named `JARVIS-phone` through Windows' own admin prompt: incoming connections to the phone port
   only, from your home network (Private networks, local subnet) or from Tailscale addresses. Nothing else
   is opened, and you can delete the rule in Windows Defender Firewall at any time.
+- **The key stays in the page's link** (after the `#`, which is never sent), because an iPhone's
+  home-screen copy starts with empty storage and pairs itself from that link. It never leaves the phone;
+  anyone holding your unlocked phone could use JARVIS's page anyway. Remove the phone on the laptop and
+  the link stops working.
 - **No replays.** Every action carries a counter that must be higher than the last, so a recorded
   request can't be sent again.
 - **Only your own network.** Addresses from the internet are refused. On plain Wi-Fi, JARVIS only

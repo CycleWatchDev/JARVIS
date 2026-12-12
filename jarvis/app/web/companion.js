@@ -57,11 +57,13 @@
   let me = null;
   try { me = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { me = null; }
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("d") && h.get("k")) {
+  if (h.get("d") && h.get("k") && !(me && me.d === h.get("d") && me.k === h.get("k"))) {
     me = { d: h.get("d"), k: h.get("k"), c: Date.now() };     // the counter starts high and only goes up
     localStorage.setItem(STORE, JSON.stringify(me));
   }
-  if (location.hash) history.replaceState(null, "", location.pathname);   // the key leaves the address bar
+  // The key stays after the "#" (browsers never send that part). On an iPhone, a page added to the
+  // Home Screen gets its own storage, empty, and opens the link it was added from: without the key
+  // there, the home-screen JARVIS would start unpaired.
 
   function unpaired(why) {
     document.body.classList.add("unpaired");

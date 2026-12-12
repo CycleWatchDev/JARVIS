@@ -517,7 +517,11 @@ class Companion:
 
 def _handler(c: Companion):
     files = {"/": ("companion.html", "text/html; charset=utf-8"),
-             "/companion.js": ("companion.js", "text/javascript; charset=utf-8")}
+             "/companion.js": ("companion.js", "text/javascript; charset=utf-8"),
+             "/manifest.webmanifest": ("companion.webmanifest", "application/manifest+json"),   # the home-screen icon
+             "/apple-touch-icon.png": ("icon-180.png", "image/png"),
+             "/icon-192.png": ("icon-192.png", "image/png"),
+             "/icon-512.png": ("icon-512.png", "image/png")}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "JARVIS"

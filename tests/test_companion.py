@@ -338,6 +338,15 @@ def test_the_server_end_to_end(tmp_path, monkeypatch, addrs):
             assert r.headers["Referrer-Policy"] == "no-referrer"
         with urllib.request.urlopen(base + "/companion.js") as r:
             assert "__jarvisSign" in r.read().decode()
+        assert 'rel="apple-touch-icon" href="/apple-touch-icon.png"' in page and 'rel="manifest"' in page
+        with urllib.request.urlopen(base + "/manifest.webmanifest") as r:
+            m = json.loads(r.read())
+            assert m["short_name"] == "JARVIS" and "start_url" not in m and r.headers["Content-Type"] == "application/manifest+json"
+        for path, size in (("/apple-touch-icon.png", 180), ("/icon-192.png", 192), ("/icon-512.png", 512)):
+            with urllib.request.urlopen(base + path) as r:
+                data = r.read()
+                assert r.headers["Content-Type"] == "image/png" and data[:8] == b"\x89PNG\r\n\x1a\n"
+                assert int.from_bytes(data[16:20], "big") == size
         for path in ("/../settings.cfg", "/app.js", "/companion.json"):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(base + path)
@@ -407,7 +416,7 @@ def test_settings_turns_the_server_on_and_off(tmp_path):
 def test_the_phone_page_signs_and_never_uses_innerhtml():
     js = (WEB / "companion.js").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "eval(" not in js and "crypto.subtle" not in js
-    assert "X-Jarvis-Sig" in js and 'history.replaceState(null, "", location.pathname)' in js
+    assert "X-Jarvis-Sig" in js and "replaceState" not in js           # the home-screen copy needs the key in its link
     html = (WEB / "companion.html").read_text(encoding="utf-8")
     assert '<script src="companion.js"></script>' in html and "<script>" not in html
 
