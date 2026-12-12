@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-12 - Your phone as a remote
+
 ### Added
 - **Phone remote.** Tap **🎛 Remote** on your phone for play/pause, next and previous track, volume, the next and previous slide, and Lock. It can't type, click or unlock. Turn it off under **Pair your phone** on the laptop.
 - **Shared clipboard.** Tap **📋 Clipboard** on your phone to send text to the laptop's clipboard, or get the laptop's clipboard on your phone. The laptop notes each time, and JARVIS's private links and keys never leave it.
@@ -104,7 +106,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...v1.3.0

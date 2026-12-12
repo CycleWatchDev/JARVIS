@@ -129,6 +129,16 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 45 | On the Mac, open **This computer > Files** and click the phone button on a file. On the iPhone, tap the download button that appears. | "Sent to your phone" on the Mac. The iPhone downloads the same file. | |
 | 46 | Ask JARVIS on the Mac "send example.com to my phone". | It asks first ("send this link to your phone: …"). After Yes, a link appears on the phone. | |
 
+## New in 1.6.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 47 | On the paired iPhone, tap **🎛 Remote**. Start music on the Mac, then tap ⏯, 🔊 and 🔉. Open a Keynote or PowerPoint slideshow and tap **Slide ▶**. | Music pauses and plays, the volume changes, and the slide moves on. macOS may ask once to allow Accessibility for Python. | |
+| 48 | Tap **🔒 Lock the laptop**, then **OK**. | The Mac locks. | |
+| 49 | Tap **📋 Clipboard**, type "hello Mac" and tap **Send to laptop**, then press ⌘V in a note on the Mac. Copy some text on the Mac and tap **Get the laptop's**. | "hello Mac" pastes on the Mac. The Mac's text shows on the phone. | |
+| 50 | Move the Mac to a Wi-Fi network that isn't marked as home (a phone hotspot works), then open JARVIS on the iPhone on that same network. | The phone page says **Not home Wi-Fi** and how to fix it, and the box under the gauges on the Mac says "Your phone can't connect". After **Mark as home**, the phone reconnects by itself. | |
+| 51 | On the phone page, tap **Share from other apps** and follow the steps to make the Shortcut. Then share a photo from Photos with **Send to JARVIS**. | It's saved in **JARVIS From phone** on the Mac, and the photo waits above the box on the phone page. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the
