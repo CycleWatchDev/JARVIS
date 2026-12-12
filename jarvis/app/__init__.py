@@ -943,6 +943,39 @@ def wants_guide(text: str) -> bool:
     return bool(GUIDE_WORDS.match(str(text or "")))
 
 
+# "@" in the chat bar points JARVIS at one app, account, file or contact (app.js: mentions). The page
+# sends what was picked; a short note on the end of the message says what each one is, so JARVIS looks
+# in the right place instead of guessing. It only points: every safety rule still applies.
+MENTION_KINDS = {"app": "an app on this computer", "account": "a connected account",
+                 "file": "a recent file", "contact": "a contact"}
+
+
+def mention_note(text: str, mentions) -> str:
+    """' [@Spotify is an app on this computer; @Mum is a contact]' for the @ names still in the text."""
+    parts, seen = [], set()
+    for m in (mentions if isinstance(mentions, list) else [])[:8]:
+        if not isinstance(m, dict):
+            continue
+        name = " ".join(str(m.get("name") or "").replace("[", "").replace("]", "").split())[:80]
+        kind = m.get("kind")
+        if not name or kind not in MENTION_KINDS or name.casefold() in seen \
+                or ("@" + name).casefold() not in str(text or "").casefold():
+            continue
+        seen.add(name.casefold())
+        parts.append(f"@{name} is {MENTION_KINDS[kind]}")
+    return f" [{'; '.join(parts)}]" if parts else ""
+
+
+def connected_accounts() -> list[str]:
+    """The claude.ai connectors the user switched on for JARVIS (JARVIS_CONNECTORS), by name."""
+    out = []
+    for a in os.environ.get("JARVIS_CONNECTORS", "").split(","):
+        a = " ".join(a.replace("claude.ai", "").replace("claude_ai", "").replace("_", " ").split())
+        if a and a.lower() != "all" and a not in out:
+            out.append(a[:40])
+    return out[:30]
+
+
 def _version() -> str:
     from .. import __version__
     return __version__
@@ -1010,12 +1043,31 @@ class Api:
         from .songs import TIMING
         return TIMING.get(self._ui.prefs.values.get("song", "ignition"), TIMING["ignition"])
 
-    def submit(self, text: str) -> bool:
+    def submit(self, text: str, mentions=None) -> bool:
         text = " ".join(str(text or "").split())[:2000]
         if not text:
             return False
-        self._ui._submit_text(text)
+        self._ui._submit_text(text + mention_note(text, mentions))
         return True
+
+    def mentions(self) -> dict:
+        """What "@" can point at: names only, never paths or phone numbers."""
+        out: dict = {"apps": [], "accounts": connected_accounts(), "files": [], "contacts": []}
+        try:
+            from .system import apps
+            out["apps"] = sorted({str(a["name"]) for a in apps() if a.get("name")}, key=str.casefold)[:400]
+        except Exception:
+            pass
+        try:
+            from .system import recent_files
+            out["files"] = [str(f["name"]) for f in recent_files()][:30]
+        except Exception:
+            pass
+        try:
+            out["contacts"] = [c["name"] for c in self._ui.texting.contacts().get("contacts", []) if c.get("name")][:500]
+        except Exception:
+            pass
+        return out
 
     def stop(self) -> bool:
         self._ui._stop()

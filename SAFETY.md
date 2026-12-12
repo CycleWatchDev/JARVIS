@@ -215,3 +215,9 @@ logged as "text Mom", never their wording (`jarvis/safety_log.py`,
 - **Its report is the builder's words**, which JARVIS reports but doesn't follow (`build_status` counts
   as outside content).
 - `tests/test_bigtask.py` checks every one of these.
+
+## @ in the chat bar
+
+Typing `@` and picking an app, account, file or contact only tells JARVIS which one you mean. The page
+gets names only (no file paths or phone numbers), and a message with an @ goes through exactly the same
+rules as any other: JARVIS still asks before sending, deleting, running commands or changing settings.

@@ -184,10 +184,117 @@
     });
     if (items.some((b) => b.status === "working")) setTimeout(() => { if (panel === "builds") openPanel("builds", true); }, 5000);
   }
-  function send(v) {
+  function send(v, mentions) {
     if (state !== "idle" && state !== "offline") { api().queue_add(v); toast("JARVIS is busy, so that's queued next"); return; }
     if (SHOW_ME.test(v)) { toast("Guiding you on your screen. Say \"Hey Jarvis\" to stop."); api().shrink(); }
-    api().submit(v);
+    api().submit(v, mentions || []);
+  }
+
+  // ------------------------------------------------------------------ the + menu and @
+  // + picks what the next message is (an everyday chat, a hard question, a build, a lesson on your
+  // screen) and the model for it. The model buttons are the same setting as Settings > Brain. After
+  // sending, it goes back to Chat. "@" points JARVIS at one app, account, file or contact.
+  const MODES = [
+    { k: "chat", name: "Chat", sub: "Everyday questions and jobs", pref: "model", hint: "Ask JARVIS anything, or say “Hey Jarvis”" },
+    { k: "think", name: "Think hard", sub: "One hard question, with the most thinking", pref: "big_model", hint: "What should JARVIS think hard about?" },
+    { k: "build", name: "Build", sub: "A website, app, game or tool, made in your JARVIS Projects folder", pref: "big_model", hint: "What should JARVIS build?" },
+    { k: "show", name: "Show me how", sub: "JARVIS points at each step on your screen; you do it", pref: "model", hint: "What do you want to learn?" },
+  ];
+  const MODEL_CHOICES = [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]];
+  let askMode = "chat", mentionPicks = [];
+  const modeOf = (k) => MODES.find((m) => m.k === k) || MODES[0];
+  function setMode(k) {
+    askMode = modeOf(k).k;
+    $("askIn").placeholder = modeOf(k).hint;
+    $("modeChip").hidden = askMode === "chat";
+    $("modeChip").querySelector("span").textContent = modeOf(k).name;
+  }
+  function asMode(v) {                       // the words JARVIS already understands for each mode
+    if (askMode === "think") return /^think hard/i.test(v) ? v : "Think hard: " + v;
+    if (askMode === "build") return /^build mode/i.test(v) ? v : "Build mode: build me " + v.replace(/^(build( me)?|make( me)?)\s+/i, "");
+    if (askMode === "show") return SHOW_ME.test(v) ? v : "Show me how to " + v.replace(/^to\s+/i, "");
+    return v;
+  }
+  function drawPlus() {
+    const box = $("plusMenu"); box.textContent = "";
+    MODES.forEach((m) => {
+      const b = el("button", "pm-item" + (m.k === askMode ? " on" : "")); b.type = "button";
+      b.append(el("span", "t1", m.name), el("span", "t2", m.sub));
+      b.onclick = () => { setMode(m.k); box.classList.remove("open"); $("askIn").focus(); };
+      box.append(b);
+    });
+    const m = modeOf(askMode), big = m.pref === "big_model";
+    const row = el("div", "pm-model"); row.append(el("span", "t2", big ? "Model for big tasks" : "Model for everyday"));
+    const seg = el("div", "seg");
+    MODEL_CHOICES.forEach(([v, t]) => {
+      const b = el("button", prefs[m.pref] === v ? "on" : "", t); b.type = "button";
+      b.onclick = async () => { await setPref(m.pref, v); drawPlus(); toast(t + (big ? " for big tasks" : " for everyday answers")); };
+      seg.append(b);
+    });
+    row.append(seg); box.append(row);
+  }
+  function togglePlus() {
+    const box = $("plusMenu"); closeMentions();
+    if (box.classList.contains("open")) { box.classList.remove("open"); return; }
+    drawPlus(); box.classList.add("open");
+  }
+  const KIND_LABEL = { app: "App", account: "Account", file: "File", contact: "Contact" };
+  let mentionData = null, mentionAt = 0, mentionSel = 0, mentionHits = [];
+  async function mentionItems() {             // names only; fetched when you first type @, kept a minute
+    if (!mentionData || Date.now() - mentionAt > 60000) {
+      const d = (await api().mentions()) || {}; mentionAt = Date.now();
+      mentionData = [].concat((d.accounts || []).map((n) => ({ name: n, kind: "account" })),
+        (d.apps || []).map((n) => ({ name: n, kind: "app" })),
+        (d.contacts || []).map((n) => ({ name: n, kind: "contact" })),
+        (d.files || []).map((n) => ({ name: n, kind: "file" })));
+    }
+    return mentionData;
+  }
+  function mentionQuery() {                   // the words after an @ just before the cursor, or null
+    const inp = $("askIn"); const m = inp.value.slice(0, inp.selectionStart).match(/(^|\s)@([^@]{0,40})$/);
+    return m ? m[2] : null;
+  }
+  async function updateMentions() {
+    const q = mentionQuery();
+    if (q === null) { closeMentions(); return; }
+    const items = await mentionItems(), ql = q.toLowerCase();
+    if (mentionQuery() !== q) return;          // you kept typing while the list loaded
+    const starts = items.filter((i) => i.name.toLowerCase().startsWith(ql)).sort((a, b) => a.name.length - b.name.length);
+    const within = items.filter((i) => !i.name.toLowerCase().startsWith(ql) && i.name.toLowerCase().includes(ql));
+    mentionHits = starts.concat(within).slice(0, 8);
+    if (!mentionHits.length) { closeMentions(); return; }
+    mentionSel = 0; $("plusMenu").classList.remove("open"); drawMentions();
+  }
+  function drawMentions() {
+    const box = $("mentionList"); box.textContent = "";
+    mentionHits.forEach((it, i) => {
+      const b = el("button", "pm-item" + (i === mentionSel ? " on" : "")); b.type = "button";
+      b.setAttribute("role", "option");
+      b.append(el("span", "t1", it.name), el("span", "kind", KIND_LABEL[it.kind]));
+      b.onmousedown = (e) => { e.preventDefault(); pickMention(it); };
+      box.append(b);
+    });
+    box.classList.add("open");
+  }
+  function closeMentions() { $("mentionList").classList.remove("open"); mentionHits = []; }
+  function pickMention(it) {
+    const inp = $("askIn"), pos = inp.selectionStart;
+    const before = inp.value.slice(0, pos).replace(/@([^@]{0,40})$/, "@" + it.name + " ");
+    inp.value = before + inp.value.slice(pos);
+    inp.setSelectionRange(before.length, before.length);
+    if (!mentionPicks.some((m) => m.name === it.name)) mentionPicks.push(it);
+    closeMentions(); inp.focus();
+  }
+  function mentionKeys(e) {
+    if (!$("mentionList").classList.contains("open")) {
+      if (e.key === "Escape" && $("plusMenu").classList.contains("open")) { e.stopPropagation(); $("plusMenu").classList.remove("open"); }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      mentionSel = (mentionSel + (e.key === "ArrowDown" ? 1 : -1) + mentionHits.length) % mentionHits.length; drawMentions();
+    } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mentionHits[mentionSel]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMentions(); }
   }
   function addMsg(who, text) {
     const box = $("chat");
@@ -1218,8 +1325,19 @@
       if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { api().stop(); return; }
       const v = $("askIn").value.trim();
       if (!v) return;
-      send(v);
-      $("askIn").value = "";
+      const picked = mentionPicks.filter((m) => v.toLowerCase().includes("@" + m.name.toLowerCase()));
+      send(asMode(v), picked);
+      if (askMode === "build") toast("JARVIS will ask you before it starts.");
+      $("askIn").value = ""; mentionPicks = []; closeMentions(); $("plusMenu").classList.remove("open");
+      setMode("chat");
+    });
+    $("plus").onclick = togglePlus;
+    $("modeChip").onclick = () => { setMode("chat"); $("askIn").focus(); };
+    $("askIn").addEventListener("keydown", mentionKeys);
+    $("askIn").addEventListener("input", updateMentions);
+    $("askIn").addEventListener("blur", () => setTimeout(closeMentions, 150));
+    document.addEventListener("mousedown", (e) => {
+      if (!e.target.closest("#plusMenu, #plus")) $("plusMenu").classList.remove("open");
     });
     $("send").addEventListener("click", (e) => {
       if (state !== "idle" && state !== "offline" && !$("askIn").value.trim()) { e.preventDefault(); api().stop(); }
@@ -1252,7 +1370,8 @@
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
       else if (e.key === "Escape") {
-        if ($("palette").classList.contains("open")) closePalette();
+        if ($("plusMenu").classList.contains("open")) $("plusMenu").classList.remove("open");
+        else if ($("palette").classList.contains("open")) closePalette();
         else if ($("modal").classList.contains("open")) $("mNo").click();
         else if (state !== "idle" && state !== "offline") api().stop();
         else if (panel) closePanel();

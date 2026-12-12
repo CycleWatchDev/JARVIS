@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **The + button** next to the chat bar: choose Chat, Think hard, Build or Show me how for your next message, and the model for it (Sonnet, Opus or Fable, the same setting as Settings > Brain). It goes back to Chat after sending.
+- **@ in the chat bar** points JARVIS at one app, connected account, recent file or contact (type `@` and pick), so it goes straight to the right place. It only points: every safety rule still applies.
+
 ## [1.2.0] - 2026-12-11 - Big task mode
 
 ### Added

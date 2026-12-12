@@ -73,9 +73,13 @@
     <div id="chat"></div>
     <div class="hint" id="hint"></div>
     <form class="askbar" id="ask" autocomplete="off">
+      <button type="button" class="round" id="plus" title="Choose what to do, and the model" aria-label="Modes and model"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button type="button" class="mode-chip" id="modeChip" title="Back to Chat" hidden><span></span><b>×</b></button>
       <input id="askIn" placeholder="Ask JARVIS anything, or say “Hey Jarvis”" spellcheck="true">
       <button type="button" class="round" id="mic" title="Talk (Ctrl+Alt+J)"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button type="submit" class="round primary" id="send" title="Send"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+      <div class="pop" id="plusMenu"></div>
+      <div class="pop" id="mentionList" role="listbox" aria-label="Point JARVIS at"></div>
     </form>
   </main>
 
