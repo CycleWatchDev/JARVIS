@@ -125,6 +125,8 @@ def project_folder(name: str, root: Path | None = None) -> Path:
 
 def inside(path: str | os.PathLike, folder: Path) -> bool:
     """Is `path` (relative paths count from the folder) really inside `folder`, links resolved?"""
+    if re.match(r"^[A-Za-z]:", str(path)) and sys.platform != "win32":
+        return False                     # "C:/..." on a Mac: a Windows path, never part of the project
     try:
         p = Path(path)
         p = p if p.is_absolute() else folder / p
