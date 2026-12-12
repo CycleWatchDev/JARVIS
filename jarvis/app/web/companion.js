@@ -93,7 +93,7 @@
   }
 
   // ---------------------------------------------------------------- the page
-  let since = 0, timer = null, answered = null, session = null;
+  let since = 0, timer = null, answered = null, session = null, secureUrl = "", speakNext = false;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   function banner(text) { $("banner").textContent = text || ""; $("banner").classList.toggle("show", !!text); }
   function addMsg(who, text) {
@@ -146,7 +146,15 @@
       const box = addMsg(m.who === "you" ? "you" : "jarvis", m.text);
       if (m.file) box.append(fileButton(m.file));
       if (m.link) box.append(linkButton(m.link));
+      if (m.who !== "you") {
+        const s = el("button", "say", "🔊"); s.type = "button"; s.setAttribute("aria-label", "Read it out");
+        s.onclick = () => { audio(); say(m.text, s); };
+        box.append(el("br"), s);
+        if (speakNext) { speakNext = false; say(m.text, s); }     // you asked out loud: JARVIS answers out loud
+      }
     });
+    secureUrl = d.secure || "";
+    $("secureCard").hidden = !secureUrl || window.isSecureContext;
     const q = d.question;
     $("question").classList.toggle("show", !!q && q.id !== answered);
     if (q) $("qText").textContent = "Allow: " + q.text + "?", $("question").dataset.id = q.id;
@@ -217,6 +225,139 @@
     sending = false; drawTray();
     poll();
   }
+  // ---------------------------------------------------------------- talking (hold 🎙) and listening
+  // The phone records while you hold 🎙 (or from one tap to the next), the laptop writes down the words,
+  // and they go to JARVIS like a typed message. Phones only allow the microphone on https pages.
+  let rec = null, downAt = 0, recTimer = null, actx = null, playing = null;
+  function audio() {               // made during a tap, so the phone lets JARVIS's answer play later
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+    } catch (e) { actx = null; }
+    return actx;
+  }
+  function micUi(state) {
+    $("mic").classList.toggle("rec", state === "rec"); $("mic").classList.toggle("wait", state === "wait");
+    $("listening").classList.toggle("show", state === "rec");
+  }
+  async function startRec() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !window.MediaRecorder) {
+      banner(secureUrl ? "Talking needs the secure address: tap “Switch to the secure address” above."
+        : "Talking needs the laptop's secure address. On the laptop, switch on HTTPS in Tailscale, then pair this phone again.");
+      return;
+    }
+    audio();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { banner("JARVIS can't use the microphone. Allow it for this page (Settings › Apps › Safari › Microphone), then try again."); return; }
+    const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+    const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined), parts = [];
+    r.ondataavailable = (ev) => { if (ev.data && ev.data.size) parts.push(ev.data); };
+    r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); hear(new Blob(parts, { type: r.mimeType || "audio/mp4" })); };
+    rec = r; r.start(); downAt = Date.now(); micUi("rec"); banner("");
+    recTimer = setTimeout(stopRec, 60000);                    // one minute at most
+  }
+  function stopRec() {
+    clearTimeout(recTimer);
+    if (rec && rec.state === "recording") { rec.stop(); micUi("wait"); }
+    rec = null;
+  }
+  async function hear(blob) {
+    try {
+      if (blob.size < 1500) { banner("Hold 🎙 while you speak."); return; }
+      const r = await api("/api/voice", null, false, new Uint8Array(await blob.arrayBuffer()));
+      if (!r.ok) { banner(r.error); return; }
+      speakNext = true;
+      await send(r.text);
+    } catch (e) { banner(e.message); }
+    finally { micUi(""); }
+  }
+  async function say(text, btn) {
+    const ctx = audio();
+    if (!ctx || !text) return;
+    if (btn) btn.textContent = "…";
+    try {
+      const r = await signed("/api/speak", utf8(JSON.stringify({ text })), "application/json");
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || "JARVIS's voice isn't available right now.");
+      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+      if (playing) { try { playing.stop(); } catch (e) { /* already ended */ } }
+      playing = ctx.createBufferSource(); playing.buffer = buf; playing.connect(ctx.destination); playing.start();
+    } catch (e) { banner(e.message); }
+    if (btn) btn.textContent = "🔊";
+  }
+
+  // ---------------------------------------------------------------- notifications and the morning brief
+  const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const label12 = (t) => { const [h, m] = t.split(":").map(Number); return ((h + 11) % 12 + 1) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
+  function notifyHint(t) { $("notifyHint").textContent = t || ""; }
+  async function worker() {
+    if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
+    try { await navigator.serviceWorker.register("/sw.js"); return await navigator.serviceWorker.ready; } catch (e) { return null; }
+  }
+  async function drawNotify() {
+    let info;
+    try { info = await api("/api/brief_get", {}); } catch (e) { $("notifyState").textContent = e.message; return; }
+    const sel = $("briefTime");
+    if (!sel.options.length) info.times.forEach((t) => sel.append(new Option(label12(t), t)));
+    sel.value = info.time; $("briefOn").checked = info.on;
+    const btn = $("notifyBtn"), can = window.isSecureContext && "PushManager" in window && "Notification" in window;
+    let state;
+    if (!window.isSecureContext) state = "Notifications need the laptop's secure address" + (secureUrl ? ": tap “Switch to the secure address” above." : " (HTTPS in Tailscale).");
+    else if (!can) state = /iPhone|iPad/.test(navigator.userAgent) && !standalone()
+      ? "On iPhone, notifications work from the Home Screen: tap Share › Add to Home Screen, open JARVIS from there, and turn them on here."
+      : "This browser can't show notifications.";
+    else if (!info.allowed) state = "Phone notifications are turned off on the laptop (Pair your phone, under the gauges).";
+    else if (!info.push_ready) state = "The laptop can't send notifications yet (run Setup JARVIS again).";
+    else state = info.push ? "On: reminders, finished builds, JARVIS's questions and answers while this page is closed, and the morning brief." : "Off.";
+    $("notifyState").textContent = state;
+    btn.disabled = !can || !info.allowed || !info.push_ready;
+    btn.textContent = info.push ? "Turn off" : "Turn on notifications";
+    btn.dataset.on = info.push ? "1" : "";
+    $("notifyTest").disabled = !info.push;
+  }
+  async function notifyToggle() {
+    const btn = $("notifyBtn");
+    notifyHint("");
+    try {
+      if (btn.dataset.on) {
+        const reg = await worker(), sub = reg && await reg.pushManager.getSubscription();
+        if (sub) await sub.unsubscribe();
+        await api("/api/push_off", {});
+      } else {
+        const perm = await Notification.requestPermission();         // first, straight from the tap
+        if (perm !== "granted") { notifyHint("Notifications are blocked for JARVIS. Allow them in the phone's Settings › Notifications › JARVIS."); return; }
+        const key = await api("/api/push_key", {});
+        if (!key.ok) { notifyHint(key.error); return; }
+        const reg = await worker();
+        if (!reg) { notifyHint("This phone couldn't set up notifications. Try again from the Home Screen JARVIS."); return; }
+        const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(key.key) });
+        const r = await api("/api/push_on", { sub: sub.toJSON() });
+        if (!r.ok) { notifyHint(r.error); return; }
+        const t = await api("/api/push_test", {});
+        notifyHint(t.ok ? "Done. A test notification is on its way." : t.error);
+      }
+    } catch (e) { notifyHint(e.message); }
+    drawNotify();
+  }
+  async function briefSave() {
+    try {
+      const r = await api("/api/brief_set", { on: $("briefOn").checked, time: $("briefTime").value });
+      notifyHint(r.ok ? ($("briefOn").checked ? "The brief comes every morning at " + label12($("briefTime").value) + "." : "Morning brief off.") : r.error);
+    } catch (e) { notifyHint(e.message); }
+  }
+
+  // iPhone photos are HEIC, which the laptop may not open: send a JPEG instead when the phone can make one.
+  async function jpegOf(f) {
+    if (!/^image\/hei[cf]/i.test(f.type) && !/\.hei[cf]$/i.test(f.name)) return f;
+    try {
+      const bmp = await createImageBitmap(f);
+      const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+      cv.getContext("2d").drawImage(bmp, 0, 0);
+      const blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.9));
+      return blob ? new File([blob], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
+    } catch (e) { return f; }
+  }
+
   // ---------------------------------------------------------------- the remote and the clipboard
   async function press(button) {
     if (button === "lock" && !confirm("Lock the laptop?")) return;
@@ -278,9 +419,12 @@
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
-    [["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"]].forEach(([label, card]) => {
+    [["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"], ["🔔 Notifications", "notifyCard"]].forEach(([label, card]) => {
       const b = el("button", "chip", label); b.type = "button";
-      b.onclick = () => { const c = $(card); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden); if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };
+      b.onclick = () => {
+        const c = $(card); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
+        if (!c.hidden) { c.scrollIntoView({ block: "nearest" }); if (card === "notifyCard") drawNotify(); }
+      };
       $("chips").append(b);
     });
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
@@ -292,7 +436,20 @@
       const b = el("button", "chip", s); b.type = "button"; b.onclick = () => send(s); $("chips").append(b);
     });
     $("ask").onsubmit = (e) => { e.preventDefault(); send($("askIn").value); };
-    $("pick").onchange = () => { tray = tray.concat(Array.from($("pick").files)).slice(0, 5); $("pick").value = ""; drawTray(); };
+    $("pick").onchange = async () => {
+      const picked = Array.from($("pick").files); $("pick").value = "";
+      tray = tray.concat(await Promise.all(picked.map(jpegOf))).slice(0, 5); drawTray();
+    };
+    $("mic").onpointerdown = (e) => { e.preventDefault(); if (rec) stopRec(); else startRec(); };
+    $("mic").onpointerup = () => { if (rec && Date.now() - downAt > 450) stopRec(); };   // held: let go to send
+    $("mic").oncontextmenu = (e) => e.preventDefault();
+    $("secureGo").onclick = () => { if (secureUrl) location.href = secureUrl + "#d=" + encodeURIComponent(me.d) + "&k=" + encodeURIComponent(me.k); };
+    $("notifyBtn").onclick = notifyToggle;
+    $("notifyTest").onclick = () => api("/api/push_test", {}).then((r) => notifyHint(r.ok ? "Sent. It should show in a few seconds." : r.error), (e) => notifyHint(e.message));
+    $("briefOn").onchange = briefSave;
+    $("briefTime").onchange = briefSave;
+    $("briefNow").onclick = () => api("/api/brief_now", {}).then(poll, (e) => notifyHint(e.message));
+    if (window.isSecureContext) worker();
     $("qYes").onclick = () => answer(true);
     $("qNo").onclick = () => answer(false);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

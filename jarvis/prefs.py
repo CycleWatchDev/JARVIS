@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .brief import TIMES as BRIEF_TIMES
+
 log = logging.getLogger(__name__)
 
 
@@ -133,6 +135,9 @@ SPEC: dict[str, Any] = {
     "phone_screen": Bool(True),           # a paired phone may ask for a snapshot of the screen
     "phone_remote": Bool(True),           # a paired phone's remote: media keys, volume, slides, Lock
     "phone_clipboard": Bool(True),        # a paired phone may copy text to and from the clipboard
+    "phone_notifications": Bool(True),    # notifications on phones that turned them on (Web Push)
+    "morning_brief": Bool(False),         # the morning brief on the phone (☀️ on the phone page)
+    "morning_brief_time": Choice("07:00", BRIEF_TIMES),
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
 }
 

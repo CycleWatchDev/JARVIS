@@ -148,6 +148,12 @@ def look(it: dict) -> list[dict]:
     if it["kind"] == "photo":
         try:
             from PIL import Image
+            if p.suffix.lower() in (".heic", ".heif"):
+                try:                              # optional: pip install pillow-heif opens iPhone photos
+                    import pillow_heif
+                    pillow_heif.register_heif_opener()
+                except ImportError:
+                    pass
             with Image.open(p) as img:
                 img = img.convert("RGB")
                 img.thumbnail((MAX_SIDE, MAX_SIDE))

@@ -185,7 +185,8 @@ def run_voice(cfg, store, args) -> int:
                 if hasattr(hud, "attach"):
                     hud.attach(state["bridge"], asyncio.get_running_loop())
                 from .companion import start_companion     # JARVIS on your phone (the phone box in the app)
-                state["companion"] = start_companion(j, state["bridge"], hud, prefs, cfg.data_dir)
+                state["companion"] = start_companion(j, state["bridge"], hud, prefs, cfg.data_dir, ears=ears,
+                                                     whisper=args.whisper, planner=planner, address=address)
                 if hasattr(hud, "attach_companion"):
                     hud.attach_companion(state["companion"])
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)

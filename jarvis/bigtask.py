@@ -412,6 +412,11 @@ def _notify(title: str, message: str) -> None:
         plat.notify(title, message)
     except Exception:
         pass
+    try:
+        from .companion import notify_phones          # and on the phone, if it turned notifications on
+        notify_phones(title, message, "build")
+    except Exception:
+        pass
 
 
 def start(builds: Builds, build: dict, **kw) -> None:

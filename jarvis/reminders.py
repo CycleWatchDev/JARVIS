@@ -32,6 +32,11 @@ class Notifier:
                 platform.notify(title[:64], body[:250])
             except Exception as exc:  # no desktop backend available
                 log.debug("desktop notification unavailable: %s", exc)
+        try:
+            from .companion import notify_phones      # the paired phones that turned notifications on
+            notify_phones(title, body, "reminder")
+        except Exception as exc:
+            log.debug("phone notification unavailable: %s", exc)
         if self.cfg.ntfy_topic:
             try:
                 requests.post(f"https://ntfy.sh/{self.cfg.ntfy_topic}", data=body.encode(),

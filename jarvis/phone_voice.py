@@ -1,0 +1,54 @@
+"""Talking to JARVIS from the phone (used by companion.py).
+
+The phone records while you hold 🎙 and sends the clip to the laptop as one signed request. The laptop
+turns it into text with the same speech model voice mode uses (on the laptop: nothing goes to the
+internet), and the phone sends that text as an ordinary message: the same path, the same safety rules as
+typing it. The clip itself is never saved.
+
+JARVIS's answer can be read out on the phone in his own voice (the Ryan voice, made the same way as on
+the laptop)."""
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+import threading
+
+log = logging.getLogger("jarvis.phone_voice")
+
+MAX_CLIP = 2 * 1024 * 1024           # about four minutes of phone audio; the page stops at one minute
+MAX_SPEAK = 1500                     # characters read out at once
+_lock = threading.Lock()             # one phone clip at a time
+
+
+def transcribe(data: bytes, model) -> str:
+    """The words in a phone recording (mp4/AAC from an iPhone, webm/Opus from Android)."""
+    from faster_whisper.audio import decode_audio
+    audio = decode_audio(io.BytesIO(data), sampling_rate=16000)
+    if audio.size < 16000 * 0.3:
+        return ""
+    with _lock:
+        segs, _ = model.transcribe(audio, language="en", vad_filter=True,
+                                   initial_prompt="Jarvis, Schoology, assignment, homework.")
+        return " ".join(s.text.strip() for s in segs).strip()
+
+
+def speech(text: str, voice: str | None = None) -> bytes:
+    """JARVIS's voice saying text, as MP3 (b'' when it can't be made, such as with no internet)."""
+    from .voice import VOICE, speakable
+    words = speakable(str(text or ""))[:MAX_SPEAK].strip()
+    if not words:
+        return b""
+    import edge_tts
+
+    async def go() -> bytes:
+        buf = bytearray()
+        async for chunk in edge_tts.Communicate(words, voice or VOICE).stream():
+            if chunk.get("type") == "audio":
+                buf.extend(chunk["data"])
+        return bytes(buf)
+    try:
+        return asyncio.run(go())
+    except Exception as exc:
+        log.warning("phone voice unavailable: %s", type(exc).__name__)
+        return b""

@@ -81,7 +81,7 @@
   .msg .get { display: block; margin-top: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-hi); color: var(--cyan-hi); font-size: 14px; text-align: left; text-decoration: none; }
   .msg img { display: block; width: 100%; margin-top: 8px; border-radius: 10px; border: 1px solid var(--line); }
   .msg.shot { max-width: 100%; }
-  form input { flex: 1; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); outline: 0; font-size: 16px; }
+  form input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); outline: 0; font-size: 16px; }
   form button { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; font-size: 20px; font-weight: 700; }
   #unpaired { display: none; text-align: center; padding: 40px 24px; }
   #unpaired h1 { font: 600 18px var(--mono); letter-spacing: .2em; color: var(--cyan-hi); }
@@ -89,6 +89,17 @@
   body.unpaired main, body.unpaired form { display: none; }
   body.unpaired #unpaired { display: block; }
   .note { font-size: 12px; color: var(--faint); text-align: center; }
+  .cardtext { margin: 6px 0 12px; font-size: 14px; color: var(--text); }
+  .mic { touch-action: none; user-select: none; -webkit-user-select: none; color: var(--text); }
+  .mic.rec { border-color: var(--red); background: rgba(255, 98, 110, .22); animation: pulse 1s infinite; }
+  .mic.wait { opacity: .5; }
+  #listening { display: none; text-align: center; font: 600 12px var(--mono); letter-spacing: .1em; color: #ffd5d9; padding: 0 14px 4px; text-transform: uppercase; }
+  #listening.show { display: block; }
+  .msg .say { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+  .check input { width: 20px; height: 20px; accent-color: var(--cyan); }
+  select { font: inherit; color: var(--text); background: rgba(4, 16, 24, .9); border: 1px solid var(--line-hi); border-radius: 10px; padding: 6px 8px; }
+  .btn:disabled { opacity: .45; }
 </style>
 </head>
 <body>
@@ -100,6 +111,12 @@
   </section>
   <main>
     <div class="card banner" id="banner"></div>
+    <div class="card" id="secureCard" hidden>
+      <div class="label">Secure address</div>
+      <p class="cardtext">To talk to JARVIS and get notifications, switch to the laptop's secure address. It works anywhere, as long as Tailscale is on.</p>
+      <button class="btn yes" id="secureGo" type="button" style="width:100%">🔒 Switch to the secure address</button>
+      <div class="hint">Then tap Share › Add to Home Screen, and delete the old JARVIS icon. If it opens inside the JARVIS icon, tap the Safari button first.</div>
+    </div>
     <div class="card" id="question">
       <div class="label">JARVIS asks</div>
       <div class="q" id="qText"></div>
@@ -127,6 +144,15 @@
       <div class="row"><button class="btn" id="clipGet" type="button">Get the laptop's</button><button class="btn yes" id="clipSet" type="button">Send to laptop</button></div>
       <div class="hint" id="clipHint"></div>
     </div>
+    <div class="card" id="notifyCard" hidden>
+      <div class="label">Notifications</div>
+      <p class="cardtext" id="notifyState">Checking…</p>
+      <div class="row"><button class="btn" id="notifyTest" type="button">Send a test</button><button class="btn yes" id="notifyBtn" type="button">Turn on notifications</button></div>
+      <div class="label" style="margin-top:16px">☀️ Morning brief</div>
+      <label class="check"><input type="checkbox" id="briefOn" aria-label="Morning brief on"> Every morning at <select id="briefTime" aria-label="Morning brief time"></select></label>
+      <button class="btn" id="briefNow" type="button" style="width:100%;margin-top:10px">Brief me now</button>
+      <div class="hint" id="notifyHint"></div>
+    </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
     <div class="card" id="shareCard" hidden>
       <div class="label">Share from other apps</div>
@@ -143,9 +169,11 @@
     <div class="note">Messages only. Anything that sends, deletes or changes something still needs your yes. <button type="button" class="linkish" id="shareOpen">Share from other apps</button></div>
   </main>
   <div id="tray"></div>
+  <div id="listening">Listening… let go (or tap 🎙) to send</div>
   <form id="ask" autocomplete="off">
     <label class="clip" for="pick" aria-label="Attach a photo, file or video">📎</label>
     <input type="file" id="pick" multiple hidden>
+    <button type="button" class="clip mic" id="mic" aria-label="Hold to talk to JARVIS">🎙️</button>
     <input id="askIn" placeholder="Ask JARVIS…" enterkeyhint="send" maxlength="500" aria-label="Message to JARVIS">
     <button type="submit" aria-label="Send">→</button>
   </form>

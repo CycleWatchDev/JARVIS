@@ -287,3 +287,29 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   isn't marked as home, a phone still gets the page itself, which is the same for everyone and holds
   nothing private, so it can say what's wrong. Every request still needs a home network and the phone's key.
 
+## Talking from the phone, notifications, and the morning brief
+
+- **The secure address is Tailscale's.** With HTTPS switched on in the user's Tailscale account,
+  `tailscale cert` gets a real certificate for the laptop's Tailscale name. Only devices in that Tailscale
+  account can reach the name. The certificate and its key stay in JARVIS's data folder (`phone-tls`) and
+  are never attached, sent or read out. The name itself appears in public certificate logs, like every
+  HTTPS site's; nothing else does. The same port still answers plain HTTP for home Wi-Fi, with the same
+  rules as before.
+- **Moving to the secure address keeps the key off the network.** "Switch to the secure address" opens
+  the new address with this phone's key after the "#", which browsers never send.
+- **Talking is typing.** A recording is one signed request (up to 2 MB). The laptop turns it into words
+  with the local speech model and never saves the audio. The phone then sends those words as an ordinary
+  message: the same path, the same "Shall I?" questions. Reading answers aloud sends only JARVIS's own
+  answer text to the voice service the laptop already uses for his voice.
+- **Notifications are encrypted for one phone.** A phone that turns them on gives the laptop its push
+  address and keys. Each notification is encrypted for that phone alone (RFC 8291), so Apple's push
+  service carries it without being able to read it, and is signed with the laptop's own key (VAPID). Only
+  addresses at the known push services (Apple, Google, Mozilla, Microsoft) are accepted, so a phone can't
+  make the laptop send requests anywhere else. A phone that turns them off, or is removed, is forgotten.
+  "Notifications on my phone" on the laptop turns them all off.
+- **What a notification can say.** Reminder and build titles, JARVIS's questions ("Allow send the essay
+  to Dana?"), his short answers while the page is closed, and the morning brief. Answering a question
+  still happens in the page, with the phone's key; a notification can't say yes.
+- **The morning brief only reads.** It's made from JARVIS's own copy of the calendar and the HUD's
+  weather. It's off until switched on, comes at most once a day, and is skipped if the laptop wakes more
+  than three hours late.

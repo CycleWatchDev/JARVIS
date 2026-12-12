@@ -21,6 +21,8 @@ How it stays safe:
     look at them only through attachments.py. "Show me the screen" sends a snapshot only to a paired
     phone, and the laptop shows that it happened. Sending a file or link to the phone is a JARVIS
     tool that asks first, every time; or a click on a file in the laptop app.
+  * Over Tailscale with HTTPS switched on, the page has a secure address (phone_tls.py), which iPhones
+    need before they allow the microphone (phone_voice.py) and notifications (phone_push.py).
 
 State lives in companion.json in JARVIS's data folder: the paired phones (with their keys), and the
 networks you've marked as home.
@@ -45,6 +47,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from .phone_tls import PhoneTLS, wrap_if_tls
 
 log = logging.getLogger(__name__)
 
@@ -254,6 +258,13 @@ class Companion:
         self.outbox: dict[str, dict] = {}        # files sent to the phone, by id
         self.server: ThreadingHTTPServer | None = None
         self.error = ""
+        self.tls = PhoneTLS(self.data_dir)       # the secure address over Tailscale, once it's switched on
+        self.whisper = None                      # () -> the speech model, for talking from the phone
+        self.planner = None                      # JARVIS's calendar copy, for the morning brief
+        self.address = "sir"
+        self._vapid = None
+        self._weather = None
+        self._stop = threading.Event()
 
     # --- stored state --------------------------------------------------------------------------
     def _load(self) -> dict:
@@ -261,10 +272,11 @@ class Companion:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(d, dict):
                 return {"devices": [x for x in d.get("devices", []) if isinstance(x, dict)],
-                        "networks": [x for x in d.get("networks", []) if isinstance(x, dict)]}
+                        "networks": [x for x in d.get("networks", []) if isinstance(x, dict)],
+                        "brief_day": str(d.get("brief_day") or "")}       # the day the morning brief last came
         except (OSError, ValueError):
             pass
-        return {"devices": [], "networks": []}
+        return {"devices": [], "networks": [], "brief_day": ""}
 
     def _save(self, d: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -286,7 +298,9 @@ class Companion:
     def pair(self) -> dict:
         """A new key for one phone, shown as a QR code until the phone first uses it."""
         from .qr import matrix
-        links = [(label, f"http://{(local_name(ip) if label == 'Home Wi-Fi' else '') or ip}:{port()}/")
+        secure = self.tls.url(port())
+        links = [(label, secure if secure and client_kind(ip) == "tailscale" else
+                  f"http://{(local_name(ip) if label == 'Home Wi-Fi' else '') or ip}:{port()}/")
                  for label, ip in addresses()]
         if not links:
             return {"ok": False, "error": "This laptop isn't on a home network or Tailscale right now."}
@@ -364,7 +378,8 @@ class Companion:
         return {"running": self.running, "port": port(), "error": self.error,
                 "network": {"id": net_id, "label": label, "home": self.on_home_network()},
                 "networks": self.networks(), "devices": self.devices(),
-                "connected": self.connected(), "firewall": self.firewall(), "blocked": self.blocked()}
+                "connected": self.connected(), "firewall": self.firewall(), "blocked": self.blocked(),
+                "secure": self.tls.url(port()), "secure_why": self.tls.error}
 
     def connected(self) -> bool:
         return self._now() - self.last_seen < 30
@@ -433,9 +448,9 @@ class Companion:
             return {"id": dev["id"], "name": dev["name"]}, 200, ""
 
     # --- what the phone can do -----------------------------------------------------------------
-    def handle(self, path: str, req: dict, phone: dict) -> dict:
+    def handle(self, path: str, req: dict, phone: dict, secure: bool = False) -> dict:
         if path == "/api/poll":
-            return self.poll(req.get("since"), phone)
+            return self.poll(req.get("since"), phone, secure)
         if path == "/api/send":
             return self.send(req.get("text"), req.get("files"))
         if path == "/api/upload_start":
@@ -460,9 +475,23 @@ class Companion:
                 return {"ok": False}
         if path == "/api/hello":
             return {"ok": True, "name": phone["name"]}
+        if path == "/api/push_key":
+            return self.push_key()
+        if path == "/api/push_on":
+            return self.push_on(phone, req.get("sub"))
+        if path == "/api/push_off":
+            return self.push_off(phone)
+        if path == "/api/push_test":
+            return self.push_test(phone)
+        if path == "/api/brief_get":
+            return self.brief_get(phone)
+        if path == "/api/brief_set":
+            return self.brief_set(req.get("on"), req.get("time"))
+        if path == "/api/brief_now":
+            return self.brief_now()
         return {"ok": False, "error": "Unknown request."}
 
-    def poll(self, since=0, phone: dict | None = None) -> dict:
+    def poll(self, since=0, phone: dict | None = None, secure: bool = False) -> dict:
         try:
             since = int(since or 0)
         except (TypeError, ValueError):
@@ -481,7 +510,7 @@ class Companion:
         return {"ok": True, "session": self.session, "status": status, "working": self.working, "shared": waiting,
                 "messages": self._since(since),
                 "question": {"id": q["id"], "text": q["text"]} if q else None,
-                "builds": self.builds()}
+                "builds": self.builds(), "secure": "" if secure else self.tls.url(port())}
 
     def _since(self, since: int) -> list[dict]:
         with self.lock:
@@ -544,6 +573,8 @@ class Companion:
             try:
                 r = await self.bridge.run_task(full, source=Source("Phone", PHONE_NOTE, self.ask))
                 self._say("jarvis", r.get("summary") or "Done.")
+                if not self.looking():
+                    self.notify("JARVIS", r.get("summary") or "Done.", "reply")
             except Exception:
                 log.exception("phone task failed")
                 self._say("jarvis", "Something went wrong on the laptop, so that may not be done.")
@@ -639,7 +670,7 @@ class Companion:
     # The Shortcut can't sign requests, so each phone gets a separate share link. Its key can only save
     # files to the JARVIS From phone folder (and pass along a link or text to the phone page's box):
     # nothing reaches JARVIS until you ask about it on the phone. A new link replaces the old one.
-    def share_setup(self, phone: dict, host: str) -> dict:
+    def share_setup(self, phone: dict, host: str, secure: bool = False) -> dict:
         if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}(:\d{1,5})?", host or ""):
             host = f"{(addresses() or [('', '127.0.0.1')])[0][1]}:{port()}"
         token = secrets.token_urlsafe(24)
@@ -650,7 +681,7 @@ class Companion:
                 return {"ok": False, "error": "This phone isn't paired any more."}
             dev["share"] = hashlib.sha256(token.encode()).hexdigest()
             self._save(d)
-        return {"ok": True, "link": f"http://{host}/share/{token}"}
+        return {"ok": True, "link": f"{'https' if secure else 'http'}://{host}/share/{token}"}
 
     def share_device(self, token: str) -> dict | None:
         want = hashlib.sha256(str(token).encode()).hexdigest()
@@ -809,6 +840,8 @@ class Companion:
         fut = asyncio.get_running_loop().create_future()
         self._answers[qid] = fut
         self.question = {"id": qid, "text": description}
+        if not self.looking():
+            self.notify("JARVIS needs your OK", f"Allow {description}?", "ask")
         if self.hud is not None:
             try:
                 self.hud.set("confirm", f"Waiting for your phone: allow {description}?")
@@ -834,6 +867,218 @@ class Companion:
         self.loop.call_soon_threadsafe(settle)
         return True
 
+    def looking(self) -> bool:
+        """The phone page is open on a phone right now (it checks in every 1.5 seconds)."""
+        return self._now() - self.last_seen < 6
+
+    def _prefs(self):
+        return getattr(self.hud, "prefs", None)
+
+    def _pref(self, key: str, default=None):
+        prefs = self._prefs()
+        v = prefs.get(key) if prefs is not None else None
+        return default if v is None else v
+
+    # --- talking from the phone (phone_voice.py) -----------------------------------------------------
+    def voice(self, body: bytes) -> dict:
+        """A recording from the phone -> its words. The phone then sends them like a typed message."""
+        from . import phone_voice
+        model = None
+        try:
+            model = self.whisper() if self.whisper else None
+        except Exception as exc:
+            log.warning("phone voice: no speech model (%s)", type(exc).__name__)
+        if model is None:
+            return {"ok": False, "error": "Talking from the phone needs the speech model, which comes with voice "
+                                          "mode on the laptop. Type instead for now."}
+        try:
+            text = phone_voice.transcribe(body, model)
+        except Exception as exc:
+            log.warning("phone voice: couldn't read the recording (%s)", type(exc).__name__)
+            return {"ok": False, "error": "The laptop couldn't play that recording. Try again."}
+        if not text:
+            return {"ok": False, "error": "I didn't catch that. Hold 🎙 while you speak, and try again."}
+        return {"ok": True, "text": text[:500]}
+
+    def speak(self, text) -> bytes:
+        from . import phone_voice
+        return phone_voice.speech(str(text or ""))
+
+    # --- notifications (phone_push.py) ---------------------------------------------------------------
+    def vapid(self):
+        from . import phone_push
+        if self._vapid is None and phone_push.available():
+            with self.lock:
+                if self._vapid is None:
+                    self._vapid = phone_push.Vapid(self.data_dir / "phone-push.pem")
+        return self._vapid
+
+    def push_key(self) -> dict:
+        v = self.vapid()
+        if v is None:
+            return {"ok": False, "error": "Notifications need the cryptography package on the laptop "
+                                          "(run Setup JARVIS again)."}
+        return {"ok": True, "key": v.public}
+
+    def push_on(self, phone: dict, sub) -> dict:
+        from . import phone_push
+        clean = phone_push.valid_subscription(sub)
+        if clean is None:
+            return {"ok": False, "error": "This phone's notification address isn't one JARVIS knows."}
+        with self.lock:
+            d = self._load()
+            dev = next((x for x in d["devices"] if x.get("id") == phone.get("id")), None)
+            if dev is None:
+                return {"ok": False, "error": "This phone isn't paired any more."}
+            dev["push"] = clean
+            self._save(d)
+        self._laptop_note(f"{phone.get('name', 'Your phone')} turned on notifications")
+        return {"ok": True}
+
+    def push_off(self, phone: dict) -> dict:
+        with self.lock:
+            d = self._load()
+            for x in d["devices"]:
+                if x.get("id") == phone.get("id"):
+                    x.pop("push", None)
+            self._save(d)
+        return {"ok": True}
+
+    def push_test(self, phone: dict) -> dict:
+        sent = self._push([phone.get("id")], "JARVIS", "Notifications are on, sir. This is how they'll look.",
+                          "test", wait=True)
+        if not sent:
+            return {"ok": False, "error": "That notification didn't go out. Is the laptop online?"}
+        return {"ok": True}
+
+    def notify(self, title: str, body: str, tag: str = "") -> None:
+        """A notification on every phone that turned them on (unless the laptop's setting is off)."""
+        if not self._pref("phone_notifications", True):
+            return
+        with self.lock:
+            ids = [x["id"] for x in self._live(self._load()) if x.get("push")]
+        if ids:
+            self._push(ids, title, body, tag)
+
+    def _push(self, ids: list, title: str, body: str, tag: str, wait: bool = False) -> int:
+        from . import phone_push
+        v = self.vapid()
+        if v is None:
+            return 0
+        with self.lock:
+            subs = [(x["id"], x["push"]) for x in self._live(self._load()) if x.get("id") in ids and x.get("push")]
+        msg = {"title": str(title)[:60], "body": str(body)[:240], "tag": str(tag)[:20]}
+        done = []
+
+        def go():
+            for dev_id, sub in subs:
+                status = phone_push.send(sub, v, msg, urgency="high" if tag == "ask" else "normal")
+                if status in (404, 410):            # the phone turned them off, or JARVIS was removed
+                    with self.lock:
+                        d = self._load()
+                        for x in d["devices"]:
+                            if x.get("id") == dev_id:
+                                x.pop("push", None)
+                        self._save(d)
+                elif 200 <= status < 300:
+                    done.append(dev_id)
+                else:
+                    log.info("phone notification not sent (%s)", status)
+        if wait:
+            go()
+            return len(done)
+        threading.Thread(target=go, name="jarvis-push", daemon=True).start()
+        return len(subs)
+
+    # --- the morning brief (brief.py) ----------------------------------------------------------------
+    def brief_get(self, phone: dict) -> dict:
+        from .brief import TIMES
+        with self.lock:
+            dev = next((x for x in self._load()["devices"] if x.get("id") == phone.get("id")), {})
+        return {"ok": True, "on": bool(self._pref("morning_brief", False)),
+                "time": self._pref("morning_brief_time", "07:00"), "times": list(TIMES),
+                "push": bool(dev.get("push")), "push_ready": self.vapid() is not None,
+                "allowed": bool(self._pref("phone_notifications", True))}
+
+    def brief_set(self, on, when) -> dict:
+        from .brief import TIMES
+        prefs = self._prefs()
+        if prefs is None:
+            return {"ok": False, "error": "JARVIS's settings aren't ready yet."}
+        changes = {"morning_brief": on is True}
+        if when is not None:
+            if when not in TIMES:
+                return {"ok": False, "error": "Pick a time from the list."}
+            changes["morning_brief_time"] = when
+        for k, v in changes.items():
+            if hasattr(prefs, "set"):
+                prefs.set(k, v)
+            else:
+                prefs[k] = v
+        return {"ok": True}
+
+    def make_brief(self) -> tuple[str, str]:
+        from .brief import morning_brief
+        weather = None
+        city = self._pref("hud_city", "")
+        if city:
+            try:
+                if self._weather is None:
+                    from .hudmode import Weather
+                    self._weather = Weather()
+                weather = self._weather.get(city, self._pref("hud_units", "F"))
+            except Exception:
+                weather = None
+        return morning_brief(self.planner, weather, address=self.address)
+
+    def brief_now(self) -> dict:
+        short, text = self.make_brief()
+        self._say("jarvis", "☀️ " + text)
+        return {"ok": True}
+
+    def brief_due(self, now=None) -> bool:
+        """Time for today's brief: switched on, past its time (by under three hours), not sent today."""
+        from datetime import datetime, timedelta
+        if not self._pref("morning_brief", False):
+            return False
+        now = now or datetime.now()
+        try:
+            h, m = (int(x) for x in str(self._pref("morning_brief_time", "07:00")).split(":"))
+        except ValueError:
+            return False
+        at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        if not at <= now < at + timedelta(hours=3):
+            return False
+        with self.lock:
+            return self._load().get("brief_day") != now.strftime("%Y-%m-%d")
+
+    def send_brief(self, now=None) -> None:
+        from datetime import datetime
+        day = (now or datetime.now()).strftime("%Y-%m-%d")
+        with self.lock:
+            d = self._load()
+            d["brief_day"] = day
+            self._save(d)
+        short, text = self.make_brief()
+        self._say("jarvis", "☀️ " + text)
+        self.notify("☀️ Good morning", short + " Tap to read or hear it.", "brief")
+        log.info("morning brief sent")
+
+    def _upkeep(self) -> None:
+        """Every half minute while the page is on: the HTTPS certificate (checked every 6 hours) and the
+        morning brief."""
+        while not self._stop.is_set():
+            try:
+                self.tls.refresh()
+            except Exception:
+                log.exception("phone HTTPS check failed")
+            try:
+                if self.brief_due():
+                    self.send_brief()
+            except Exception:
+                log.exception("morning brief failed")
+            self._stop.wait(30)
+
     # --- the server ----------------------------------------------------------------------------
     @property
     def running(self) -> bool:
@@ -843,7 +1088,7 @@ class Companion:
         if self.server is not None:
             return True
         try:
-            self.server = ThreadingHTTPServer(("0.0.0.0", port()), _handler(self))
+            self.server = _Server(("0.0.0.0", port()), _handler(self), self.tls)
         except OSError as exc:
             self.error = f"Couldn't start on port {port()} ({exc.strerror or exc})."
             log.warning("phone page: %s", self.error)
@@ -853,6 +1098,8 @@ class Companion:
         global current
         current = self
         threading.Thread(target=self.server.serve_forever, name="jarvis-phone", daemon=True).start()
+        self._stop.clear()
+        threading.Thread(target=self._upkeep, name="jarvis-phone-upkeep", daemon=True).start()
         log.info("phone page on port %s", port())
         return True
 
@@ -860,6 +1107,7 @@ class Companion:
         global current
         if current is self:
             current = None
+        self._stop.set()
         srv, self.server = self.server, None
         if srv is not None:
             srv.shutdown()
@@ -867,6 +1115,32 @@ class Companion:
 
 
 current: Companion | None = None             # the running one, for JARVIS's send_to_phone tool
+
+
+def notify_phones(title: str, body: str, tag: str = "") -> None:
+    """A notification on the paired phones that turned them on (reminders, builds). Never raises."""
+    c = current
+    if c is not None:
+        try:
+            c.notify(title, body, tag)
+        except Exception:
+            log.exception("phone notification failed")
+
+
+class _Server(ThreadingHTTPServer):
+    """One port for both: HTTPS when a connection starts with a TLS handshake, else plain HTTP."""
+    daemon_threads = True
+
+    def __init__(self, addr, handler, tls: PhoneTLS):
+        self.tls = tls
+        super().__init__(addr, handler)
+
+    def process_request_thread(self, request, client_address):
+        sock = wrap_if_tls(request, self.tls.context)
+        if sock is None:
+            self.shutdown_request(request)
+            return
+        super().process_request_thread(sock, client_address)
 
 
 def build_tools() -> list:
@@ -902,6 +1176,7 @@ NOT_HOME = ("The laptop is on a Wi-Fi network that isn't marked as home. On the 
 def _handler(c: Companion):
     files = {"/": ("companion.html", "text/html; charset=utf-8"),
              "/companion.js": ("companion.js", "text/javascript; charset=utf-8"),
+             "/sw.js": ("companion-sw.js", "text/javascript; charset=utf-8"),   # shows notifications
              "/manifest.webmanifest": ("companion.webmanifest", "application/manifest+json"),   # the home-screen icon
              "/apple-touch-icon.png": ("icon-180.png", "image/png"),
              "/icon-192.png": ("icon-192.png", "image/png"),
@@ -953,6 +1228,25 @@ def _handler(c: Companion):
         def _json(self, status: int, obj: dict) -> None:
             self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
+        @property
+        def secure(self) -> bool:
+            import ssl
+            return isinstance(self.connection, ssl.SSLSocket)
+
+        def _refuse(self, n: int, status: int, obj: dict) -> None:
+            """Says no to a body that's too big. A small one is read first: closing with it unread makes
+            some systems (macOS) cut the connection before the answer arrives."""
+            if 0 < n <= 4 * 1024 * 1024:
+                left = n
+                while left > 0:
+                    block = self.rfile.read(min(left, 256 * 1024))
+                    if not block:
+                        break
+                    left -= len(block)
+            else:
+                self.close_connection = True
+            self._json(status, obj)
+
         def do_GET(self):
             # The page and its icons hold nothing private (they're the same for everyone), so a phone on
             # this network gets them even when it isn't marked as home: a home-screen JARVIS then opens and
@@ -976,17 +1270,18 @@ def _handler(c: Companion):
             shared = re.fullmatch(r"/share/([A-Za-z0-9_-]{20,64})", path)
             if shared:
                 if not 0 < n <= MAX_SHARE:
-                    return self._json(400, {"ok": False, "error": f"Share up to {MAX_SHARE // (1024 * 1024)} MB at once. "
-                                                                  "For bigger files, use the 📎 in JARVIS."})
+                    return self._refuse(n, 400, {"ok": False, "error": f"Share up to {MAX_SHARE // (1024 * 1024)} MB at once. "
+                                                                       "For bigger files, use the 📎 in JARVIS."})
                 phone = c.share_device(shared.group(1))
                 if phone is None:
                     return self._json(401, {"ok": False, "error": "This share link isn't valid any more. Set it up again in JARVIS on your phone."})
                 body = self.rfile.read(n)
                 return self._json(200, c.share(phone, self.headers.get("Content-Type") or "", body))
             piece = re.fullmatch(r"/api/upload/([0-9a-f]{12})/(\d{1,10})", path)
-            limit = CHUNK if piece else MAX_BODY
+            from .phone_voice import MAX_CLIP
+            limit = CHUNK if piece else MAX_CLIP if path == "/api/voice" else MAX_BODY
             if not path.startswith("/api/") or not 0 <= n <= limit:
-                return self._json(400, {"ok": False, "error": "Bad request."})
+                return self._refuse(n, 400, {"ok": False, "error": "Bad request."})
             body = self.rfile.read(n)
             phone, status, why = c.verify(path, body, self.headers)
             if phone is None:
@@ -994,7 +1289,17 @@ def _handler(c: Companion):
             if piece:
                 return self._json(200, c.upload_chunk(piece.group(1), piece.group(2), body))
             if path == "/api/share_setup":
-                return self._json(200, c.share_setup(phone, str(self.headers.get("Host") or "")))
+                return self._json(200, c.share_setup(phone, str(self.headers.get("Host") or ""), self.secure))
+            if path == "/api/voice":
+                return self._json(200, c.voice(body))
+            if path == "/api/speak":
+                try:
+                    said = c.speak(json.loads(body.decode("utf-8") or "{}").get("text"))
+                except (ValueError, AttributeError):
+                    said = b""
+                if not said:
+                    return self._json(503, {"ok": False, "error": "JARVIS's voice isn't available right now (no internet?)."})
+                return self._send(200, said, "audio/mpeg")
             fetch = re.fullmatch(r"/api/file/([0-9a-f]{12})", path)
             if fetch:
                 return self._file(c.outgoing(fetch.group(1)))
@@ -1003,7 +1308,7 @@ def _handler(c: Companion):
             except ValueError:
                 req = {}
             try:
-                self._json(200, c.handle(path, req if isinstance(req, dict) else {}, phone))
+                self._json(200, c.handle(path, req if isinstance(req, dict) else {}, phone, self.secure))
             except Exception:
                 log.exception("phone request failed")
                 self._json(500, {"ok": False, "error": "Something went wrong on the laptop."})
@@ -1011,13 +1316,33 @@ def _handler(c: Companion):
     return Handler
 
 
-def start_companion(jarvis, bridge, hud=None, prefs=None, data_dir=None) -> Companion | None:
+def start_companion(jarvis, bridge, hud=None, prefs=None, data_dir=None, ears=None, whisper="base.en",
+                    planner=None, address="sir") -> Companion | None:
     """Called inside JARVIS's event loop. Starts the server only if the phone pref is on."""
     try:
         c = Companion(data_dir or jarvis.cfg.data_dir, bridge=bridge, loop=asyncio.get_running_loop(), hud=hud)
+        c.planner, c.address = planner, address
+        c.whisper = _speech_model(ears, whisper)
         if prefs is not None and prefs.get("phone"):
             c.start()
         return c
     except Exception as exc:
         log.warning("phone page unavailable: %s", exc)
         return None
+
+
+def _speech_model(ears, name: str):
+    """Voice mode's speech model when it's running, else loaded (once) the first time a phone talks."""
+    held: list = []
+    lock = threading.Lock()
+
+    def get():
+        stt = getattr(ears, "stt", None)
+        if stt is not None:
+            return stt
+        with lock:
+            if not held:
+                from .voice import load_whisper
+                held.append(load_whisper(name))
+            return held[0]
+    return get

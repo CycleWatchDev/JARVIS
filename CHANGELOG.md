@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Talk to JARVIS from your phone.** Hold **🎙** on the phone page and speak, then let go. The laptop writes down your words with the same speech model voice mode uses, and they go to JARVIS like a typed message. JARVIS reads the answer out loud on your phone in his own voice. Tap **🔊** on any answer to hear it again.
+- **Notifications on your phone.** Tap **🔔 Notifications** on the phone page and turn them on. Reminders, finished builds, JARVIS's "Shall I?" questions, and his answers while the page is closed now show up on your phone. Only your phone can read them. On an iPhone, open JARVIS from the Home Screen to turn them on. Turn them off on the phone or under **Pair your phone** on the laptop.
+- **Morning brief.** Pick a time under **🔔 Notifications** and JARVIS sends what's due today, anything overdue, tomorrow's work and the weather every morning. **Brief me now** sends one straight away.
+- **A secure address over Tailscale.** When HTTPS is switched on in your Tailscale account, the phone page gets a secure `https://` address, which iPhones need before they allow the microphone and notifications. New Tailscale pairing codes use it. A phone paired the old way shows **Switch to the secure address**, which moves it over without pairing again.
+
+### Fixed
+- iPhone photos (HEIC) picked with the 📎 are turned into JPEGs on the phone, so JARVIS can look at them. With the optional `pillow-heif` package, the laptop opens HEIC files too.
+- A phone request that was too big now always gets its answer, instead of the connection being cut first on a Mac.
+
 ## [1.6.0] - 2026-12-12 - Your phone as a remote
 
 ### Added

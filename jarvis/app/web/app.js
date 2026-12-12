@@ -780,8 +780,12 @@
       };
       fw.append(b);
     } else if (info.firewall === "ok") settingRow(box, "Firewall", "Phones on your home networks are allowed through.");
+    settingRow(box, "Secure address", info.secure
+      ? "On, over Tailscale. Phones paired from now on can talk to JARVIS and get notifications."
+      : "Off. " + (info.secure_why || "") + " Talking from the phone and notifications need it.");
     toggleCtl(box, "phone_screen", "Let my phone see the screen", "“Show me the screen” on the phone shows a snapshot of this laptop's screen. The laptop notes each time.");
     toggleCtl(box, "phone_remote", "Phone remote", "Play/pause, volume, next and previous slide, and Lock. It can't type, click or unlock.");
+    toggleCtl(box, "phone_notifications", "Notifications on my phone", "Reminders, finished builds, JARVIS's questions, and the morning brief, on phones that turned them on (🔔 on the phone). Only that phone can read them.");
     toggleCtl(box, "phone_clipboard", "Share the clipboard with my phone", "Copy text from your phone to this laptop, or from this laptop to your phone when you ask on the phone. The laptop notes each time.");
     (info.networks || []).filter((n) => n.id !== net.id).forEach((n) => {
       const r = settingRow(box, "Home network", n.label);
