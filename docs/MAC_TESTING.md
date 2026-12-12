@@ -102,6 +102,13 @@ goes wrong, the worst case is a text to yourself. Sign in to the Messages app on
 | 33 | Say "Hey Jarvis, think hard about how to plan a week of revision for three exams." | It says "Let me think that through properly" first, then gives an answer (it may take a minute). It doesn't give up early. | |
 | 34 | Open **Activity > Builds**, type "a simple snake game" and press **Build it**. Say yes when asked. | A new build shows as Building, then Ready with a short summary, and a notification appears. **Open folder** opens `~/JARVIS Projects/snake-game` with the game inside. Nothing outside that folder changes. | |
 
+## New in 1.3.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 35 | Click **+** on the left of the chat box. Pick **Build**, then click **+** again and look at the model row. | A menu with Chat, Think hard, Build and Show me how. After picking Build, a "BUILD ×" label sits in the chat box, and the model row says "Model for big tasks". Picking a model there changes Settings > Brain to match. | |
+| 36 | In the chat box, type `@` then the first letters of an app you have (e.g. `@saf` for Safari). Press **Enter**, finish the sentence ("open a new tab") and send it. | A list of apps, accounts and contacts appears above the box; Enter fills in the full name. JARVIS goes straight to that app. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

@@ -8,9 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11 - The + menu and @
+
 ### Added
 - **The + button** next to the chat bar: choose Chat, Think hard, Build or Show me how for your next message, and the model for it (Sonnet, Opus or Fable, the same setting as Settings > Brain). It goes back to Chat after sending.
 - **@ in the chat bar** points JARVIS at one app, connected account, recent file or contact (type `@` and pick), so it goes straight to the right place. It only points: every safety rule still applies.
+- Two new checks (35 and 36) in the [Mac test checklist](https://github.com/CycleWatchDev/JARVIS/blob/main/docs/MAC_TESTING.md).
 
 ## [1.2.0] - 2026-12-11 - Big task mode
 
@@ -72,7 +75,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.0.0...v1.0.1
