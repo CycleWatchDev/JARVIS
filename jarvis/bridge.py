@@ -299,8 +299,20 @@ class BridgeHost:
             else:
                 print(f"\n{label}: {task}")
                 self._hud("thinking", f"{label}: {task}")
-            with _Watch(j, asker=source.ask if source else None) as watch:
-                reply = await j.ask(task if quiet else task + note)
+            # the shared conversation (conversation.py): a phone line, a laptop line, or none (quiet)
+            had_place = vars(j).get("place", None) if hasattr(j, "__dict__") else None
+            try:
+                j.place = "" if quiet else ("phone" if source is not None and source.label == "Phone" else "laptop")
+            except Exception:
+                pass
+            try:
+                with _Watch(j, asker=source.ask if source else None) as watch:
+                    reply = await j.ask(task if quiet else task + note)
+            finally:
+                try:
+                    j.place = had_place if had_place is not None else "laptop"
+                except Exception:
+                    pass
             if not quiet:
                 print(f"JARVIS: {reply}")
             summary = reply.strip() if quiet else plain(reply)

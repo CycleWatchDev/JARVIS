@@ -399,9 +399,10 @@ def persona_text(cfg: Config, store: Store) -> str:
     text = text.replace("{address}", address)
     name = store.kv_get("student_name")
     from .memory import Memory
+    from .projects import Projects
     return (text + f"\n\nUser: {name or 'the laptop owner'}. Time zone: {cfg.timezone}. "
             "School item ids look like 'sgy:assignment:123'; pass them to tools exactly."
-            + Memory(store).prompt_block(name))
+            + Memory(store).prompt_block(name) + Projects(store).prompt_line())
 
 
 def activity_label(tool: str, args: dict) -> str:
@@ -499,11 +500,13 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
         confirmer.journal = SafetyLog(store)   # what it refused or asked about: the app's Safety page
     from . import bigtask
     from .bigtask import everyday_model
-    tools = build_tools(cfg, store, client) + build_system_tools(store) + build_phone_tools(confirmer) + [
+    tools = build_tools(cfg, store, client) + build_system_tools(store, turn=turn) + build_phone_tools(confirmer) + [
         connections_tool(status if status is not None else {})] + bigtask.build_tools(
         bigtask.builds_for(cfg.data_dir))
     from . import attachments, companion
     tools += attachments.build_tools() + companion.build_tools()     # attachments; files and links to the phone
+    from . import projects
+    tools += projects.build_tools(store)                             # "the science fair": notes, files, deadlines
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.
@@ -566,6 +569,11 @@ class Jarvis:
         # a request that was cut off (stopped, interrupted) before Claude finished: its leftover
         # messages are cleared before the next one, so the next answer isn't the old one's ending
         self._unfinished = False
+        # one conversation everywhere (conversation.py): where the current request came from ('laptop',
+        # 'phone'; '' = not a conversation line, like the app's own Gmail summary)
+        self.place = "laptop"
+        self._conv: int | None = None        # the conversation this brain session belongs to
+        self._project: dict | None = None    # the project the current request mentions (projects.py)
 
     @property
     def busy(self) -> bool:
@@ -626,6 +634,7 @@ class Jarvis:
         from .bigtask import everyday_model
         self._memory_rev = Memory(self.store).revision()     # the memories in this prompt
         self._model_now = everyday_model(self.cfg)            # the model chosen in Settings
+        self._follow_conversation_id()
         client = make(self.session_id)
         try:
             await client.connect()
@@ -636,6 +645,74 @@ class Jarvis:
             await client.connect()
         self.client = client
         await self.refresh_status(apply_allowlist=self.apply_allowlist)
+
+    def _follow_conversation_id(self) -> None:
+        """Which brain conversation to use: after a restart, the last one if it's recent (so the laptop and
+        the phone carry on where they left off); after "New conversation", a fresh one."""
+        try:
+            from .conversation import Conversation
+            conv = Conversation(self.store)
+            now = conv.current()
+            if self._conv is None:
+                self._conv = now
+                if not self.session_id:
+                    self.session_id = conv.session()
+            elif now != self._conv:
+                self._conv = now
+                self.session_id = None
+        except Exception:
+            pass
+
+    async def _follow_conversation(self) -> None:
+        """'New conversation' (on the laptop or the phone) reaches the brain before the next request."""
+        try:
+            from .conversation import Conversation
+            if self._conv is not None and Conversation(self.store).current() != self._conv:
+                await self.reconnect()          # _connect sees the new conversation: a fresh session
+        except Exception:
+            pass
+
+    def _record(self, who: str, text: str) -> None:
+        """A line in the shared conversation (conversation.py), so the phone and the app both show it."""
+        if not self.place:
+            return
+        try:
+            from .conversation import Conversation
+            return Conversation(self.store).add(who, text, self.place)
+        except Exception:
+            return None
+
+    def _pick_up_project(self, text: str) -> str:
+        """A request that names a project carries what's saved in it (projects.py)."""
+        self._project = None
+        try:
+            from .conversation import own_words
+            from .projects import Projects
+            words = own_words(text)
+            if not words:
+                return ""
+            ps = Projects(self.store)
+            p = ps.mentioned(words)
+            if p is None:
+                return ""
+            self._project = p
+            return ps.note_for(p)
+        except Exception:
+            return ""
+
+    def _project_chat(self, text: str, reply: str) -> None:
+        p, self._project = self._project, None
+        if p is None:
+            return
+        try:
+            from .conversation import own_words
+            from .projects import Projects
+            words, said = own_words(text), " ".join(reply.split())
+            if words:
+                line = f"You: {words}" + (f" / JARVIS: {said[:240]}" if said else "")
+                Projects(self.store).add(p["id"], "chat", line[:480])
+        except Exception:
+            pass
 
     async def _refresh_memory(self) -> None:
         """Memories edited on the app's Memory page reach the prompt before the next request: a
@@ -709,8 +786,26 @@ class Jarvis:
     async def stream(self, text: str) -> AsyncIterator[str]:
         """One request at a time (see _stream_unlocked)."""
         async with self._one_at_a_time:
-            async for chunk in self._stream_unlocked(text):
-                yield chunk
+            heard = self._record("you", text)
+            said: list[str] = []
+            try:
+                async for chunk in self._stream_unlocked(text):
+                    said.append(chunk)
+                    yield chunk
+            finally:
+                reply = "".join(said).strip()
+                if reply.startswith("<<NOT_FOR_ME>>"):     # voice.NOT_FOR_ME: it wasn't said to JARVIS
+                    if heard:
+                        try:
+                            from .conversation import Conversation
+                            Conversation(self.store).remove(heard["id"])
+                        except Exception:
+                            pass
+                    self._project = None
+                else:
+                    if reply:
+                        self._record("jarvis", reply)
+                    self._project_chat(text, reply)
 
     async def _stream_unlocked(self, text: str) -> AsyncIterator[str]:
         """Yields text as Claude writes it (for speaking sentence by sentence). Never raises for a
@@ -729,6 +824,7 @@ class Jarvis:
                 log.warning("Claude still unreachable: %s", redact(exc))
                 yield trouble_sentence(exc, self.address)
                 return
+        await self._follow_conversation()
         await self._refresh_memory()
         said = False
         try:
@@ -769,8 +865,9 @@ class Jarvis:
         if deep:
             self.on_activity("Thinking deeply")
             bigtask._thinking.set()
+        extra = self._pick_up_project(text)
         try:
-            async for chunk in self._ask(text, now_local, calls):
+            async for chunk in self._ask(text + extra, now_local, calls):
                 yield chunk
         finally:
             bigtask._thinking.clear()
@@ -807,6 +904,12 @@ class Jarvis:
                 self._unfinished = False
                 self.on_activity("")
                 self.session_id = getattr(msg, "session_id", None) or self.session_id
+                if self.place:
+                    try:
+                        from .conversation import Conversation
+                        Conversation(self.store).set_session(self.session_id)
+                    except Exception:
+                        pass
                 if getattr(msg, "is_error", False) and not streamed:
                     from .resilience import trouble_sentence
                     yield trouble_sentence(f"{msg.result or ''} {msg.errors or ''} "

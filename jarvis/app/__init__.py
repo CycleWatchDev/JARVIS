@@ -426,6 +426,10 @@ class AppUI:
         if cmd == "close":
             self.hud_close("voice")
             return ""
+        from ..conversation import wants_new
+        if wants_new(text):                           # "Jarvis, new conversation" (1.10)
+            self.new_conversation()
+            return "Fresh start, sir. What can I do for you?"
         return None
 
     def hud_tick(self) -> None:
@@ -606,6 +610,46 @@ class AppUI:
         """Lets the app ask JARVIS things quietly (the Gmail summary) through the same safe path
         the Claude app uses."""
         self.bridge, self._loop = bridge, loop
+        self._follow_conversation()
+
+    # ------------------------------------------------------------------ one conversation everywhere (1.10)
+    def _follow_conversation(self) -> None:
+        """The chat shows the shared conversation (conversation.py): the last one after a restart, and
+        the phone's answers as they come."""
+        store = getattr(self.planner, "s", None)
+        if store is None or getattr(self, "_following", False):
+            return
+        from ..conversation import Conversation, subscribe
+        try:
+            lines = Conversation(store).lines()
+        except Exception:
+            log.exception("couldn't read the conversation")
+            return
+        if not self.chat:
+            for ln in lines:
+                text = ("Phone: " + ln["text"]) if ln["who"] == "you" and ln["place"] == "phone" else ln["text"]
+                self._add_chat(ln["who"], text)
+        subscribe(self._conversation_event)
+        self._following = True
+
+    def _conversation_event(self, ev: dict) -> None:
+        if ev.get("type") == "new":
+            self.chat.clear()
+            self._last_reply = ""
+            self._push({"type": "newchat"})
+        elif ev.get("type") == "line" and ev.get("place") == "phone" and ev.get("who") == "jarvis":
+            # the phone's own words are already here ("Phone: …", from the bridge); its answer isn't
+            msg_id = self._add_chat("jarvis", ev.get("text") or "")
+            self._push({"type": "line", "who": "jarvis", "text": ev.get("text") or "", "id": msg_id})
+
+    def new_conversation(self) -> None:
+        store = getattr(self.planner, "s", None)
+        if store is None:
+            return
+        from ..conversation import Conversation
+        Conversation(store).new("laptop")
+        if not getattr(self, "_following", False):
+            self._conversation_event({"type": "new"})
 
     # ------------------------------------------------------------------ internals
     def _add_chat(self, who: str, text: str) -> int:
@@ -1485,6 +1529,99 @@ class Api:
 
     def memory_clear(self) -> dict:
         return self._memory().clear()
+
+    # --- one conversation, projects and the backup (1.10) ---------------------------------------
+    def new_conversation(self) -> dict:
+        try:
+            self._ui.new_conversation()
+            return {"ok": True}
+        except Exception:
+            return {"ok": False, "error": "Couldn't start a new conversation."}
+
+    def _projects(self):
+        from ..projects import Projects
+        planner = self._ui.planner
+        if planner is None:
+            raise RuntimeError("projects aren't available")
+        return Projects(planner.s)
+
+    def projects_list(self) -> dict:
+        try:
+            ps = self._projects()
+            return {"ok": True, "items": [ps.get(p["id"]) for p in ps.list()]}
+        except Exception:
+            return {"ok": False, "items": [], "error": "Projects aren't available right now."}
+
+    def project_create(self, name: str) -> dict:
+        return self._projects().create(name)
+
+    def project_add(self, project_id: int, kind: str, text: str, due: str = "") -> dict:
+        if kind not in ("note", "deadline"):
+            return {"ok": False, "error": "Add a note or a deadline here; files come from the file picker."}
+        return self._projects().add(int(project_id), kind, text, "", due)
+
+    def project_add_file(self, project_id: int) -> dict:
+        """The file picker: the project keeps the file's path, never a copy (the page never sends a path)."""
+        try:
+            picked = self._ui.main.create_file_dialog(self._ui.webview.OPEN_DIALOG, allow_multiple=False)
+        except Exception:
+            return {"ok": False, "error": "Couldn't open the file picker."}
+        if not picked:
+            return {"ok": False, "error": ""}
+        return self._projects().add(int(project_id), "file", "", str(picked[0]))
+
+    def project_remove_item(self, project_id: int, item_id: int) -> dict:
+        return self._projects().remove_item(int(project_id), int(item_id))
+
+    def project_delete(self, project_id: int) -> dict:
+        return self._projects().delete(int(project_id))
+
+    def backup_export(self, passphrase: str) -> dict:
+        """Memory › Backup: the passphrase is typed here, on JARVIS's own page, and never leaves it."""
+        from .. import backup
+        planner = self._ui.planner
+        if planner is None:
+            return {"ok": False, "error": "JARVIS's memory isn't available right now."}
+        try:
+            backup.check_passphrase(passphrase)
+        except backup.BackupError as exc:
+            return {"ok": False, "error": str(exc)}
+        try:
+            picked = self._ui.main.create_file_dialog(
+                self._ui.webview.SAVE_DIALOG, save_filename=f"JARVIS backup {time.strftime('%Y-%m-%d')}.jarvisbackup")
+        except Exception:
+            return {"ok": False, "error": "Couldn't open the save box."}
+        if not picked:
+            return {"ok": False, "error": ""}
+        target = Path(picked if isinstance(picked, str) else picked[0])
+        if target.name.lower() in ("settings.cfg",) or target.suffix.lower() in (".cfg", ".py", ".exe", ".bat"):
+            return {"ok": False, "error": "Save the backup as its own file, ending in .jarvisbackup."}
+        if not target.suffix:
+            target = target.with_suffix(".jarvisbackup")
+        try:
+            return backup.export_to(target, passphrase, planner.s, self._ui.prefs)
+        except backup.BackupError as exc:
+            return {"ok": False, "error": str(exc)}
+        except OSError:
+            return {"ok": False, "error": "Couldn't save the backup there."}
+
+    def backup_import(self, passphrase: str) -> dict:
+        from .. import backup
+        planner = self._ui.planner
+        if planner is None:
+            return {"ok": False, "error": "JARVIS's memory isn't available right now."}
+        if not isinstance(passphrase, str) or not passphrase:
+            return {"ok": False, "error": "Type the backup's passphrase first."}
+        try:
+            picked = self._ui.main.create_file_dialog(self._ui.webview.OPEN_DIALOG, allow_multiple=False)
+        except Exception:
+            return {"ok": False, "error": "Couldn't open the file picker."}
+        if not picked:
+            return {"ok": False, "error": ""}
+        try:
+            return backup.import_from(str(picked[0]), passphrase, planner.s, self._ui.prefs)
+        except backup.BackupError as exc:
+            return {"ok": False, "error": str(exc)}
 
     def text_contacts(self) -> dict:
         return self._ui.texting.contacts()
