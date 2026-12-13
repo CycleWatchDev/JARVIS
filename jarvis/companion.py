@@ -48,6 +48,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .companion_memory import MEMORY_ROUTES, RemembersMixin
 from .phone_tls import PhoneTLS, wrap_if_tls
 
 log = logging.getLogger(__name__)
@@ -234,7 +235,7 @@ def signature(key: str, ts: int, count: int, path: str, body: bytes) -> str:
     return hmac.new(_key_bytes(key), msg, hashlib.sha256).hexdigest()
 
 
-class Companion:
+class Companion(RemembersMixin):          # RemembersMixin: memories and the shared conversation (1.10)
     def __init__(self, data_dir, bridge=None, loop: asyncio.AbstractEventLoop | None = None, hud=None,
                  network=current_network, now=time.time):
         self.path = Path(data_dir) / "companion.json"
@@ -449,6 +450,8 @@ class Companion:
 
     # --- what the phone can do -----------------------------------------------------------------
     def handle(self, path: str, req: dict, phone: dict, secure: bool = False) -> dict:
+        if path in MEMORY_ROUTES:                    # companion_memory.py
+            return self.memory_route(path, req)
         if path == "/api/poll":
             return self.poll(req.get("since"), phone, secure)
         if path == "/api/send":
@@ -563,6 +566,8 @@ class Companion:
         task, problem = clean_task(text)
         if problem:
             return {"ok": False, "error": problem}
+        if not items and self.said_new_conversation(task):     # "new conversation" (companion_memory.py)
+            return {"ok": True}
         if self.bridge is None or self.loop is None:
             return {"ok": False, "error": "JARVIS isn't ready on the laptop yet."}
         if self.working or self.bridge.busy:
@@ -1388,6 +1393,7 @@ def start_companion(jarvis, bridge, hud=None, prefs=None, data_dir=None, ears=No
         c = Companion(data_dir or jarvis.cfg.data_dir, bridge=bridge, loop=asyncio.get_running_loop(), hud=hud)
         c.planner, c.address = planner, address
         c.whisper = _speech_model(ears, whisper)
+        c.follow_conversation()                 # the laptop's lines too, and after a restart (1.10)
         if prefs is not None and prefs.get("phone"):
             c.start()
         return c

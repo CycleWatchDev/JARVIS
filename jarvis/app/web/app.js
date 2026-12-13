@@ -38,12 +38,16 @@
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     presence: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
+    projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 16h5"/>',
+    backup: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
   const PANELS = [
     ["text", "Text someone", ""],
     ["memory", "Memory", "What JARVIS remembers about you"],
+    ["projects", "Projects", "Notes, files and deadlines for each project"],
+    ["backup", "Backup", "Move JARVIS's memory to a new laptop"],
     ["voice", "Voice", "How JARVIS sounds, and cutting in"],
     ["hud", "HUD", "The full-screen heads-up display"],
     ["presence", "Presence", "The camera: welcome back and auto-lock"],
@@ -64,7 +68,7 @@
   // [key, sidebar label, icon, [[page, tab label], ...]]
   const GROUPS = [
     ["talk", "Messages", "text", [["text", "Text"], ["gmail", "Gmail"]]],
-    ["memory", "Memory", "memory", [["memory", "Memory"]]],
+    ["memory", "Memory", "memory", [["memory", "Memory"], ["projects", "Projects"], ["backup", "Backup"]]],
     ["computer", "This computer", "apps", [["apps", "Apps"], ["files", "Files"], ["downloads", "Downloads"], ["windows", "Windows"]]],
     ["camera", "Camera & gestures", "gestures", [["presence", "Camera"], ["gestures", "Gestures"]]],
     ["hud", "HUD", "hud", [["hud", "HUD"]]],
@@ -354,6 +358,8 @@
         switch (m.type) {
           case "state": setState(m.state, m.line, m.id); break;
           case "say": say(m.text, m.id); break;
+          case "line": sharedLine(m); break;            // the phone's answers (one conversation, 1.10)
+          case "newchat": newChatShown(); break;
           case "level": reactor.level = m.level; break;
           case "activity": if (m.text) $("hint").textContent = "› " + m.text; break;
           case "boot": window.Boot.report(m.label, m.value, m.ok); break;
@@ -526,7 +532,7 @@
         const tx = el("div", "txt");
         const t1 = el("div", "t1", m.text); t1.style.whiteSpace = "normal";
         const when = m.created ? ago(Date.parse(m.created) / 1000) : "";
-        tx.append(t1, el("div", "t2", (m.source === "you" ? "You added" : "JARVIS saved") + (when ? " · " + when : "")));
+        tx.append(t1, el("div", "t2", (m.source === "you" ? "You added" : m.source === "learned" ? "JARVIS picked this up" : "JARVIS saved") + (when ? " · " + when : "")));
         const ed = el("button", "mini act", "Edit");
         ed.onclick = () => {
           const f = el("div"); f.style.cssText = "display:flex;gap:6px;padding:4px 4px 10px";
@@ -1525,6 +1531,133 @@
     setTimeout(loadUpdate, 15000);
     setInterval(loadUpdate, 600000);
   }
+
+  // ------------------------------------------------------------------ JARVIS remembers (1.10)
+  // One conversation everywhere (jarvis/conversation.py): the phone's answers show here too, and
+  // "New conversation" starts fresh on the laptop and the phone alike.
+  function sharedLine(m) {
+    if (m.id && seen.has(m.id)) return;
+    if (m.id) seen.add(m.id);
+    lastJarvis = null;
+    addMsg(m.who === "you" ? "you" : "jarvis", m.text || "");
+  }
+  function newChatShown() {
+    lastJarvis = null;
+    document.querySelector(".stage").classList.remove("talking");
+    chatHello();
+  }
+  if ($("newChat")) $("newChat").onclick = async () => {
+    if (state !== "idle" && state !== "offline") { toast("JARVIS is busy. Try again when he's finished."); return; }
+    const r = await api().new_conversation();
+    if (r && r.ok) { newChatShown(); toast("New conversation. JARVIS still remembers what's on the Memory page."); }
+    else toast((r && r.error) || "Couldn't start a new conversation.");
+  };
+
+  // Memory › Projects (jarvis/projects.py): "the science fair" as one place for its notes, files and deadlines.
+  const PKIND = { note: "Note", file: "File", deadline: "Deadline", chat: "Chat" };
+  FEATURE_PAGES.projects = {
+    load: () => api().projects_list(),
+    render(body, d) {
+      d = d || {};
+      const reload = async () => { panelData = await api().projects_list(); if (panel === "projects") renderPanel(); };
+      body.append(el("div", "hint-text", "A project keeps its notes, files, deadlines and what you said about it in one place. Mention it to JARVIS (“the science fair”) and he picks it up. Deadlines also go on your list, with reminders."));
+      const add = el("label", "field"); add.style.margin = "0 4px 12px";
+      const inp = el("input"); inp.placeholder = "Start a project: its name, then Enter"; inp.maxLength = 60;
+      inp.onkeydown = async (e) => {
+        if (e.key !== "Enter" || !inp.value.trim()) return;
+        const r = await api().project_create(inp.value);
+        if (!r.ok) { toast(r.error); return; }
+        toast(r.already ? "That project is already here." : "Project started."); inp.value = ""; reload();
+      };
+      add.append(inp); body.append(add);
+      if (d.error) { body.append(el("div", "empty", d.error)); return; }
+      const items = d.items || [];
+      if (!items.length) { body.append(el("div", "empty", "No projects yet.")); return; }
+      items.forEach((p) => {
+        const box = panelBox(body, p.name);
+        const things = (p.items || []).filter((it) => it.kind !== "chat");
+        const chat = (p.items || []).filter((it) => it.kind === "chat").slice(-4);
+        if (!things.length) box.append(el("div", "section-note", "Nothing saved yet."));
+        things.forEach((it) => {
+          const r = el("div", "row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+          const tx = el("div", "txt");
+          const t1 = el("div", "t1", it.text); t1.style.whiteSpace = "normal";
+          const sub = it.kind === "deadline" ? "Deadline · due " + it.due : it.kind === "file" ? "File · " + it.path : "Note";
+          const t2 = el("div", "t2", sub); t2.style.whiteSpace = "normal";
+          tx.append(t1, t2);
+          const rm = el("button", "mini danger act", "Remove");
+          rm.onclick = async () => {
+            if (!(await confirmBox("Remove this?", "“" + it.text + "”\n\nfrom " + p.name + ".", "Remove"))) return;
+            const res = await api().project_remove_item(p.id, it.id);
+            if (!res.ok) { toast(res.error); return; }
+            reload();
+          };
+          r.append(el("div", "glyph", (PKIND[it.kind] || "?")[0]), tx, rm);
+          box.append(r);
+        });
+        if (chat.length) {
+          box.append(el("div", "section-note", "Lately"));
+          chat.forEach((c) => { const t = el("div", "t2 wrap", c.text); t.style.padding = "2px 10px"; box.append(t); });
+        }
+        const f = el("div"); f.style.cssText = "display:flex;gap:6px;padding:8px 4px 2px;flex-wrap:wrap";
+        const note = el("input", "slim"); note.placeholder = "Add a note or a deadline"; note.maxLength = 500;
+        const due = el("input", "slim"); due.type = "date"; due.style.flex = "none"; due.style.width = "150px"; due.title = "For a deadline: its date";
+        const go = el("button", "mini", "Add");
+        go.onclick = async () => {
+          if (!note.value.trim()) { note.focus(); return; }
+          const res = await api().project_add(p.id, due.value ? "deadline" : "note", note.value, due.value || "");
+          if (!res.ok) { toast(res.error); return; }
+          toast(due.value ? "Deadline added, and on your list." : "Note added."); reload();
+        };
+        note.onkeydown = (e) => { if (e.key === "Enter") go.onclick(); };
+        const file = el("button", "mini", "Add a file…");
+        file.onclick = async () => { const res = await api().project_add_file(p.id); if (!res.ok) { if (res.error) toast(res.error); return; } toast("File added (JARVIS keeps where it is, not a copy)."); reload(); };
+        const del = el("button", "mini danger", "Delete project");
+        del.onclick = async () => {
+          if (!(await confirmBox("Delete " + p.name + "?", "Its notes, file list, deadlines and chat go. Your files themselves stay where they are. This can't be undone.", "Delete"))) return;
+          const res = await api().project_delete(p.id);
+          if (!res.ok) { toast(res.error); return; }
+          toast("Deleted " + p.name + "."); reload();
+        };
+        f.append(note, due, go, file, del);
+        box.append(f);
+      });
+    },
+  };
+
+  // Memory › Backup (jarvis/backup.py): one file, locked with a passphrase typed here and nowhere else.
+  FEATURE_PAGES.backup = {
+    load: async () => ({}),
+    render(body) {
+      body.append(el("div", "hint-text", "Moving to a new laptop? Make a backup of JARVIS's memories, projects and settings, copy the file over, and restore it there. It's locked with a passphrase you choose; without it nobody can read it. Your private settings file and phone pairings are never in it."));
+      const make = panelBox(body, "Make a backup", "Pick a passphrase you'll remember: a few words is best. JARVIS can't recover it for you.");
+      const p1 = el("input", "slim"); p1.type = "password"; p1.placeholder = "Passphrase (at least 8 characters)"; p1.autocomplete = "new-password";
+      const p2 = el("input", "slim"); p2.type = "password"; p2.placeholder = "Type it again"; p2.autocomplete = "new-password";
+      const save = el("button", "mini", "Save backup…");
+      save.onclick = async () => {
+        if (p1.value !== p2.value) { toast("The two passphrases don't match."); return; }
+        save.disabled = true;
+        const r = await api().backup_export(p1.value);
+        save.disabled = false;
+        if (!r.ok) { if (r.error) toast(r.error); return; }
+        p1.value = p2.value = "";
+        toast(`Saved ${r.file}: ${r.memories} memories and ${r.projects} projects.`);
+      };
+      const row1 = el("div"); row1.style.cssText = "display:flex;gap:6px;padding:6px 4px;flex-wrap:wrap"; row1.append(p1, p2, save); make.append(row1);
+      const back = panelBox(body, "Restore a backup", "Adds what's in the backup to this laptop; nothing here is deleted. The camera, gestures, auto-lock and the phone page stay as they are: switch those on yourself.");
+      const p3 = el("input", "slim"); p3.type = "password"; p3.placeholder = "The backup's passphrase"; p3.autocomplete = "off";
+      const open = el("button", "mini", "Choose the backup file…");
+      open.onclick = async () => {
+        open.disabled = true;
+        const r = await api().backup_import(p3.value);
+        open.disabled = false;
+        if (!r.ok) { if (r.error) toast(r.error); return; }
+        p3.value = "";
+        toast(`Restored ${r.memories} memories, ${r.projects} projects (${r.items} things in them) and ${r.settings} settings.`);
+      };
+      const row2 = el("div"); row2.style.cssText = "display:flex;gap:6px;padding:6px 4px;flex-wrap:wrap"; row2.append(p3, open); back.append(row2);
+    },
+  };
 
   // ------------------------------------------------------------------ Report a problem (jarvis/report.py)
   // You read the whole report first; it goes on your clipboard and GitHub's bug form opens. You paste

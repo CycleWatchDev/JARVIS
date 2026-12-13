@@ -25,7 +25,8 @@ from urllib.parse import unquote, urlsplit
 ALLOW, CONFIRM, DENY = "allow", "confirm", "deny"
 
 # JARVIS's own tools (school, memory, system helpers) that only read or are harmless.
-# Not here, so they need a yes: forget_note (deletes). open_app and open_url are checked by target.
+# Not here, so they need a yes: forget and forget_note (delete a memory), project_remove (deletes from a
+# project). open_app and open_url are checked by target.
 SAFE_OWN = {
     "sync_now", "briefing", "list_work", "list_courses", "course_overview", "search", "get_item",
     "read_material", "open_item", "mark_done", "reopen", "snooze", "set_reminder", "add_task",
@@ -33,6 +34,8 @@ SAFE_OWN = {
     "look_at_screen", "point_on_screen", "wait_for_user",
     "build_status", "stop_build",
     "look_at_attachment",   # only what the user attached themselves (attachments.py); no path argument
+    "project_list", "project_open",   # read the user's own projects (projects.py)
+    "project_save",         # like remember: saves to a project; after outside content it needs a yes
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
 # paired phone). After outside content it still asks rather than being refused: it can only reach the
@@ -43,7 +46,8 @@ RUNS_CODE_OWN = {"build_project", "project_install"}
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections",
-            "look_at_screen", "wait_for_user", "build_status", "look_at_attachment"}
+            "look_at_screen", "wait_for_user", "build_status", "look_at_attachment",
+            "project_list", "project_open"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -570,7 +574,7 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     mode = _mode(args)
     if server == "jarvis":
-        return (name == "forget_note" or name in OWN_SELF_CONFIRM or name in RUNS_CODE_OWN
+        return (name in ("forget_note", "forget", "project_remove") or name in OWN_SELF_CONFIRM or name in RUNS_CODE_OWN
                 or (name == "open_app" and bool(open_target_risk(args.get("target"))))
                 or (name == "open_url" and bool(url_risk(args.get("url")))))
     if server in DESKTOP_SERVERS:
@@ -613,7 +617,7 @@ def _passes_text_on(server: str, name: str, args: dict) -> bool:
     if server in DESKTOP_SERVERS:
         return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification", "AppleScript")
     if server == "jarvis":
-        return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone")
+        return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone", "project_save")
     if not server:
         return False
     return not is_read(f"mcp__{server}__{name}", args)
@@ -779,6 +783,13 @@ def describe(tool: str, args: dict) -> str:
         return f"send this link to your phone: {str(args.get('url'))[:160]}"
     if server == "jarvis" and name == "forget_note":
         return f"delete saved note number {args.get('id')}"
+    if server == "jarvis" and name == "forget":
+        return f'forget this: "{str(args.get("memory") or "")[:160]}"'
+    if server == "jarvis" and name == "project_remove":
+        what = str(args.get("item") or "").strip()
+        proj = str(args.get("project") or "")[:60]
+        return (f'remove "{what[:120]}" from the {proj} project' if what
+                else f"delete the whole {proj} project (its notes, files list, deadlines and chat)")
     if server == "jarvis" and name == "build_project":
         what = (f"carry on with build {args.get('build_id')}" if args.get("build_id")
                 else f"build \"{str(args.get('name') or 'a project')[:60]}\"")

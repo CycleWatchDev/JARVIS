@@ -143,14 +143,16 @@
     (d.messages || []).forEach((m) => {
       if (m.id <= since) return;
       since = m.id;
+      if (m.fresh) $("chat").querySelectorAll(".msg").forEach((x) => x.remove());   // a new conversation
       const box = addMsg(m.who === "you" ? "you" : "jarvis", m.text);
+      if (m.where === "laptop") box.classList.add("laptop");                      // said on the laptop
       if (m.file) box.append(fileButton(m.file));
       if (m.link) box.append(linkButton(m.link));
       if (m.who !== "you") {
         const s = el("button", "say", "🔊"); s.type = "button"; s.setAttribute("aria-label", "Read it out");
         s.onclick = () => { audio(); say(m.text, s); };
         box.append(el("br"), s);
-        if (speakNext) { speakNext = false; say(m.text, s); }     // you asked out loud: JARVIS answers out loud
+        if (speakNext && m.where !== "laptop") { speakNext = false; say(m.text, s); }     // you asked out loud: JARVIS answers out loud
       }
     });
     secureUrl = d.secure || "";
@@ -540,6 +542,77 @@
     try { await api("/api/answer", { id, yes }); } catch (e) { banner(e.message); }
   }
 
+  // ---------------------------------------------------------------- what I remember, new conversation (1.10)
+  // JARVIS's memories, with Edit and Forget (Forget asks here first, and the laptop checks it did).
+  // "New conversation" starts fresh on the laptop and the phone alike (jarvis/companion_memory.py).
+  function memHint(t) { $("memHint").textContent = t || ""; }
+  async function drawMemory() {
+    const box = $("memList");
+    let d;
+    try { d = await api("/api/memory_list", {}); } catch (e) { memHint(e.message); return; }
+    if (!d.ok) { memHint(d.error); return; }
+    box.textContent = "";
+    const items = d.items || [];
+    if (!items.length) box.append(el("div", "empty", "Nothing yet. Tell JARVIS about your classes, teachers, or how you like answers."));
+    items.forEach((m) => {
+      const row = el("div", "mem"), t = el("div", "t", m.text);
+      const tools = el("div", "row");
+      const ed = el("button", "btn", "Edit"), rm = el("button", "btn", "Forget");
+      ed.type = rm.type = "button";
+      ed.onclick = () => {
+        const inp = el("input", "memIn"); inp.value = m.text; inp.maxLength = 300;
+        const save = el("button", "btn yes", "Save"), no = el("button", "btn", "Cancel");
+        save.type = no.type = "button";
+        save.onclick = async () => {
+          try { const r = await api("/api/memory_edit", { id: m.id, text: inp.value }); if (!r.ok) { memHint(r.error); return; } memHint("Saved."); drawMemory(); }
+          catch (e) { memHint(e.message); }
+        };
+        no.onclick = drawMemory;
+        tools.textContent = ""; tools.append(no, save); t.replaceWith(inp); inp.focus();
+      };
+      rm.onclick = () => {
+        const sure = el("div", "q", "Forget this? JARVIS won't know it any more.");
+        const no = el("button", "btn", "No"), yes = el("button", "btn yes", "Yes, forget it");
+        no.type = yes.type = "button";
+        no.onclick = drawMemory;
+        yes.onclick = async () => {
+          try { const r = await api("/api/memory_forget", { id: m.id, sure: true }); memHint(r.ok ? "Forgotten." : r.error); drawMemory(); }
+          catch (e) { memHint(e.message); }
+        };
+        tools.textContent = ""; tools.append(no, yes); row.insertBefore(sure, tools);
+      };
+      tools.append(ed, rm);
+      row.append(t, el("div", "s", m.source === "you" ? "You added" : m.source === "learned" ? "JARVIS picked this up" : "JARVIS saved"), tools);
+      box.append(row);
+    });
+    const ps = d.projects || [];
+    $("memProjects").textContent = ps.length ? "Projects: " + ps.map((p) => p.name).join(", ") + ". Ask JARVIS about one, or open Memory › Projects on the laptop." : "";
+  }
+  async function memoryAdd() {
+    const v = $("memAdd").value.trim();
+    if (!v) return;
+    try { const r = await api("/api/memory_add", { text: v }); if (!r.ok) { memHint(r.error); return; } $("memAdd").value = ""; memHint(r.already ? "JARVIS already remembers that." : "Remembered."); drawMemory(); }
+    catch (e) { memHint(e.message); }
+  }
+  function rememberStart() {
+    const b = el("button", "chip", "🧠 What I remember"); b.type = "button";
+    b.onclick = () => {
+      const c = $("memoryCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
+      if (!c.hidden) { memHint(""); drawMemory(); c.scrollIntoView({ block: "nearest" }); }
+    };
+    $("chips").append(b);
+    const n = el("button", "chip", "✨ New conversation"); n.type = "button";
+    let armed = 0;
+    n.onclick = async () => {
+      if (Date.now() - armed > 4000) { armed = Date.now(); n.textContent = "✨ Tap again to start fresh"; setTimeout(() => { n.textContent = "✨ New conversation"; }, 4000); return; }
+      armed = 0; n.textContent = "✨ New conversation";
+      try { const r = await api("/api/conversation_new", {}); if (!r.ok) banner(r.error); poll(); } catch (e) { banner(e.message); }
+    };
+    $("chips").append(n);
+    $("memAddBtn").onclick = memoryAdd;
+    $("memAdd").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); memoryAdd(); } };
+  }
+
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
@@ -553,6 +626,7 @@
       };
       $("chips").append(b);
     });
+    rememberStart();
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
     $("clipSet").onclick = clipSet;
     $("shareOpen").onclick = () => { const c = $("shareCard"); c.hidden = !c.hidden; if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };

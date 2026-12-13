@@ -44,6 +44,54 @@ def clean(text: object) -> str:
     return " ".join(str(text or "").split())[:MAX_LEN]
 
 
+# --- learning from conversation (1.10) ----------------------------------------------------------
+# JARVIS saves lasting facts you tell it ("I have Geometry with Mrs. Patel", "short answers in the
+# morning, please") without being asked. A fact it picks up on its own must come from your own recent
+# words in this conversation (conversation.heard): most of its words have to be ones you said. Text
+# from an email, a page, the screen or a file can't become a memory that way. When you ask outright
+# ("remember that…") the usual rule applies: after outside content, saving needs your yes (policy.py).
+
+_ASKED = re.compile(r"\b(remember|don'?t forget|do not forget|keep in mind|make a note|note (?:that|down)|"
+                    r"save (?:that|this)|memori[sz]e)\b", re.I)
+_STOP = set("""
+a an the and or but if then so to of in on at by for with from about into over under as is are was were be been
+being am do does did have has had i me my mine you your yours we our us they them their theirs he she him her
+his hers it its this that these those there here what which who whom when where why how not no yes very just
+also too really please user user's users likes like wants want would should could can will shall may might
+jarvis remember note always usually prefers prefer called named name
+""".split())
+LEARN_SHARE = 0.5       # at least this share of a learned fact's words must be the user's own
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-z0-9']+", str(text).lower().replace("’", "'"))
+            if len(w) >= 3 and w not in _STOP}
+
+
+def asked_to_remember(words: str) -> bool:
+    """Did the user ask outright ('remember that…', 'don't forget…')?"""
+    return bool(_ASKED.search(str(words or "")))
+
+
+def from_their_words(note: str, heard: list[str]) -> bool:
+    """Is this fact mostly in the user's own recent words?"""
+    n = _stems(note)
+    if not n:
+        return False
+    h: set[str] = set()
+    for line in heard:
+        h |= _stems(line)
+    return len(n & h) / len(n) >= LEARN_SHARE
+
+
+def closeness(a: str, b: str) -> float:
+    """How alike two memories are (0..1), by their words."""
+    x, y = _stems(a), _stems(b)
+    if not x or not y:
+        return 1.0 if clean(a).lower() == clean(b).lower() else 0.0
+    return len(x & y) / len(x | y)
+
+
 class Memory:
     def __init__(self, store: Store):
         self.store = store
@@ -69,6 +117,27 @@ class Memory:
                 "SELECT id, note FROM notes WHERE note LIKE ? ORDER BY id DESC LIMIT ?",
                 (f"%{q}%", limit)).fetchall()
         return [{"id": r[0], "text": r[1]} for r in rows]
+
+    def get(self, mem_id: int) -> dict | None:
+        with self.store._lock:
+            r = self.store.db.execute("SELECT id, note, created, source FROM notes WHERE id=?",
+                                      (int(mem_id),)).fetchone()
+        return {"id": r[0], "text": r[1], "created": r[2], "source": r[3] or "jarvis"} if r else None
+
+    def find(self, text: str) -> tuple[dict | None, list[dict]]:
+        """The memory these words name (exact, or clearly the closest), else (None, close ones)."""
+        want = clean(text)
+        if not want:
+            return None, []
+        scored = sorted(((closeness(want, it["text"]), it) for it in self.items()),
+                        key=lambda p: p[0], reverse=True)
+        for score, it in scored:
+            if it["text"].lower() == want.lower():
+                return it, []
+        near = [it for score, it in scored if score >= 0.3][:4]
+        if scored and scored[0][0] >= 0.75 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+            return scored[0][1], []
+        return None, near
 
     # --- changing -------------------------------------------------------------------------------
     def add(self, text: object, source: str = "jarvis") -> dict:
