@@ -218,6 +218,14 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 97 | Start focus mode for 25 minutes, then say "Hey Jarvis, stop everything." | JARVIS says "Stopped everything." and the focus timer is gone on the laptop and the phone. | |
 | 98 | On the phone, tap **■ Stop** at the top. | The phone shows "Stopped everything." and the laptop shows "Your phone pressed Stop everything". | |
 | 99 | On the phone, open 🛡 **Safety** and set **Calendar** to **Ask every time**. Open Settings > Safety on the Mac. | The Mac shows Calendar as Always ask. Ask "What's due?": JARVIS asks first. Set it back to Normal. | |
+| 120 | With Tailscale running, Settings › Phone › **Pair a phone**. | The "Tailscale (works anywhere)" code shows the Mac's own Tailscale address (or the https name). With Tailscale quit there's no Tailscale code, and nothing errors. | |
+| 121 | Scan a new code, then open the same QR link in another browser. | The phone pairs and works. The other browser says "isn't paired any more" (the code works once). | |
+| 122 | On the paired phone, reload JARVIS from its original link (or the home-screen icon). | It still works, and the address bar shows a different key from the QR code's. | |
+| 123 | Look at the list in Settings › Phone. | Each paired phone shows "· from <address> (Wi-Fi)" or "(Tailscale)". | |
+| 124 | Turn on **Secure address only** with HTTPS ready, then open the plain http link on the phone. | The page opens but says it only answers on the secure address. The secure link still works. | |
+| 125 | After the phone has used the secure address, open the old plain http page. | It says JARVIS moved to the secure address and no longer holds the key (a reload shows the "moved" screen). | |
+| 126 | From another device on the home Wi-Fi: `curl -H "Host: example.com" http://<mac-ip>:47300/` | 421 "That isn't this laptop's address." With the Mac's `.local` name or its IP: 200. | |
+| 127 | Put the phone on a hotspot that gives a 100.x address, Tailscale off on the phone, and open the Mac's hotspot address. | Refused ("Only phones on your own network…"), not treated as Tailscale. | |
 
 ## Reporting
 

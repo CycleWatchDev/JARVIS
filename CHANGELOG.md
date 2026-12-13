@@ -21,6 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The paired phones' keys and the phone link's push and HTTPS key files are now private to JARVIS's own rules: refused in any tool call and hidden in logs. On a Mac, the file holding the phone keys is readable only by you.
 - Files sent from the phone get Windows' "downloaded from the internet" mark, so SmartScreen and Office's Protected View check them before they open.
 - The list of uploads waiting to go with a message is capped at 200.
+- The phone page counts a connection as Tailscale only when it arrives on this laptop's own Tailscale address. Other 100.x addresses (some hotel, school and phone-hotspot networks use them) are refused, and the pairing code never labels one "Tailscale".
+- Windows: JARVIS's firewall rule now lets Tailscale phones reach only the laptop's own Tailscale address. Settings › Phone offers **Update** for the older, wider rule (Windows asks first).
+- The key in a pairing QR code works once: the phone's first request gets a new key, wrapped in the old one, and the code stops working. Phones paired before keep working and switch to a new key by themselves (on an iPhone, open both Safari's and the home-screen JARVIS within 30 days).
+- New setting, off by default: **Secure address only**. Once the secure (Tailscale HTTPS) address is ready, the phone page refuses plain http, and a phone that has moved to the secure address forgets the key it kept for the plain address.
+- The phone list shows where each phone last connected from, so an unfamiliar address stands out.
+- The phone page only answers to the laptop's own names and addresses (blocks DNS rebinding), and a replayed "check for news" request can't empty the shared-file box.
 
 ## [1.11.0] - 2026-12-12 - Anyone can have a JARVIS
 
