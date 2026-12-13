@@ -32,4 +32,6 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
     trust._approved.clear()
     trust._stoppers.clear()
     privacy._RUNTIME.clear()
+    from jarvis import routines                  # no running routines scheduler left over (routines.py)
+    routines.current = None
     yield

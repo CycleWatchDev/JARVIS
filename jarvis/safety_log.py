@@ -1,5 +1,6 @@
 """The safety log: every time JARVIS refused something or asked before doing it, and why, plus (since
-1.12) what it did on its own and every emergency stop, for the Safety dashboard's "today".
+1.12) what it did on its own and every emergency stop, for the Safety dashboard's "today", and (since
+1.13) each routine run, its start and end, with every step logged under "Routine: <name>".
 
 Shown on the app's Safety page, so the rules in policy.py are something you can see working:
 "read an email -> it asked to text someone -> refused". Kept on the laptop (the same database as
@@ -15,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from .store import Store, utcnow
 
 MAX_ROWS = 5000
-KINDS = ("refused", "approved", "declined", "allowed", "stopped")
+KINDS = ("refused", "approved", "declined", "allowed", "stopped", "routine")   # routine: a run began or ended (1.13)
 ALLOWED_DAYS = 7          # what it did on its own is kept a week; questions and refusals until MAX_ROWS
 # plumbing that isn't worth a line on the dashboard (still counted in "Actions checked")
 QUIET_TOOLS = {"ToolSearch", "Wait", "WaitFor", "Move", "Scroll", "now", "connections", "system_status",

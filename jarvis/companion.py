@@ -518,7 +518,33 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             return self.safety()
         if path == "/api/trust_set":
             return self.trust_set(req.get("area"), req.get("mode"))
+        if path == "/api/routines":                 # the phone's 🔁 Routines card (routines.py, 1.13)
+            return self.routines_route(req)
         return {"ok": False, "error": "Unknown request."}
+
+    # --- Routines (routines.py, stage 1.13): the user's own taps, never a JARVIS tool -----------------
+    def routines_route(self, req: dict) -> dict:
+        """list | save | template | enable | delete (needs sure, after the phone's own "are you sure?") | run | dry_run."""
+        from . import routines
+        action = str(req.get("action") or "list")
+        r = routines.route(self._store(), action, req, "phone")
+        if r.get("ok") and action not in ("list", "dry_run"):
+            name = (r.get("routine") or {}).get("name") or r.get("name") or ""
+            words = {"save": "saved", "template": "added", "enable": "switched " + ("on" if req.get("on") is True else "off"),
+                     "delete": "deleted", "run": "started"}.get(action, action)
+            self._laptop_note(f"Phone: routine {words}" + (f": {name}" if name else ""))
+        return r
+
+    def said_routine_phrase(self, task) -> bool:
+        """"Jarvis, homework time" typed or said on the phone: the routine starts here, not sent to Claude."""
+        from . import routines
+        said = routines.heard(task, "phone")
+        if said is None:
+            return False
+        self._say("you", str(task))
+        self._say("jarvis", said)
+        self._laptop_note("Phone: " + said)
+        return True
 
     # --- Trust (trust.py, stage 1.12): the Safety dashboard and the emergency stop -------------------
     def stop_everything(self) -> dict:
@@ -638,6 +664,8 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             self.stop_everything()
             return {"ok": True}
         if not items and self.said_new_conversation(task):     # "new conversation" (companion_memory.py)
+            return {"ok": True}
+        if not items and self.said_routine_phrase(task):       # a routine's phrase (routines.py, 1.13)
             return {"ok": True}
         if self.bridge is None or self.loop is None:
             return {"ok": False, "error": "JARVIS isn't ready on the laptop yet."}

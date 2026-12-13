@@ -60,9 +60,23 @@ class Nudges:
         self.store, self.prefs, self.notifier = store, prefs, notifier
         self.quiet = quiet or (lambda local: "")      # quiet.quiet_now: '', 'night' or 'school'
         self._lock = threading.Lock()
+        self._listeners: list[Callable[[str, list], object]] = []
         with store._lock:
             store.db.executescript(SCHEMA)
             store.db.commit()
+
+    def listen(self, fn: Callable[[str, list], object]) -> None:
+        """fn(kind, [(title, body), ...]) for what's newly found each check, whether or not that kind of
+        nudge is switched on (routines.py's calendar triggers: one detector, not two)."""
+        self._listeners.append(fn)
+
+    def _tell(self, found: dict[str, list]) -> None:
+        for kind, rows in found.items():
+            for fn in list(self._listeners):
+                try:
+                    fn(kind, rows)
+                except Exception:
+                    log.exception("nudge listener failed")
 
     # --- settings ------------------------------------------------------------------------------
     def _pref(self, key: str, default=True):
@@ -178,15 +192,18 @@ class Nudges:
             return 0                     # nothing at night: what's new now goes out in the morning
         with self._lock:
             fresh: dict[str, list[tuple]] = {}
+            found: dict[str, list[tuple]] = {}
             for kind, uid, key, title, body in self.candidates(now):
                 if self._known(key):
                     continue
+                found.setdefault(kind, []).append((title, body))
                 if not self.enabled(kind):
                     self._add(kind, uid, key, title, body, state="off", now=now)   # never sent later either
                     continue
                 nid = self._add(kind, uid, key, title, body, now=now)
                 fresh.setdefault(kind, []).append((nid, title, body))
             woke = self._wake(now)
+        self._tell(found)
         sent = 0
         if focus_state(self.store, now)["on"]:
             return 0                                    # held: they wait in the list, counted at the end

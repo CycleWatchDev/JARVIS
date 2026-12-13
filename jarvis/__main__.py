@@ -108,6 +108,8 @@ def run_voice(cfg, store, args) -> int:
     trust.on_stop_all("the current request", stop_task.set)
     trust.on_stop_all("builds", lambda: _stop_builds(cfg.data_dir))
     trust.on_stop_all("focus mode", lambda: _stop_focus(store))
+    from . import routines                 # routines (1.13): the emergency stop ends a running one
+    trust.on_stop_all("routines", routines.stop_all)
     stop_key = trust.start_hotkey()        # Ctrl+Alt+. (Cmd+Option+. on a Mac)
     hud = boot = None
     booted = threading.Event()
@@ -216,6 +218,8 @@ def run_voice(cfg, store, args) -> int:
                 if hasattr(hud, "attach_companion"):
                     hud.attach_companion(state["companion"])
                 trust.on_stop_all("the phone's questions", state["companion"].cancel_questions)
+                # routines (1.13): their questions and "Ask JARVIS to…" steps use the same brain and yes/no
+                routines.attach(jarvis=j, bridge=state["bridge"], loop=loop, companion=state["companion"])
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
@@ -227,6 +231,7 @@ def run_voice(cfg, store, args) -> int:
                     print(f"JARVIS: {greeting(planner, address)}")
                 else:
                     speaker.say(greeting(planner, address))
+                routines.started()            # "when JARVIS starts" routines, after the greeting
                 if ears:
                     # a glitch (audio device unplugged, a bad transcription) restarts the listening
                     # loop instead of ending JARVIS; only a burst of failures gives up
@@ -253,6 +258,10 @@ def run_voice(cfg, store, args) -> int:
                         text = await asyncio.to_thread(typed.get)
                         if trust.wants_stop_all(text):       # never sent to Claude
                             speaker.say(trust.stop_all("typed")["say"])
+                            continue
+                        said = routines.heard(text)           # a routine's phrase: also never sent to Claude
+                        if said is not None:
+                            speaker.say(said)
                             continue
                         if hud:
                             hud.set("thinking", text)

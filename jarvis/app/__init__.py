@@ -1656,6 +1656,42 @@ class Api:
         from .. import trust
         return trust.set_mode(str(area), str(mode))
 
+    # --- routines (routines.py, 1.13): every change here is the user's own click -------------------
+    def _routines(self, action: str, req: dict | None = None) -> dict:
+        from .. import routines
+        planner = self._ui.planner
+        try:
+            return routines.route(getattr(planner, "s", None), action, req or {}, "laptop")
+        except Exception:
+            log.exception("routines request failed")
+            return {"ok": False, "error": "Routines aren't available right now."}
+
+    def routines_list(self) -> dict:
+        return self._routines("list")
+
+    def routine_save(self, routine) -> dict:
+        r = self._routines("save", {"routine": routine})
+        if r.get("ok"):
+            self._ui.activity("Routine saved: " + r["routine"]["name"])
+        return r
+
+    def routine_template(self, key: str) -> dict:
+        return self._routines("template", {"key": key})
+
+    def routine_enable(self, routine_id, on: bool) -> dict:
+        return self._routines("enable", {"id": routine_id, "on": on is True})
+
+    def routine_delete(self, routine_id, sure: bool = False) -> dict:
+        """The page asks "are you sure?" first and says so here."""
+        return self._routines("delete", {"id": routine_id, "sure": sure is True})
+
+    def routine_run(self, routine_id) -> dict:
+        return self._routines("run", {"id": routine_id})
+
+    def routine_dry_run(self, routine_id) -> dict:
+        """What each step would do (does it, asks first, or won't run). Nothing is done."""
+        return self._routines("dry_run", {"id": routine_id})
+
     def stop_all(self) -> dict:
         """The Stop everything button: the brain's request, builds, focus mode, speech, phone questions."""
         from .. import trust
