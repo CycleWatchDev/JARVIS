@@ -441,7 +441,7 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   opens the microphone itself), the Claude sign-in status, the phone link and the last calendar sync. It
   changes no setting and never shows a calendar link or anything from settings.cfg.
 
-## Trust: area settings, the emergency stop, and the Safety dashboard (1.12)
+## Trust: area settings, the emergency stop, and the Safety dashboard (2.0)
 
 - **Area settings only tighten.** Six areas (email, files, web browsing, apps and the screen, phone and
   texts, calendar) can each be Normal (the rules above), Ask once per session (the first automatic
@@ -469,3 +469,31 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   Windows' "downloaded from the internet" mark so SmartScreen and Office's Protected View apply, and the
   list of uploads waiting for a message is capped. Being fixed next: treating only the laptop's real
   Tailscale address as Tailscale, an HTTPS-only switch, and pairing keys that change after first use.
+
+## Routines and automations (2.0)
+
+- **Only the user makes routines.** Routines are made, changed, switched on or off and deleted only by the
+  user's own clicks on the laptop (Settings › Routines) or the paired phone (🔁 Routines, signed like every
+  phone request). JARVIS has no tool that touches routines, and inside a routine the brain is refused anything
+  about routines or settings. Deleting asks "are you sure?" first, and the laptop checks the page said so.
+- **No more than asking.** Every step that JARVIS does itself (say something, read the due list or the morning
+  brief, open an app or a page, start focus mode, play music, send a note to your own phone) is checked as the
+  very same tool call the brain would make, by the same rules (policy.py, the taint rule, and the Settings ›
+  Safety areas). A step can come out stricter, never looser. "Ask JARVIS to…" goes through the normal brain,
+  so every tool it uses is checked as usual.
+- **Questions still get asked, and silence means no.** A step that needs a yes asks on the phone when the
+  phone page is open, otherwise on the laptop. If nobody answers within 90 seconds, the step is skipped and the
+  routine carries on with the next one. A refused step is refused, the same as when asked directly.
+- **Nothing that sends, deletes or runs on its own.** There is no step for texting, email, deleting, commands,
+  money or passwords. If an "Ask JARVIS to…" step tries one, it asks (or is refused) exactly as it would if the
+  user had asked, and texts still show their exact words first.
+- **Phrases are matched on the laptop.** "Jarvis, homework time" is compared word for word on the laptop (or the
+  phone's own request), never sent to Claude to decide. Phrases that already mean something (stop everything,
+  new conversation, check yourself, goodbye) can't be used.
+- **The emergency stop ends routines.** Ctrl+Alt+. (Cmd+Option+. on a Mac), the phone's Stop button or
+  "Jarvis, stop everything" ends a running routine, cancels its waiting question and drops any queued routines.
+- **Every run is logged.** Each routine's start and end, and every step (did it, you said yes, you said no or
+  nobody answered, refused, stopped), goes in the safety log under "Routine: <name>" and shows on the Safety
+  dashboard. A phone note's wording isn't logged, only that one was sent.
+- **Quiet hours still count.** During school and night hours a routine's spoken lines are shown and sent to
+  the phone instead of spoken.

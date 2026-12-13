@@ -206,7 +206,7 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 90 | Turn on start at login, log out and back in. | JARVIS starts by itself as the app (its icon in the Dock, not Terminal). | |
 | 91 | When a newer release with installers is out: press **Update now** on the card, read it, and say yes, then Restart. | JARVIS closes, comes back on the new version within a few minutes, and says it's installed. macOS may ask for permissions again. | |
 
-## New in 1.12.0
+## New in 2.0.0: Trust and the phone link
 
 | # | Do this | It should | Result |
 |---|---|---|---|
@@ -226,6 +226,24 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 125 | After the phone has used the secure address, open the old plain http page. | It says JARVIS moved to the secure address and no longer holds the key (a reload shows the "moved" screen). | |
 | 126 | From another device on the home Wi-Fi: `curl -H "Host: example.com" http://<mac-ip>:47300/` | 421 "That isn't this laptop's address." With the Mac's `.local` name or its IP: 200. | |
 | 127 | Put the phone on a hotspot that gives a 100.x address, Tailscale off on the phone, and open the Mac's hotspot address. | Refused ("Only phones on your own network…"), not treated as Tailscale. | |
+
+## New in 2.0.0: Routines
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 100 | Open Settings › **Routines**. | The page shows "Your routines" (none yet) and three ready-made routines: Morning, Homework time, Bedtime. | |
+| 101 | Press **Switch on** next to Homework time. | It moves into Your routines, On, with three steps: read what's due tonight, focus 45 minutes, play “lofi study music”. The button says Added. | |
+| 102 | Press **Dry run** on Homework time. | A box lists each step with "Does it" or "Asks you first", and says nothing was done. Nothing opens. | |
+| 103 | Say "Hey Jarvis, homework time." | JARVIS says "Starting your “Homework time” routine", reads what's due tonight, focus mode starts (45 minutes), and YouTube opens playing study music. | |
+| 104 | Press **■ Stop everything** while it's running (or Cmd+Option+.). | The routine stops; the Safety page's Today shows "“Homework time” stopped". | |
+| 105 | Press **+ New routine**: name "Test", When "At a time of day", two minutes from now, today's day selected, one step **Say something** "Routine test". Save. | It shows in the list as "<day> at <time>". Within a minute of that time JARVIS says "Routine test" (shown, not spoken, in quiet hours). | |
+| 106 | Edit Test: add a step **Open an app or file** with "Calculator", move it up with ↑, Save, then **Run now** and don't answer. | JARVIS asks to open Calculator for your “Test” routine. After about 90 seconds with no answer it skips it (Calculator stays closed) and still says "Routine test". | |
+| 107 | Open the Safety page. | Today shows Routine rows (Started / Finished), and the skipped step as "You said no" with "Nobody answered in time". | |
+| 108 | On the phone, tap **🔁 Routines**. | The same routines and templates show. Turn Test off and on; the laptop's activity line says "Phone: routine switched off/on". | |
+| 109 | On the phone, press **Run now** on Test while the phone page stays open. | The Calculator question shows on the phone (not the laptop). Tap No: it's skipped. | |
+| 110 | On the phone, type "Jarvis, homework time" in the chat. | The chat says "Starting your “Homework time” routine." and it runs on the laptop. | |
+| 111 | Try to save a routine whose phrase is "stop everything". | It's refused: "That phrase is the emergency stop." | |
+| 112 | Delete Test on the laptop, then Homework time on the phone. | Each asks "Are you sure?" first; after yes they're gone from both. | |
 
 ## Reporting
 

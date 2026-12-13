@@ -6,16 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 **Changing something?** Add a line under **Unreleased** that says what changed in plain words. When a new version comes out, that section gets its number and date, and GitHub uses it as the release notes.
 
-## [Unreleased] - Trust
+## [Unreleased]
+
+## [2.0.0] - 2026-12-12 - A JARVIS you can trust
+
+JARVIS 2.0 is about trust: one button (or one sentence) stops everything, you choose what JARVIS may do area by area, a Safety dashboard shows what it did today, routines do a few things for you when something happens, and the phone link is harder to misuse. Paired phones keep working; on Windows, Settings › Phone may offer to update the firewall rule.
 
 ### Added
 - **Stop everything.** Press **Ctrl+Alt+.** (Cmd+Option+. on a Mac), tap **■ Stop** at the top of the phone page, press **Stop everything** in Settings > Safety, or say "Jarvis, stop everything". It ends JARVIS's answer, any build, focus mode and speech at once, and answers any question waiting on your phone "no". The words are recognised on the laptop and never sent to Claude.
 - **What JARVIS may do, area by area.** In Settings > Safety (or 🛡 Safety on the phone), email, files, web browsing, apps and the screen, phone and texts, and the calendar can each be set to Normal, Ask once per session, Ask every time, or Off. They can only make JARVIS more careful; money and passwords are always off. Only your own click changes them.
 - **The Safety dashboard** shows today: what JARVIS did by itself, what it asked, what you answered, what it refused, and any stops. The full history of questions and refusals is still below.
 - **SAFETY.md** starts with a five-minute, plain-language summary for parents.
+- **Routines: when something happens, JARVIS does a few things for you.** Set them up with clicks in **Settings › Routines** on the laptop, or **🔁 Routines** on the phone. No code.
+- **Four ways to start one:** a time on the days you pick ("weekdays at 3:30 PM"), a phrase you say or type ("Jarvis, homework time"), JARVIS starting up, or your school calendar (new work posted, or something due tonight).
+- **Steps JARVIS does for you:** say something, read what's due or the morning brief out loud, open an app or a web page, start focus mode, play music, send a note to your phone, or "Ask JARVIS to…" anything in your own words.
+- **Three ready-made routines** to switch on: **Morning** (weekdays 7:00 AM: the brief and a note on your phone), **Homework time** (say it: what's due tonight, 45 minutes of focus, study music) and **Bedtime** (9:30 PM: what's due tomorrow, time to wind down). Edit them to make them yours.
+- **Run now** and **Dry run** (shows what each step would do, and whether it would ask you first, without doing anything).
 
 ### Changed
 - On the laptop, the **Computer** card (CPU, memory, network and the quick actions) is now at the top of the right-hand column, above **Due**.
+
+### Safety
+- A routine can never do more than you could by asking. Anything that asks you today still asks (on your phone if you're using it, otherwise on the laptop), and if nobody answers in time the step is skipped, never done.
+- Routines never send texts or email, delete, run commands, move money or type passwords on their own, and they can't change settings or other routines. Only your own clicks make or change a routine.
+- **Stop everything** ends a running routine. Every routine run, and each step, shows on the Safety page.
 
 ### Security
 - The paired phones' keys and the phone link's push and HTTPS key files are now private to JARVIS's own rules: refused in any tool call and hidden in logs. On a Mac, the file holding the phone keys is readable only by you.
@@ -186,7 +200,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.11.0...v2.0.0
 [1.11.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...v1.9.0
