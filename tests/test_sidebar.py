@@ -28,7 +28,8 @@ def test_every_page_has_exactly_one_home():
 
 
 def test_pages_off_the_sidebar_still_open_from_somewhere():
-    assert sorted(off_rail()) == ["builds", "phone", "queue"]
+    assert sorted(off_rail()) == ["builds", "phone", "queue", "setup"]
+    assert 'openPanel("setup")' in JS.split("function renderSettings(body)")[1]     # Settings > Setup steps
     assert '[["builds", "Builds"], ["queue", "Task queue"]]' in JS.split("function drawPlus()")[1].split("function togglePlus")[0]
     assert 'data-act="phone"' in HTML and 'else if (a === "phone") openPanel("phone");' in JS
 

@@ -6,7 +6,9 @@ info. A newer one shows a notification (once per version) and a banner in the ap
 
 Installing only happens on a click and a "yes" in the app:
   - a git download: `git pull --ff-only`, then the requirements again if they changed;
-  - a ZIP download: the release page opens, since there's nothing to pull.
+  - a ZIP download: the release page opens, since there's nothing to pull;
+  - the Windows installer or the Mac app: the new installer is downloaded and checked, then installed
+    with a way back to this version if the new one doesn't start (jarvis/installer.py).
 It never overwrites changes you made to JARVIS's files, and never touches settings.cfg (git ignores it).
 Afterwards a restart picks up the new code: JARVIS starts its own Start script once it has closed.
 """
@@ -83,12 +85,21 @@ def fetch_latest(get=None, timeout: float = 6.0) -> dict | None:
     if parse_version(tag) is None:
         return None
     version = ".".join(str(n) for n in parse_version(tag))
-    return {"version": version, "title": _plain(data.get("name") or f"JARVIS {version}", 80),
-            "notes": _plain(data.get("body") or ""), "url": _safe_page(data.get("html_url"))}
+    out = {"version": version, "title": _plain(data.get("name") or f"JARVIS {version}", 80),
+           "notes": _plain(data.get("body") or ""), "url": _safe_page(data.get("html_url"))}
+    from .installer import release_assets
+    assets = release_assets(data)
+    if assets:                                    # the installers on the release (only its own files)
+        out["assets"] = assets
+    return out
 
 
 def install_kind(root: Path = ROOT) -> str:
-    """'git' when JARVIS was downloaded with git (and git is here), else 'zip'."""
+    """'installer' for the Windows installer or the Mac app, 'git' when JARVIS was downloaded with git
+    (and git is here), else 'zip'."""
+    from .installer import is_installer
+    if is_installer(root):
+        return "installer"
     return "git" if (Path(root) / ".git").exists() and shutil.which("git") else "zip"
 
 
@@ -204,6 +215,35 @@ def apply_update(root: Path = ROOT, run=_run, python: str = sys.executable) -> d
     return {"ok": True, "restart": True, "message": "Update installed. Restart JARVIS to use it."}
 
 
+def download_installer(update: dict, data_dir: Path, root: Path = ROOT, get=None, copy=None,
+                       pid: int | None = None, current: str = __version__):
+    """Installer installs, after the user said yes: downloads and checks the new installer and keeps a
+    way back. Returns (Plan or None, {'ok', 'message', 'restart'}). Nothing is installed yet: the
+    helper does that once JARVIS closes (update_restart)."""
+    from . import installer
+    if "/AppTranslocation/" in Path(root).as_posix():         # a Mac app opened straight from Downloads (read-only)
+        return None, {"ok": False, "restart": False, "message": "Move JARVIS to the Applications folder "
+                      "first (drag it there in Finder), open it from there, then update."}
+    asset = installer.pick_asset(update.get("assets") or [], str(update.get("version") or ""))
+    if asset is None:
+        return None, {"ok": False, "restart": False, "message": "This release has no installer for this "
+                      "computer yet. Try again later, or download it from the release page."}
+    try:
+        path = installer.download(asset, update["assets"], installer.updates_dir(data_dir), get=get)
+        plan = installer.Plan(platform=sys.platform, old_version=current, new_version=update["version"],
+                              old_root=str(Path(root)), installer=str(path), data=str(data_dir),
+                              pid=pid or os.getpid())
+        installer.prepare(plan, copy=copy)
+    except ValueError as exc:
+        return None, {"ok": False, "restart": False, "message": str(exc)}
+    except (OSError, subprocess.SubprocessError):
+        log.warning("update: keeping a copy of this version failed", exc_info=True)
+        return None, {"ok": False, "restart": False, "message": "Couldn't keep a copy of this version to "
+                      "go back to, so the update was stopped. Nothing was changed."}
+    return plan, {"ok": True, "restart": True, "installer": True,
+                  "message": f"JARVIS {update['version']} is downloaded and checked."}
+
+
 def start_script(root: Path = ROOT) -> Path:
     return Path(root) / ("Start JARVIS.bat" if sys.platform == "win32" else "Start JARVIS.command")
 
@@ -212,7 +252,11 @@ def relaunch_after_exit(root: Path = ROOT, pid: int | None = None, popen=subproc
     """Starts a small helper that waits for this JARVIS to close, then opens the Start script again
     (a fresh window, like a double-click). The helper is this file run on its own."""
     pid = pid or os.getpid()
-    script = start_script(root)
+    from .installer import is_installer
+    if is_installer(root):                            # the installer's copy has no Start script
+        script = Path(root) / "install.json"
+    else:
+        script = start_script(root)
     if not script.exists():
         return False
     flags = 0
@@ -234,6 +278,10 @@ def _wait_then_open(pid: int, script: Path, limit_s: float = 90.0) -> int:
     while time.monotonic() < end and psutil.pid_exists(pid):
         time.sleep(0.5)
     time.sleep(1.0)                                   # let the old copy's lock go
+    if script.name == "install.json":                 # an installer install: start it like its icon
+        from .installer import launch_command
+        subprocess.Popen(launch_command(script.parent), cwd=str(script.parent))
+        return 0
     if sys.platform == "win32":
         os.startfile(str(script))                     # a new console window, like a double-click
     else:

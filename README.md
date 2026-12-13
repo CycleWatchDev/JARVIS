@@ -41,6 +41,15 @@
 - Python 3.11 or newer. Setup gets it for you on Windows, and on a Mac it can download a private copy.
 - Optional: a Schoology account, a webcam for gestures, and a phone linked to your computer for texting
 
+## Install the easy way
+
+Each [release](https://github.com/CycleWatchDev/JARVIS/releases/latest) has a **Windows installer**
+(`JARVIS-Setup-x.y.z.exe`) and a **Mac app** (`JARVIS-x.y.z-mac.dmg`). No terminal, no Python: download,
+open, and JARVIS walks you through signing in. [docs/INSTALL.md](docs/INSTALL.md) has every click,
+including the "are you sure?" boxes Windows and macOS show for apps that aren't signed.
+
+The steps below are for running JARVIS from its source code instead.
+
 ## Install on Windows
 
 1. Download JARVIS: click the green **Code** button, then **Download ZIP** (or grab the newest version from [Releases](https://github.com/CycleWatchDev/JARVIS/releases)). Then right-click the zip, choose **Extract All**, and click **Extract**.

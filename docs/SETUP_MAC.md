@@ -1,5 +1,10 @@
 # JARVIS on a Mac: setup
 
+**Easiest: the Mac app.** Download `JARVIS-x.y.z-mac.dmg` from the
+[release page](https://github.com/CycleWatchDev/JARVIS/releases/latest) and follow
+[INSTALL.md](INSTALL.md). No terminal needed. This page is for running JARVIS from its source code
+with `Setup JARVIS.command`. With the app, every "Terminal" below means "JARVIS".
+
 This is the first Mac version. It covers the basics, screen help, controlling the Mac, texting,
 the camera (presence, auto-lock, hand gestures), the talk hotkey and media keys (see `docs/MACOS.md`).
 What it can't do yet, it says so instead of half-working.

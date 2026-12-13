@@ -430,6 +430,43 @@ class AppUI:
         if wants_new(text):                           # "Jarvis, new conversation" (1.10)
             self.new_conversation()
             return "Fresh start, sir. What can I do for you?"
+        from ..selfcheck import is_self_check
+        if is_self_check(text):                      # "Jarvis, check yourself": done here, never sent to Claude
+            self.self_check(speak=True)
+            return "Running a self-check."
+        return None
+
+    # --- "Jarvis, check yourself" (jarvis/selfcheck.py): only looks, never changes a setting ----------
+    last_check: list | None = None
+
+    def _check_results(self) -> list:
+        from .. import selfcheck
+        bridge = getattr(self, "bridge", None)
+        brain = getattr(bridge, "jarvis", None)
+        return selfcheck.gather(ears=getattr(bridge, "ears", None), speaker=self.speaker,
+                                online=getattr(brain, "online", None), prefs=self.prefs,
+                                companion=getattr(self, "companion", None), cfg=self.cfg,
+                                store=getattr(self.planner, "s", None))
+
+    def self_check(self, speak: bool = False, wait: bool = False) -> list[dict] | None:
+        """Runs the checks in the background (they take a few seconds); with speak, JARVIS says the
+        result and it shows in the chat. With wait, returns the results."""
+        from .. import selfcheck
+        out: dict = {}
+
+        def go():
+            results = self._check_results()
+            self.last_check = [r.as_dict() for r in results]
+            out["r"] = self.last_check
+            if speak:
+                words = selfcheck.spoken(results, os.environ.get("JARVIS_ADDRESS", "sir"))
+                self._add_chat("jarvis", words)
+                if self.speaker is not None:
+                    self.speaker.say(words)
+        if wait:
+            go()
+            return out.get("r")
+        threading.Thread(target=go, name="jarvis-self-check", daemon=True).start()
         return None
 
     def hud_tick(self) -> None:
@@ -1030,6 +1067,14 @@ def _version() -> str:
     return __version__
 
 
+def _quiet(fn, *args) -> None:
+    """Runs fn in the background; a failure is logged by its type only (never the details)."""
+    try:
+        fn(*args)
+    except Exception as exc:
+        log.warning("%s failed: %s", getattr(fn, "__name__", "task"), type(exc).__name__)
+
+
 def fresh_pages(storage: Path) -> bool:
     """The app window caches its page files, so after an update it could keep showing the old
     page. When the files changed, empty that file cache (settings and sign-ins are kept)."""
@@ -1237,6 +1282,78 @@ class Api:
             if u.on_boot_done:
                 u.on_boot_done()
             u.start_update_checks()
+            from .. import installer
+            if installer.is_installer():
+                threading.Thread(target=lambda: _quiet(installer.on_start, _version()),   # an update's
+                                 name="jarvis-started", daemon=True).start()           # helper waits for this
+                note = installer.take_result()
+                if note:
+                    u.update_note = note
+
+    def update_note(self) -> dict:
+        """What the last update did (once), e.g. that JARVIS went back to the version before."""
+        u = self._ui
+        note, u.update_note = getattr(u, "update_note", None), None
+        return {"note": note}
+
+    # --- "Check yourself" in Settings ---------------------------------------------------------------
+    def self_check(self) -> dict:
+        return {"results": self._ui.self_check(wait=True) or []}
+
+    # --- Setup steps (setup_wizard.py): the first time the installed app opens, or from Settings ------
+    def setup_state(self) -> dict:
+        from ..setup_wizard import steps_state
+        return steps_state(self._ui.data_dir)
+
+    def setup_mark(self, key: str, status: str) -> dict:
+        from ..setup_wizard import mark_step
+        return mark_step(self._ui.data_dir, str(key), str(status))
+
+    def setup_finish(self) -> dict:
+        from ..setup_wizard import finish_steps
+        return finish_steps(self._ui.data_dir)
+
+    def setup_claude(self) -> dict:
+        from ..setup_wizard import claude_check
+        out = claude_check()
+        s = getattr(self._ui, "sign_in", None)
+        return out | ({"running": False, "link": None} if s is None else s.status())
+
+    def setup_sign_in(self) -> dict:
+        from ..setup_wizard import SignIn
+        u = self._ui
+        if getattr(u, "sign_in", None) is None:
+            u.sign_in = SignIn()
+        return u.sign_in.start()
+
+    def setup_open_sign_in(self) -> bool:
+        """Opens the sign-in page the Claude engine printed, if the browser didn't open by itself."""
+        s = getattr(self._ui, "sign_in", None)
+        link = s.link if s is not None else None
+        if not link:
+            return False
+        import webbrowser
+        webbrowser.open(link)
+        return True
+
+    def setup_mic_test(self) -> dict:
+        from ..setup_wizard import mic_test
+        return mic_test()
+
+    def setup_calendar(self, link: str) -> dict:
+        from ..config import default_env_path
+        from ..setup_wizard import connect_calendar, resync
+        r = connect_calendar(str(link or ""), default_env_path())
+        store = getattr(self._ui.planner, "s", None)
+        if r.get("ok") and store is not None:
+            threading.Thread(target=lambda: _quiet(resync, default_env_path(), store),
+                             name="jarvis-calendar-sync", daemon=True).start()
+        return r
+
+    def setup_email(self, on: bool = True) -> dict:
+        from ..config import default_env_path
+        from ..setup_wizard import use_email
+        return use_email(default_env_path(), bool(on))
 
     # --- Activity > Builds (jarvis/bigtask.py): what Build mode is making, and where ----------------
     def builds(self) -> list[dict]:
@@ -1363,6 +1480,12 @@ class Api:
         from .. import updates
         c = self._ui.update_checker()
         info = c.info()
+        if info["kind"] == "installer" and info.get("update"):
+            plan, result = updates.download_installer(info["update"], self._ui.data_dir)
+            self._ui.update_plan = plan
+            if result.get("ok"):
+                c.available = None
+            return result
         if info["kind"] != "git":
             import webbrowser
             page = updates._safe_page((info.get("update") or {}).get("url"))
@@ -1377,6 +1500,14 @@ class Api:
     def update_restart(self) -> dict:
         """Closes JARVIS and starts it again with the new code (after the page's confirm)."""
         from .. import updates
+        plan = getattr(self._ui, "update_plan", None)
+        if plan is not None:                         # an installer install: the helper installs it
+            from ..installer import start_helper
+            if not start_helper(plan):
+                return {"ok": False, "message": "Couldn't start the update. Close JARVIS and run the new "
+                        "installer from the release page."}
+            threading.Timer(0.8, self._ui.close).start()
+            return {"ok": True}
         if not updates.relaunch_after_exit():
             return {"ok": False, "message": "Couldn't restart by itself. Close JARVIS and start it again."}
         threading.Timer(0.8, self._ui.close).start()
