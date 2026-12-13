@@ -32,6 +32,21 @@ def utf8_console(streams=None) -> None:
             pass
 
 
+def _stop_builds(data_dir) -> bool:
+    """The emergency stop: every build that's still working."""
+    from .bigtask import builds_for
+    b = builds_for(data_dir)
+    ids = list(b.running)
+    for build_id in ids:
+        b.stop(build_id)
+    return bool(ids)
+
+
+def _stop_focus(store) -> bool:
+    from . import nudges
+    return bool(nudges.focus_stop(store).get("note", "").startswith("Focus ended"))
+
+
 def _setup(args):
     cfg = Config.load(args.env)          # first: the log filter needs the secrets it must hide
     from .logs import setup_logging
@@ -86,6 +101,14 @@ def run_voice(cfg, store, args) -> int:
     prefs = Prefs(cfg.data_dir)            # the Settings page's values, shared by every part of JARVIS
     typed: _q.Queue = _q.Queue()
     stop_task = threading.Event()          # the HUD's Stop: end the current request
+    # Trust (1.12): the Settings > Safety area rules, and the emergency stop that ends everything at once
+    from . import trust
+    trust.clear_stoppers()
+    trust.attach(prefs, store)
+    trust.on_stop_all("the current request", stop_task.set)
+    trust.on_stop_all("builds", lambda: _stop_builds(cfg.data_dir))
+    trust.on_stop_all("focus mode", lambda: _stop_focus(store))
+    stop_key = trust.start_hotkey()        # Ctrl+Alt+. (Cmd+Option+. on a Mac)
     hud = boot = None
     booted = threading.Event()
     if not args.no_hud and os.environ.get("JARVIS_APP", "1") != "0":
@@ -138,6 +161,7 @@ def run_voice(cfg, store, args) -> int:
     def worker():
         level = hud.set_level if hud else None
         speaker = Speaker(voice_hint=args.voice_name, on_level=level, prefs=prefs)
+        trust.on_stop_all("speech", speaker.stop)
         if hasattr(hud, "attach_voice"):
             hud.attach_voice(speaker)
         threading.Thread(target=speaker.prewarm, name="jarvis-voice-cache", daemon=True).start()
@@ -180,6 +204,8 @@ def run_voice(cfg, store, args) -> int:
             j = Jarvis(cfg, store, confirmer=VoiceConfirmer(speaker, ears, hud, voiceid) if ears else None,
                        on_activity=hud.activity if hud else None)
             async with j:
+                loop = asyncio.get_running_loop()
+                trust.on_stop_all("the brain", lambda: asyncio.run_coroutine_threadsafe(j.interrupt(), loop))
                 from .bridge import start_bridge     # the JARVIS page in the Claude app can hand over tasks
                 state["bridge"] = start_bridge(j, hud, ears)
                 if hasattr(hud, "attach"):
@@ -189,6 +215,7 @@ def run_voice(cfg, store, args) -> int:
                                                      whisper=args.whisper, planner=planner, address=address)
                 if hasattr(hud, "attach_companion"):
                     hud.attach_companion(state["companion"])
+                trust.on_stop_all("the phone's questions", state["companion"].cancel_questions)
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))
@@ -224,6 +251,9 @@ def run_voice(cfg, store, args) -> int:
                 else:
                     while True:
                         text = await asyncio.to_thread(typed.get)
+                        if trust.wants_stop_all(text):       # never sent to Claude
+                            speaker.say(trust.stop_all("typed")["say"])
+                            continue
                         if hud:
                             hud.set("thinking", text)
                         await speaker.speak_stream(j.stream(text), on_text=lambda t: hud and hud.set("speaking", t))

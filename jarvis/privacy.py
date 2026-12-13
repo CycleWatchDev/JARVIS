@@ -21,10 +21,21 @@ def _host(url: str) -> str:
     return m.group(1) if m else "link"
 
 
+_RUNTIME: set[str] = set()       # secrets made while JARVIS runs, e.g. the paired phones' keys
+MAX_RUNTIME = 64
+
+
+def register_secret(value: object) -> None:
+    """A secret JARVIS made itself (a phone's key): hidden in output, refused in any tool call."""
+    v = str(value or "")
+    if len(v) >= 16 and v not in _RUNTIME and len(_RUNTIME) < MAX_RUNTIME:
+        _RUNTIME.add(v)
+
+
 def secret_values(secrets: tuple[str, ...] = ()) -> list[str]:
     """Every secret value JARVIS knows about (settings values plus a link's long path pieces),
     longest first. Used to hide them in output and to refuse tool calls that would carry them."""
-    values = list(secrets)
+    values = list(secrets) + list(_RUNTIME)
     for k in SECRET_ENV:
         v = os.environ.get(k) or ""
         values += [p.split("=", 1)[-1].strip() for p in v.split(",")] if k == "EXTRA_ICAL" else [v]

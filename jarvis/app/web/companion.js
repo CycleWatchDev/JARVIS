@@ -731,6 +731,54 @@
     $("memAdd").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); memoryAdd(); } };
   }
 
+  // ---------------------------------------------------------------- Safety (1.12): the stop button, today, areas
+  function safeHint(t) { $("safeHint").textContent = t || ""; }
+  async function stopAll() {
+    try { const r = await api("/api/stop_all", {}); banner(r.say || "Stopped everything."); setTimeout(() => banner(""), 4000); poll(); if (!$("safetyCard").hidden) drawSafety(); }
+    catch (e) { banner(e.message); }
+  }
+  const SAFE_KIND = { allowed: "Did", approved: "You said yes", declined: "You said no", refused: "Refused", stopped: "Stopped" };
+  async function drawSafety() {
+    let d;
+    try { d = await api("/api/safety", {}); } catch (e) { safeHint(e.message); return; }
+    const c = (d.today && d.today.counts) || {};
+    const st = $("safeStats"); st.textContent = "";
+    [["allowed", "Did"], ["approved", "Yes"], ["declined", "No"], ["refused", "Refused"]].forEach(([k, label]) => {
+      const box = el("div"); box.append(el("b", null, String(c[k] || 0)), document.createTextNode(label)); st.append(box);
+    });
+    const list = $("safeList"); list.textContent = "";
+    const items = (d.today && d.today.items) || [];
+    if (!items.length) list.append(el("div", "hint", "Nothing yet today."));
+    items.slice(0, 25).forEach((it) => {
+      const r = el("div", "srow"); r.append(el("span", "k", SAFE_KIND[it.kind] || it.kind), document.createTextNode(it.what || ""));
+      if (it.why && it.kind !== "allowed") r.append(el("div", "hint", "Why: " + it.why));
+      list.append(r);
+    });
+    const box = $("safeAreas"); box.textContent = "";
+    (d.areas || []).forEach((a) => {
+      const row = el("div", "area");
+      const sel = el("select"); sel.setAttribute("aria-label", a.label);
+      (d.modes || []).forEach(([m, label]) => { const o = el("option", null, label); o.value = m; o.selected = m === a.mode; sel.append(o); });
+      sel.onchange = async () => {
+        try { const r = await api("/api/trust_set", { area: a.key, mode: sel.value }); safeHint(r.ok ? `${a.label}: ${sel.options[sel.selectedIndex].text}` : r.error); }
+        catch (e) { safeHint(e.message); sel.value = a.mode; }
+      };
+      row.append(el("div", "t", a.label), el("div", "s", a.about), sel);
+      box.append(row);
+    });
+  }
+  function safetyStart() {
+    $("estop").hidden = false;
+    $("estop").onclick = stopAll;
+    $("stopAll").onclick = stopAll;
+    const b = el("button", "chip", "🛡 Safety"); b.type = "button";
+    b.onclick = () => {
+      const c = $("safetyCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
+      if (!c.hidden) { safeHint(""); drawSafety(); c.scrollIntoView({ block: "nearest" }); }
+    };
+    $("chips").append(b);
+  }
+
   function start() {
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
@@ -745,6 +793,7 @@
       $("chips").append(b);
     });
     rememberStart();
+    safetyStart();
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
     const hw = el("button", "chip", "📚 Homework help"); hw.type = "button";
     hw.onclick = () => { $("askIn").value = "Help me with this homework. Hints and the next step, not the answer."; $("pick").click(); };

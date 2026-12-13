@@ -1645,9 +1645,23 @@ class Api:
         planner = self._ui.planner
         if planner is None:
             return {"ok": False, "items": [], "summary": {}, "error": "The safety log isn't available right now."}
+        from .. import trust
         from ..safety_log import SafetyLog
         log_ = SafetyLog(planner.s)
-        return {"ok": True, "items": log_.items(), "summary": log_.summary()}
+        return {"ok": True, "items": log_.items(), "summary": log_.summary(), "today": log_.today(),
+                **trust.state()}
+
+    def trust_set(self, area: str, mode: str) -> dict:
+        """Settings > Safety: the user's own click. Only ever makes JARVIS stricter than Normal."""
+        from .. import trust
+        return trust.set_mode(str(area), str(mode))
+
+    def stop_all(self) -> dict:
+        """The Stop everything button: the brain's request, builds, focus mode, speech, phone questions."""
+        from .. import trust
+        r = trust.stop_all("laptop")
+        self._ui._add_chat("jarvis", r["say"])
+        return r
 
     def memory_add(self, text: str) -> dict:
         return self._memory().add(text, source="you")

@@ -118,7 +118,8 @@ def test_log_records_and_sums_up(store):
     assert [i["kind"] for i in items] == ["declined", "approved", "refused"]
     assert items[2]["request"] == "summarize my email" and items[2]["tainted"] == "an email"
     assert items[0]["request"] == "what time is it"
-    assert log.summary() == {"refused": 1, "approved": 1, "declined": 1, "after_outside": 1, "checked": 5}
+    assert log.summary() == {"refused": 1, "approved": 1, "declined": 1, "after_outside": 1, "checked": 5,
+                             "allowed": 0, "stopped": 0}
 
 
 def test_log_keeps_secrets_out(store, monkeypatch):

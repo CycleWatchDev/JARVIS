@@ -1253,6 +1253,15 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
 
     def local(text: str) -> bool:
         """A laptop command (the HUD): done here, never sent to Claude."""
+        from .trust import stop_all, wants_stop_all
+        if wants_stop_all(text):                      # "Jarvis, stop everything" (1.12): the emergency stop
+            print(f"\nYou: {text}")
+            reply = stop_all("voice")["say"]
+            if stop is not None:
+                stop.clear()                          # nothing is running here: don't cut the next request
+            speaker.say(reply)
+            set_hud("idle")
+            return True
         if on_command is None:
             return False
         try:

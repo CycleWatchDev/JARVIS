@@ -57,6 +57,7 @@ WEB = Path(__file__).resolve().parent / "app" / "web"
 PORT = 47300                         # not 8765 (another app of the user's uses that)
 PAIR_MINUTES = 10                    # a QR code works this long, until the phone first uses it
 MAX_PHONES = 5
+MAX_RECEIVED = 200                 # finished uploads waiting to go with a message
 ASK_SECONDS = 120                    # a question nobody answers is a no
 CLOCK_SLACK = 600                    # seconds a phone's clock may differ from the laptop's
 MAX_SHARE = 50 * 1024 * 1024         # one share from another app (the 📎 in the page takes more)
@@ -272,6 +273,10 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(d, dict):
+                from .privacy import register_secret
+                for x in d.get("devices", []):           # JARVIS's own rules never hand a phone key out
+                    if isinstance(x, dict):
+                        register_secret(x.get("key"))
                 return {"devices": [x for x in d.get("devices", []) if isinstance(x, dict)],
                         "networks": [x for x in d.get("networks", []) if isinstance(x, dict)],
                         "brief_day": str(d.get("brief_day") or "")}       # the day the morning brief last came
@@ -283,7 +288,12 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)                         # the phones' keys: readable by this user only
         os.replace(tmp, self.path)
+        from .privacy import register_secret
+        for x in d.get("devices", []):
+            register_secret(x.get("key"))
 
     def _live(self, d: dict) -> list[dict]:
         """Phones that are paired, or waiting to be paired and not expired."""
@@ -502,7 +512,55 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             return self.focus(req)
         if path == "/api/study":
             return self.study(req)
+        if path == "/api/stop_all":                 # the phone's Stop everything button (trust.py)
+            return self.stop_everything()
+        if path == "/api/safety":
+            return self.safety()
+        if path == "/api/trust_set":
+            return self.trust_set(req.get("area"), req.get("mode"))
         return {"ok": False, "error": "Unknown request."}
+
+    # --- Trust (trust.py, stage 1.12): the Safety dashboard and the emergency stop -------------------
+    def stop_everything(self) -> dict:
+        from . import trust
+        r = trust.stop_all("phone")
+        self._say("jarvis", r["say"])
+        self._laptop_note("Your phone pressed Stop everything")
+        return r
+
+    def cancel_questions(self) -> bool:
+        """The emergency stop: every question waiting for the phone is answered no."""
+        futs = list(self._answers.values())
+        if not futs or self.loop is None:
+            return False
+
+        def settle():
+            for fut in futs:
+                if not fut.done():
+                    fut.set_result(False)
+        self.loop.call_soon_threadsafe(settle)
+        return True
+
+    def safety(self) -> dict:
+        from . import trust
+        out = {"ok": True, **trust.state(), "today": {"counts": {}, "items": []}}
+        store = self._store()
+        if store is not None:
+            try:
+                from .safety_log import SafetyLog
+                out["today"] = SafetyLog(store).today(limit=150)
+            except Exception:
+                pass
+        return out
+
+    def trust_set(self, area, mode) -> dict:
+        """The user's own tap in the phone's Safety card (never a JARVIS tool)."""
+        from . import trust
+        r = trust.set_mode(str(area or ""), str(mode or ""))
+        if r.get("ok"):
+            label = trust.LABELS.get(str(area), str(area))
+            self._laptop_note(f"Phone: {label} set to {trust.MODE_LABELS[str(mode)]}")
+        return r
 
     def poll(self, since=0, phone: dict | None = None, secure: bool = False) -> dict:
         try:
@@ -574,6 +632,11 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         task, problem = clean_task(text)
         if problem:
             return {"ok": False, "error": problem}
+        from .trust import wants_stop_all
+        if not items and wants_stop_all(task):       # "stop everything": done here, even while busy
+            self._say("you", task)
+            self.stop_everything()
+            return {"ok": True}
         if not items and self.said_new_conversation(task):     # "new conversation" (companion_memory.py)
             return {"ok": True}
         if self.bridge is None or self.loop is None:
@@ -654,10 +717,16 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             dest = attachments.unique_path(attachments.inbox(), u["name"])
             os.replace(u["part"], dest)
             item = attachments.add(dest, "phone")
-            self.received[item["id"]] = item
+            self._keep(item)
         self._laptop_note(f"Your phone sent {item['name']}")
         log.info("phone sent a %s (%s bytes)", item["kind"], item["size"])
         return {"ok": True, "file": attachments.public(item)}
+
+    def _keep(self, item: dict) -> None:
+        """A finished upload, ready to go with the next message. Only the newest 200 are kept."""
+        self.received[item["id"]] = item
+        while len(self.received) > MAX_RECEIVED:
+            self.received.pop(next(iter(self.received)))
 
     def _drop_upload(self, uid: str) -> None:
         u = self.uploads.pop(uid, None)
@@ -743,7 +812,7 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
                 return {"ok": False, "error": f"Couldn't save it on the laptop ({exc.strerror or exc})."}
             item = attachments.add(path, "phone")
             with self.lock:
-                self.received[item["id"]] = item
+                self._keep(item)
             files.append(attachments.public(item))
             self._laptop_note(f"{phone.get('name', 'Your phone')} shared {item['name']}")
         if not files and not texts:

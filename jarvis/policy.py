@@ -130,9 +130,10 @@ MAC_PROGRAM_EXTS = {".app", ".command", ".tool", ".workflow", ".scpt", ".applesc
 APP_SCHEMES = {"spotify", "ms-settings", "calculator", "ms-calculator", "ms-clock", "ms-photos",
                "ms-screenclip"}
 
-# files that hold passwords, keys, sign-in tokens or JARVIS's private calendar link
+# files that hold passwords, keys, sign-in tokens or JARVIS's private calendar link (and, since 1.12,
+# the paired phones' keys and the phone link's push and HTTPS keys)
 PRIVATE_FILE = re.compile(
-    r"settings\.cfg|(^|[\\/\s\"'=:])\.env(\.|\b)|\.credentials\.json|\.git-credentials|\.claude\.json|"
+    r"settings\.cfg|companion\.json|phone-push\.pem|phone-tls|(^|[\\/\s\"'=:])\.env(\.|\b)|\.credentials\.json|\.git-credentials|\.claude\.json|"
     r"[\\/]\.ssh([\\/]|\b)|\bid_(rsa|ed25519|ecdsa|dsa)\b|\.(pem|pfx|p12|kdbx|key)\b|Login Data|"
     r"[\\/]Cookies\b|[\\/]Local State\b|"
     r"Library[\\/]+Keychains|\.keychain(-db)?\b", re.I)                 # the Mac Keychain
@@ -188,6 +189,7 @@ class Decision:
     action: str
     reason: str = ""
     tainted: str = ""      # set when the rule applied only because of what was read this turn
+    area: str = ""         # set when a stricter Settings > Safety area rule made it ask (trust.py)
 
 
 def _split(tool: str) -> tuple[str, str]:
@@ -700,7 +702,12 @@ class Turn:
         return s[0] if len(s) == 1 else ", ".join(s[:-1]) + " and " + s[-1]
 
     def decide(self, tool: str, args: dict) -> Decision:
+        """The rules above, then the user's Settings > Safety area rules, which only ever tighten."""
         args = args if isinstance(args, dict) else {}
+        from .trust import tighten
+        return tighten(self._decide(tool, args), tool, args)
+
+    def _decide(self, tool: str, args: dict) -> Decision:
         d = decide(tool, args)
         if d.action == DENY or not self.sources:
             return d

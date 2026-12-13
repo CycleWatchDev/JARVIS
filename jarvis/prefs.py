@@ -147,6 +147,10 @@ SPEC: dict[str, Any] = {
     "evening_recap": Bool(False),
     "evening_recap_time": Choice("20:00", RECAP_TIMES),
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
+    # Stage 1.12: Trust. Each area: normal (today's rules), once, ask or off. They only ever make JARVIS
+    # stricter (trust.tighten); changed by the user's own click, never by a JARVIS tool.
+    **{f"trust_{a}": Choice("normal", ("normal", "once", "ask", "off"))
+       for a in ("email", "files", "browser", "apps", "phone", "calendar")},
 }
 
 DEFAULTS = {k: (list(v.default) if isinstance(v, Flags) else v.default) for k, v in SPEC.items()}

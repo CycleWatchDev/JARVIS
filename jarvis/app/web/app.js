@@ -53,7 +53,7 @@
     ["hud", "HUD", "The full-screen heads-up display"],
     ["presence", "Presence", "The camera: welcome back and auto-lock"],
     ["gestures", "Gestures", "Control the laptop with your hand"],
-    ["safety", "Safety", "What JARVIS refused or asked first"],
+    ["safety", "Safety", "Stop everything, what JARVIS did today, and what it may do"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
     ["downloads", "Downloads", ""],
@@ -625,43 +625,103 @@
     body.append(all);
   }
 
+  function safetyRow(it, TAG) {
+    const r = el("div", "row safety-row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+    const tx = el("div", "txt");
+    const [tagText, tagCls] = TAG[it.kind] || [it.kind, ""];
+    const head = el("div", "t1"); head.style.whiteSpace = "normal";
+    head.append(el("span", "safety-tag " + tagCls, tagText), document.createTextNode(" " + it.what));
+    tx.append(head);
+    const chain = [];
+    if (it.request) chain.push("You asked: “" + it.request + "”");
+    if (it.tainted) chain.push("It had read " + it.tainted);
+    if (it.why) chain.push("Why: " + it.why);
+    chain.forEach((c) => { const t = el("div", "t2", c); t.style.whiteSpace = "normal"; tx.append(t); });
+    r.append(tx, el("div", "meta", it.t ? ago(Date.parse(it.t) / 1000) : ""));
+    return r;
+  }
+
   function renderSafety(body) {
     const d = panelData || {};
-    const items = d.items || [], sum = d.summary || {};
-    body.append(el("div", "hint-text", "Every time JARVIS refused something or checked with you first, and why. Actions it's allowed to do on its own are only counted."));
+    const items = d.items || [], sum = d.summary || {}, today = d.today || { counts: {}, items: [] };
+    const TAG = { refused: ["Refused", "bad"], approved: ["You said yes", "ok"], declined: ["You said no", "warn"],
+                  allowed: ["Did", "did"], stopped: ["Stopped", "bad"] };
     if (d.error) { body.append(el("div", "empty", d.error)); return; }
-    const stats = el("div", "safety-stats");
-    [["checked", "Actions checked"], ["refused", "Refused"], ["approved", "You said yes"], ["declined", "You said no"]].forEach(([k, label]) => {
-      const c = el("div", "safety-stat " + k);
-      c.append(el("div", "n", String(sum[k] || 0)), el("div", "l", label));
-      stats.append(c);
+
+    // the emergency stop
+    const stopBox = el("div", "estop");
+    const stopBtn = el("button", "estop-btn", "■  Stop everything");
+    stopBtn.onclick = async () => { await api().stop_all(); toast("Stopped everything"); panelData = await api().safety_log(); if (panel === "safety") renderPanel(); };
+    stopBox.append(stopBtn, el("div", "hint-text", `Ends what JARVIS is doing right now: its answer, builds, focus mode, speech and any question waiting on your phone. Also ${d.hotkey || "Ctrl+Alt+."} anywhere, the button on your phone, or say “Jarvis, stop everything”.`));
+    body.append(stopBox);
+
+    // today
+    section(body, "Today", "What JARVIS did, what it asked you, and what it refused since midnight.");
+    const c = today.counts || {};
+    const stats = el("div", "safety-stats five");
+    [["allowed", "Did on its own"], ["approved", "You said yes"], ["declined", "You said no"], ["refused", "Refused"], ["stopped", "Stops"]].forEach(([k, label]) => {
+      const box = el("div", "safety-stat " + k);
+      box.append(el("div", "n", String(c[k] || 0)), el("div", "l", label));
+      stats.append(box);
     });
     body.append(stats);
+    const tabs = el("div", "seg"); tabs.style.margin = "0 4px 8px";
+    const list = el("div");
+    let show = "all";
+    const FILTERS = [["all", "All"], ["allowed", "Did"], ["asked", "Asked"], ["refused", "Refused"]];
+    const drawToday = () => {
+      list.textContent = "";
+      const rows = (today.items || []).filter((it) => show === "all" || (show === "asked" ? ["approved", "declined"].includes(it.kind) : show === "refused" ? ["refused", "stopped"].includes(it.kind) : it.kind === show));
+      if (!rows.length) list.append(el("div", "empty", "Nothing here yet today."));
+      rows.slice(0, 120).forEach((it) => list.append(safetyRow(it, TAG)));
+    };
+    FILTERS.forEach(([k, t]) => {
+      const b = el("button", k === show ? "on" : "", t);
+      b.onclick = () => { show = k; tabs.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); drawToday(); };
+      tabs.append(b);
+    });
+    body.append(tabs, list);
+    drawToday();
+
+    // permissions per area
+    section(body, "What JARVIS may do", "Each area can only be made stricter than JARVIS's normal rules. Money and passwords are always off, with no switch. Only you can change these: JARVIS can't.");
+    const MODES = d.modes || [["normal", "Normal"], ["once", "Ask once per session"], ["ask", "Ask every time"], ["off", "Off"]];
+    const SHORT = { normal: "Normal", once: "Ask once", ask: "Always ask", off: "Off" };
+    (d.areas || []).forEach((a) => {
+      const r = settingRow(body, a.label, a.about + (a.mode === "once" && a.approved ? " (You've said yes once this session.)" : ""));
+      const seg = el("div", "seg");
+      MODES.forEach(([m, full]) => {
+        const b = el("button", a.mode === m ? "on" : "", SHORT[m] || full); b.title = full;
+        b.onclick = async () => {
+          const res = await api().trust_set(a.key, m);
+          if (res && res.ok) { seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); toast(`${a.label}: ${full}`); }
+          else toast((res && res.error) || "Couldn't change that");
+        };
+        seg.append(b);
+      });
+      r.append(seg);
+    });
+    body.append(el("div", "hint-text", "Normal: JARVIS's usual rules (it asks before sending, deleting, running commands or changing settings). Ask once per session: the first time it does something in that area it checks with you, until JARVIS restarts or you press Stop everything. Ask every time: everything in that area asks first. Off: JARVIS refuses and tells you."));
+
+    // the history
+    section(body, "History", "Every time JARVIS refused something or checked with you first, and why.");
+    const hstats = el("div", "safety-stats");
+    [["checked", "Actions checked"], ["refused", "Refused"], ["approved", "You said yes"], ["declined", "You said no"]].forEach(([k, label]) => {
+      const box = el("div", "safety-stat " + k);
+      box.append(el("div", "n", String(sum[k] || 0)), el("div", "l", label));
+      hstats.append(box);
+    });
+    body.append(hstats);
     if (sum.after_outside) body.append(el("div", "hint-text", `${sum.after_outside} of these happened after JARVIS had read outside content (a page, an email, the screen), when the rules get stricter.`));
     if (!items.length) { body.append(el("div", "empty", "Nothing yet. When JARVIS refuses something or asks before doing it, it shows up here.")); return; }
     const find = el("label", "field"); find.style.margin = "0 4px 8px";
     const fi = el("input"); fi.placeholder = "Find in the log"; find.append(fi);
     if (items.length > 8) body.append(find);
-    const list = el("div"); body.append(list);
-    const TAG = { refused: ["Refused", "bad"], approved: ["You said yes", "ok"], declined: ["You said no", "warn"] };
+    const hist = el("div"); body.append(hist);
     const draw = () => {
-      list.textContent = "";
+      hist.textContent = "";
       const q = fi.value.trim().toLowerCase();
-      items.filter((it) => !q || [it.what, it.why, it.request, it.tainted].join(" ").toLowerCase().includes(q)).forEach((it) => {
-        const r = el("div", "row safety-row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
-        const tx = el("div", "txt");
-        const [tagText, tagCls] = TAG[it.kind] || [it.kind, ""];
-        const head = el("div", "t1"); head.style.whiteSpace = "normal";
-        head.append(el("span", "safety-tag " + tagCls, tagText), document.createTextNode(" " + it.what));
-        tx.append(head);
-        const chain = [];
-        if (it.request) chain.push("You asked: “" + it.request + "”");
-        if (it.tainted) chain.push("It had read " + it.tainted);
-        if (it.why) chain.push("Why: " + it.why);
-        chain.forEach((c) => { const t = el("div", "t2", c); t.style.whiteSpace = "normal"; tx.append(t); });
-        r.append(tx, el("div", "meta", it.t ? ago(Date.parse(it.t) / 1000) : ""));
-        list.append(r);
-      });
+      items.filter((it) => !q || [it.what, it.why, it.request, it.tainted].join(" ").toLowerCase().includes(q)).forEach((it) => hist.append(safetyRow(it, TAG)));
     };
     fi.oninput = draw;
     draw();

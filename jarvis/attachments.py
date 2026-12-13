@@ -78,9 +78,28 @@ _lock = threading.Lock()
 _items: dict[str, dict] = {}
 
 
+ZONE_MARK = "[ZoneTransfer]\r\nZoneId=3\r\n"
+
+
+def mark_downloaded(path) -> bool:
+    """Windows: the same "this came from the internet" mark a browser download gets, so opening a file
+    from the phone gets SmartScreen and Office's Protected View. Elsewhere (or on a drive without the
+    mark) nothing happens."""
+    if os.name != "nt":
+        return False
+    try:
+        with open(f"{path}:Zone.Identifier", "w", encoding="ascii") as f:
+            f.write(ZONE_MARK)
+        return True
+    except OSError:
+        return False
+
+
 def add(path, source: str) -> dict:
     """Remember a file the user attached. source: 'phone' or 'laptop'."""
     p = Path(path)
+    if source == "phone":
+        mark_downloaded(p)
     item = {"id": secrets.token_hex(5), "name": p.name, "kind": kind_of(p.name), "size": p.stat().st_size,
             "path": str(p), "source": source, "t": time.time()}
     with _lock:

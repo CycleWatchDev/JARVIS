@@ -16,6 +16,7 @@ import threading
 log = logging.getLogger(__name__)
 
 KEY_J = 38
+KEY_PERIOD = 47                                   # Cmd+Option+. : JARVIS's emergency stop (trust.py)
 CMD, ALT, CTRL, SHIFT = 0x100000, 0x80000, 0x40000, 0x20000
 COMBO = CMD | ALT
 KEY_DOWN = 10                                     # kCGEventKeyDown
@@ -35,16 +36,16 @@ def _quartz():
         return None
 
 
-def is_combo(keycode: int, flags: int) -> bool:
-    """Exactly Cmd+Option+J: no Ctrl or Shift as well, and J itself."""
-    return int(keycode) == KEY_J and (int(flags) & (CMD | ALT | CTRL | SHIFT)) == COMBO
+def is_combo(keycode: int, flags: int, key: int = KEY_J) -> bool:
+    """Exactly Cmd+Option+<key> (J by default): no Ctrl or Shift as well."""
+    return int(keycode) == key and (int(flags) & (CMD | ALT | CTRL | SHIFT)) == COMBO
 
 
 class MacHotkey:
     """start() returns False (and logs how to fix it) when macOS doesn't allow the tap."""
 
-    def __init__(self, on_press, quartz=None):
-        self.on_press = on_press
+    def __init__(self, on_press, quartz=None, key: int = KEY_J):
+        self.on_press, self.key = on_press, key
         self.q = quartz if quartz is not None else _quartz()
         self.tap = None
         self.error = ""
@@ -60,7 +61,7 @@ class MacHotkey:
             return event
         try:
             code = q.CGEventGetIntegerValueField(event, KEYCODE_FIELD)
-            if not is_combo(code, q.CGEventGetFlags(event)):
+            if not is_combo(code, q.CGEventGetFlags(event), self.key):
                 return event
             if not q.CGEventGetIntegerValueField(event, AUTOREPEAT_FIELD):
                 threading.Thread(target=self.on_press, name="jarvis-hotkey", daemon=True).start()

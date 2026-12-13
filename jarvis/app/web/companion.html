@@ -135,11 +135,21 @@
   .mem .s { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
   .mem .q { font-size: 14px; margin: 6px 0 8px; }
   .mem .btn { height: 38px; }
+  .estop { margin-left: 8px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 98, 110, .6); background: rgba(255, 98, 110, .16); color: #ffd5d9; font: 700 12px var(--mono); letter-spacing: .06em; }
+  .btn.stopall { width: 100%; flex: none; background: rgba(255, 98, 110, .2); border-color: rgba(255, 98, 110, .6); color: #ffd5d9; letter-spacing: .04em; }
+  .sstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 8px; }
+  .sstats div { text-align: center; padding: 8px 2px; border: 1px solid var(--line); border-radius: 10px; font-size: 11px; color: var(--muted); }
+  .sstats b { display: block; font: 600 18px var(--mono); color: var(--text); }
+  .srow { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+  .srow .k { font: 600 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
+  .area { padding: 8px 0; border-top: 1px solid var(--line); }
+  .area .t { font-weight: 600; font-size: 14px; } .area .s { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+  .area select { width: 100%; height: 40px; border-radius: 10px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); color: var(--text); font-size: 15px; padding: 0 8px; }
   .memIn, #memAdd { width: 100%; height: 44px; padding: 0 12px; margin: 6px 0; border-radius: 12px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); color: var(--text); font-size: 16px; }
 </style>
 </head>
 <body>
-  <header><span class="dot" id="dot"></span><span class="logo">J.A.R.V.I.S.</span><span id="status">Connecting</span></header>
+  <header><span class="dot" id="dot"></span><span class="logo">J.A.R.V.I.S.</span><span id="status">Connecting</span><button class="estop" id="estop" type="button" hidden aria-label="Stop everything JARVIS is doing">■ Stop</button></header>
   <section id="unpaired">
     <h1>J.A.R.V.I.S.</h1>
     <p id="unpairedWhy">This phone isn't paired yet.</p>
@@ -227,6 +237,18 @@
       <div id="memList"></div>
       <div class="hint" id="memProjects"></div>
       <div class="hint" id="memHint"></div>
+    </div>
+    <div class="card" id="safetyCard" hidden>
+      <div class="label">Safety</div>
+      <button class="btn stopall" id="stopAll" type="button">■ Stop everything</button>
+      <p class="cardtext">Ends what JARVIS is doing: its answer, builds, focus mode, speech and questions waiting here. Also the ■ Stop button at the top, or say “Jarvis, stop everything”.</p>
+      <div class="label" style="margin-top:14px">Today</div>
+      <div class="sstats" id="safeStats"></div>
+      <div id="safeList"></div>
+      <div class="label" style="margin-top:14px">What JARVIS may do</div>
+      <p class="cardtext">These can only make JARVIS stricter. Money and passwords are always off. Only you can change them.</p>
+      <div id="safeAreas"></div>
+      <div class="hint" id="safeHint"></div>
     </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
     <div class="card" id="shareCard" hidden>

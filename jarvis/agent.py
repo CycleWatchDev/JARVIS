@@ -444,6 +444,8 @@ def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
             audit.checked()
         if d.action == ALLOW:
             turn.saw(tool_name, tool_input)          # before it runs: no later call can race ahead
+            if audit:
+                audit.did(tool_name, tool_input)     # "what JARVIS did today" on the Safety page
             return PermissionResultAllow()
         desc = describe(tool_name, tool_input)
         if d.action == CONFIRM:
@@ -455,6 +457,8 @@ def make_permission_handler(confirmer: Confirmer, log=print, turn=None):
                 audit.record("approved" if ok else "declined", describe(tool_name, tool_input),
                              d.reason, d.tainted)
             if ok:
+                from .trust import approved
+                approved(d)                          # an "ask once per session" area: asked now
                 turn.saw(tool_name, tool_input)
                 return PermissionResultAllow()
             return PermissionResultDeny(message="The user declined. Don't retry, and don't try it another "

@@ -319,6 +319,13 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .safety-tag.ok { background: rgba(107, 228, 160, .14); color: #b9f3d2; }
 .safety-tag.warn { background: rgba(255, 184, 92, .15); color: #ffe0b8; }
 .safety-row .t2 { margin-top: 2px; }
+.safety-stats.five { grid-template-columns: repeat(5, 1fr); }
+.safety-stat.allowed .n { color: #9fb7c9; } .safety-stat.stopped .n { color: #ff626e; }
+.safety-tag.did { background: rgba(110, 220, 255, .10); color: #bfe9ff; }
+.estop { margin: 2px 4px 14px; padding: 12px; border-radius: 12px; border: 1px solid rgba(255, 98, 110, .35); background: rgba(255, 98, 110, .06); }
+.estop-btn { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid rgba(255, 98, 110, .6); background: rgba(255, 98, 110, .18); color: #ffd7db; font: 700 15px inherit; letter-spacing: .04em; cursor: pointer; }
+.estop-btn:hover { background: rgba(255, 98, 110, .3); }
+.estop .hint-text { margin: 8px 0 0; }
 
 /* settings controls */
 .setting .t2.wrap, .section-note { white-space: normal; }

@@ -1,4 +1,5 @@
-"""The safety log: every time JARVIS refused something or asked before doing it, and why.
+"""The safety log: every time JARVIS refused something or asked before doing it, and why, plus (since
+1.12) what it did on its own and every emergency stop, for the Safety dashboard's "today".
 
 Shown on the app's Safety page, so the rules in policy.py are something you can see working:
 "read an email -> it asked to text someone -> refused". Kept on the laptop (the same database as
@@ -9,10 +10,16 @@ from __future__ import annotations
 
 import re
 
+from datetime import datetime, timedelta, timezone
+
 from .store import Store, utcnow
 
-MAX_ROWS = 2000
-KINDS = ("refused", "approved", "declined")
+MAX_ROWS = 5000
+KINDS = ("refused", "approved", "declined", "allowed", "stopped")
+ALLOWED_DAYS = 7          # what it did on its own is kept a week; questions and refusals until MAX_ROWS
+# plumbing that isn't worth a line on the dashboard (still counted in "Actions checked")
+QUIET_TOOLS = {"ToolSearch", "Wait", "WaitFor", "Move", "Scroll", "now", "connections", "system_status",
+               "ControlStatus", "DisplayInventory"}
 
 
 _LONG_NUMBER = re.compile(r"(?:\d[ -]?){8,}\d")       # card, account and code numbers
@@ -45,9 +52,24 @@ class SafetyLog:
                                       "VALUES(?, ?, ?, ?, ?, ?)", row)
                 self.store.db.execute("DELETE FROM safety_log WHERE id NOT IN "
                                       "(SELECT id FROM safety_log ORDER BY id DESC LIMIT ?)", (MAX_ROWS,))
+                if kind == "allowed":
+                    self.store.db.execute("DELETE FROM safety_log WHERE kind = 'allowed' AND t < ?",
+                                          ((utcnow() - timedelta(days=ALLOWED_DAYS)).isoformat(),))
                 self.store.db.commit()
         except Exception:
             pass                                   # the log must never break a request
+
+    def did(self, tool: str, args: dict | None = None) -> None:
+        """Something the rules let JARVIS do on its own (a short description, never the wording of a text)."""
+        name = str(tool or "").rsplit("__", 1)[-1]
+        if name in QUIET_TOOLS:
+            return
+        try:
+            from .policy import describe
+            what = describe(tool, args if isinstance(args, dict) else {})
+        except Exception:
+            what = name
+        self.record("allowed", what)
 
     def checked(self) -> None:
         """Counts every action the rules looked at (allowed ones aren't listed, only counted)."""
@@ -58,10 +80,11 @@ class SafetyLog:
             pass
 
     def items(self, limit: int = 300) -> list[dict]:
+        """The history: questions, refusals and stops (what it did on its own is in today())."""
         with self.store._lock:
             rows = self.store.db.execute(
-                "SELECT id, t, kind, what, why, tainted, request FROM safety_log ORDER BY id DESC LIMIT ?",
-                (limit,)).fetchall()
+                "SELECT id, t, kind, what, why, tainted, request FROM safety_log WHERE kind != 'allowed' "
+                "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(zip(("id", "t", "kind", "what", "why", "tainted", "request"), r)) for r in rows]
 
     def summary(self) -> dict:
@@ -71,8 +94,22 @@ class SafetyLog:
             taint = self.store.db.execute(
                 "SELECT COUNT(*) FROM safety_log WHERE tainted != ''").fetchone()[0]
         return {"refused": counts.get("refused", 0), "approved": counts.get("approved", 0),
-                "declined": counts.get("declined", 0), "after_outside": taint,
+                "declined": counts.get("declined", 0), "allowed": counts.get("allowed", 0),
+                "stopped": counts.get("stopped", 0), "after_outside": taint,
                 "checked": int(self.store.kv_get("safety_checked") or 0)}
+
+    def today(self, now: datetime | None = None, limit: int = 400) -> dict:
+        """Since midnight on the laptop's clock: counts of each kind and the rows, newest first."""
+        now = (now or datetime.now().astimezone())
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+        with self.store._lock:
+            counts = dict(self.store.db.execute(
+                "SELECT kind, COUNT(*) FROM safety_log WHERE t >= ? GROUP BY kind", (start,)).fetchall())
+            rows = self.store.db.execute(
+                "SELECT id, t, kind, what, why, tainted, request FROM safety_log WHERE t >= ? "
+                "ORDER BY id DESC LIMIT ?", (start, limit)).fetchall()
+        return {"counts": {k: counts.get(k, 0) for k in KINDS},
+                "items": [dict(zip(("id", "t", "kind", "what", "why", "tainted", "request"), r)) for r in rows]}
 
 
 def journal(confirmer) -> SafetyLog | None:

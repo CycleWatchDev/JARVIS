@@ -26,4 +26,10 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
     monkeypatch.setattr("jarvis.phone_push._post", lambda *a, **k: 0)
     for k in ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC"):
         monkeypatch.delenv(k, raising=False)
+    # the Settings > Safety area rules and the emergency stop start fresh (trust.py)
+    from jarvis import privacy, trust
+    trust._prefs, trust._journal_store = None, None
+    trust._approved.clear()
+    trust._stoppers.clear()
+    privacy._RUNTIME.clear()
     yield
