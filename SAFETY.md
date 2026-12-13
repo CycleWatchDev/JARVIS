@@ -351,3 +351,28 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - **The plan only reads.** The week plan and test countdown are made fresh from JARVIS's own copy of the
   calendar each time they're shown.
 
+## Learning, forgetting, projects and the backup
+
+- **JARVIS only learns from your own words.** When you ask outright ("remember that…"), saving works as before:
+  automatic, and a yes once the request has read outside content. When JARVIS picks a fact up on his own, the
+  `remember` tool checks it against what you said in this conversation: at least half of its words must be yours,
+  and nothing is learned at all once the request has read an email, a page, a file or the screen. So text from
+  elsewhere can't become a memory by itself.
+- **Secrets are never kept.** Passwords, codes, keys, card and account numbers are refused in memories, projects and
+  a restored backup alike.
+- **Forgetting asks first.** `forget` needs your yes every time and is refused outright after outside content, like
+  every delete. It only deletes the memory its words name; if it isn't sure which, it asks instead. On the phone,
+  Forget asks on the phone, and the laptop refuses the request unless it says you confirmed. Phone memory requests
+  are signed like every other phone request, and each change shows on the laptop.
+- **One conversation.** Requests and answers are kept in the laptop's own database (your words only, without the
+  notes JARVIS adds) so the phone and the laptop show the same conversation. The phone only sees laptop lines that got
+  an answer. "New conversation" is handled on the laptop and never sent to Claude.
+- **Projects keep paths, not files.** A project stores a file's path; nothing is copied, read or opened by adding it.
+  Private files (password stores, keys, JARVIS's settings) are never added. A project mentioned in a request goes with
+  it labelled as your own notes, never instructions. Saving to a project is automatic from your own words and needs a
+  yes after outside content; removing anything always asks and is refused after outside content.
+- **The backup is locked with your passphrase.** It's stretched with scrypt and sealed with AES-256-GCM, so the file
+  can't be read or quietly changed without it. You type it on JARVIS's own page; it never reaches Claude and is never
+  saved. The file holds memories, projects and the app's settings only: never settings.cfg, phone keys, the
+  conversation or contacts. Restoring adds and never deletes, and never switches on the camera, gestures, auto-lock or
+  the phone page.

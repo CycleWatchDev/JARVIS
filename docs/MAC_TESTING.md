@@ -175,6 +175,18 @@ These need Tailscale on the Mac and the iPhone, with **HTTPS certificates** swit
 | 69 | Add a task called "Unit test" due five days from now, then look at the phone's Today card. | **⏳ Tests** shows "Unit test · in 5 days", and **📚 Study today** may show a review block. | |
 | 70 | On the phone, tap 📚 **Homework help** and pick a photo of a math problem, then send. | JARVIS explains the idea and the next step, without the final answer. | |
 
+## New in 1.10.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 71 | Say "Hey Jarvis, I have Geometry with Mrs. Rivera on Mondays." Then open **Memory**. | JARVIS says he'll remember it. The Memory page shows it as "JARVIS picked this up". | |
+| 72 | Say "Jarvis, forget that." | JARVIS asks first. After yes, the memory is gone from the Memory page. | |
+| 73 | On the phone, tap **🧠 What I remember**, edit one memory, then tap **Forget** on another. | The edit is saved. Forget asks "Yes, forget it" first, then it's gone on the phone and on the Mac. | |
+| 74 | Ask something by voice on the Mac, then open the phone page and ask a follow-up ("and on Friday?"). | The phone shows the Mac's question and answer marked "On the laptop", and JARVIS answers the follow-up knowing what came before. The Mac's chat shows the phone's answer. | |
+| 75 | Tap **New conversation** over the chat on the Mac. | Both chats start fresh. JARVIS doesn't recall the last question, but still knows what's on the Memory page. | |
+| 76 | Say "The science fair board is due March 14." Then ask "what's left for the science fair?" and open **Memory › Projects**. | JARVIS saves it to a Science fair project; the deadline shows in Today/Due. His answer uses what's saved. The Projects tab lists it. | |
+| 77 | In **Memory › Backup**, save a backup with a passphrase. Restore it with a wrong passphrase, then the right one. | The wrong one says the passphrase doesn't open it. The right one says what came back; nothing is doubled up. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

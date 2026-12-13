@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12 - JARVIS remembers
+
+### Added
+- **JARVIS learns as you talk.** Tell him something lasting about yourself, like "I have Geometry with Mrs. Rivera" or "short answers in the morning, please", and he keeps it and says "I'll remember that." He only learns from your own words, never from emails, web pages, files or the screen. You'll see these on the Memory page as "JARVIS picked this up".
+- **"Jarvis, forget that."** Say or type it on the laptop or the phone and he forgets what he just saved. "Forget that I have band on Tuesdays" finds the closest memory. He asks you first.
+- **What I remember, on your phone.** Tap **🧠 What I remember** on the phone page to see, add, edit and forget memories. Forget asks you first.
+- **One conversation everywhere.** Start a conversation on the laptop and carry on from your phone, or the other way round. The phone shows what was said on the laptop ("On the laptop"), and the laptop shows JARVIS's answers to the phone. After a restart, the last conversation is still there. **New conversation** (over the chat on the laptop, ✨ on the phone, or "Jarvis, new conversation") starts fresh; JARVIS still remembers what's on the Memory page.
+- **Projects.** "The science fair" can hold its notes, files, deadlines and what you said about it. Ask JARVIS ("add a note to the science fair…", "the science fair board is due March 14") or use **Memory › Projects**. Mention a project and JARVIS picks it up. Deadlines also go on your list, with reminders.
+- **Encrypted backup.** **Memory › Backup** saves JARVIS's memories, projects and settings to one file locked with a passphrase you choose. Restore it on a new laptop. Your private settings file and phone pairings are never in it.
+
+### Fixed
+- Phone answers now show in the laptop's chat, and laptop conversations show on the phone, instead of each keeping its own half.
+- The chat on the laptop and the phone is no longer empty after JARVIS restarts.
+
 ## [1.9.0] - 2026-12-12 - Study copilot
 
 ### Added
@@ -144,7 +158,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...v1.7.1
