@@ -11,8 +11,12 @@ How it stays safe:
     can't be played again. Checking for news (poll) only reads.
   * Only phones on your own network: addresses from the internet are refused outright. On ordinary
     Wi-Fi it only answers on networks you've marked as home, because plain Wi-Fi isn't encrypted and
-    someone on a shared network could read the chat. Tailscale addresses are allowed anywhere
-    (Tailscale encrypts everything).
+    someone on a shared network could read the chat. Tailscale is allowed anywhere (Tailscale encrypts
+    everything), but only a connection that arrived on the laptop's own Tailscale address counts: other
+    100.x addresses are also used by some hotel, school and phone-hotspot networks.
+  * The key in the QR code is used once: the phone's first request gets a new key back, wrapped with the
+    old one, and the old one stops working. A photo of the code, or the link left in a browser, is then
+    useless. "Secure address only" (a setting) refuses everything over plain http once HTTPS is ready.
   * Nothing new is allowed. A phone message goes to JARVIS through the same path as the Claude app
     (bridge.run_task): the same brain, the same safety policy. Its "Shall I?" questions go to the
     phone, with Yes and No; no answer within two minutes counts as no.
@@ -68,7 +72,12 @@ PHONE_NOTE = ("\n(Typed on the user's phone, which is paired with this laptop; t
               "laptop. Reply in plain text, one to three short sentences: what you did, or why not.)")
 
 _LAN = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")    # Tailscale's range, and carrier-grade NAT's too
+TAILSCALE_LABEL = "Tailscale (works anywhere)"
+NEW_KEY_GRACE = PAIR_MINUTES * 60    # a just-paired phone's QR key: until its new key is first used
+OLD_KEY_GRACE = 30 * 86400           # a phone paired before keys were replaced: its other copy may move over
+HTTPS_ONLY = ("This laptop only answers on its secure address now. Tap “Switch to the secure address” (Tailscale "
+              "must be on), or turn off “Secure address only” on the laptop.")
 
 
 def port() -> int:
@@ -78,16 +87,68 @@ def port() -> int:
         return PORT
 
 
+# --- the laptop's own Tailscale address ------------------------------------------------------------
+# 100.64.0.0/10 isn't only Tailscale: hotel, school and phone-hotspot networks use it too (carrier-grade
+# NAT). So a phone counts as "on Tailscale" only when its connection arrived on this laptop's own
+# Tailscale address, which the tailscale command says (read-only). Kept five minutes.
+_ts_ip: tuple[float, str] = (0.0, "")
+_ts_lock = threading.Lock()
+TS_CHECK = 300
+
+
+def _in_tailscale_range(ip: str) -> bool:
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.version == 4 and a in _TAILSCALE
+
+
+def _ask_tailscale_ip() -> str:
+    """`tailscale ip -4`, else the network adapter named Tailscale (Windows); '' when there's neither."""
+    from . import phone_tls
+    cli = phone_tls.tailscale_cli()            # on a Mac it may live inside Tailscale.app
+    if cli:
+        r = phone_tls._run([cli, "ip", "-4"], 5)
+        if r is not None and r.returncode == 0:
+            for word in (r.stdout or "").split():
+                if _in_tailscale_range(word):
+                    return word
+    try:
+        import psutil
+        for name, addrs in psutil.net_if_addrs().items():
+            if name.lower().startswith("tailscale"):
+                for a in addrs:
+                    if a.family == socket.AF_INET and _in_tailscale_range(a.address):
+                        return a.address
+    except Exception:
+        pass
+    return ""
+
+
+def tailscale_ip(fresh: bool = False) -> str:
+    """This laptop's address on Tailscale, or '' when Tailscale isn't installed or isn't running."""
+    global _ts_ip
+    with _ts_lock:
+        t, ip = _ts_ip
+        if fresh or not t or time.monotonic() - t > TS_CHECK:
+            ip = _ask_tailscale_ip()
+            _ts_ip = (time.monotonic(), ip)
+        return ip
+
+
 # --- the Windows firewall ------------------------------------------------------------------------
 # Windows drops a phone's requests unless a rule lets them in. If JARVIS's Python was first allowed
 # on "Public" networks only, a home (Private) network stays blocked and Windows never asks again.
-# JARVIS's own rule is narrow: only its phone port, and only from the home network or Tailscale.
+# JARVIS's own rule is narrow: only its phone port, and only from the home network, or from Tailscale to
+# the laptop's own Tailscale address (not any 100.x address: hotspots use those too).
 FIREWALL_RULE = "JARVIS-phone"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def firewall_state() -> str:
-    """'ok' when JARVIS's firewall rule is there, 'missing' when not, '' off Windows or unknown."""
+    """'ok' when JARVIS's firewall rule is there, 'missing' when not, 'update' when it's an older rule that
+    lets in any 100.x address (or one for another Tailscale address), '' off Windows or unknown."""
     if sys.platform != "win32":
         return ""
     try:
@@ -95,15 +156,22 @@ def firewall_state() -> str:
                            capture_output=True, timeout=5, creationflags=_NO_WINDOW)
     except Exception:
         return ""
-    return "ok" if r.returncode == 0 else "missing"
+    if r.returncode != 0:
+        return "missing"
+    ts = tailscale_ip()                  # netsh's words depend on Windows' language; the address doesn't
+    out = (r.stdout or b"").decode("utf-8", "replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
+    return "update" if ts and ts not in out else "ok"
 
 
-def firewall_command(p: int) -> str:
-    """cmd.exe arguments that replace JARVIS's rule: the home network (private), and Tailscale anywhere."""
+def firewall_command(p: int, ts_ip: str = "") -> str:
+    """cmd.exe arguments that replace JARVIS's rule: the home network (private), and, when Tailscale is
+    running, Tailscale phones reaching the laptop's own Tailscale address."""
     add = f"netsh advfirewall firewall add rule name={FIREWALL_RULE} dir=in action=allow protocol=TCP localport={int(p)}"
-    return (f"/c netsh advfirewall firewall delete rule name={FIREWALL_RULE} >nul 2>&1"
-            f" & {add} profile=private remoteip=localsubnet"
-            f" & {add} profile=any remoteip={_TAILSCALE}")
+    cmd = (f"/c netsh advfirewall firewall delete rule name={FIREWALL_RULE} >nul 2>&1"
+           f" & {add} profile=private remoteip=localsubnet")
+    if _in_tailscale_range(ts_ip):       # only ever a plain address in the command
+        cmd += f" & {add} profile=any localip={ipaddress.ip_address(ts_ip)} remoteip={_TAILSCALE}"
+    return cmd
 
 
 def allow_firewall() -> str:
@@ -112,27 +180,64 @@ def allow_firewall() -> str:
         return "Only Windows needs this."
     try:
         import ctypes
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port()), None, 0)
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", firewall_command(port(), tailscale_ip(fresh=True)),
+                                                 None, 0)
     except Exception as e:
         return f"Couldn't ask Windows: {e}"
     return "" if rc > 32 else "Nothing changed: Windows' prompt was closed."
 
 
-def client_kind(ip: str) -> str:
-    """'local', 'tailscale' or 'lan' for an address that may use the phone page; '' to refuse it."""
+def _plain_ip(ip: str):
     try:
-        a = ipaddress.ip_address(ip.split("%")[0])
+        a = ipaddress.ip_address(str(ip or "").split("%")[0])
     except ValueError:
+        return None
+    return a.ipv4_mapped if getattr(a, "ipv4_mapped", None) else a
+
+
+def client_kind(ip: str, local: str = "") -> str:
+    """'local', 'tailscale' or 'lan' for a phone at `ip` whose connection arrived on the laptop's address
+    `local`; '' to refuse it. A 100.x phone counts as Tailscale only on the laptop's own Tailscale address."""
+    a = _plain_ip(ip)
+    if a is None:
         return ""
-    if getattr(a, "ipv4_mapped", None):
-        a = a.ipv4_mapped
     if a.is_loopback:
         return "local"
     if a.version == 4 and a in _TAILSCALE:
-        return "tailscale"
+        mine = tailscale_ip()
+        here = _plain_ip(local)
+        return "tailscale" if mine and here is not None and str(here) == mine else ""
     if a.version == 4 and any(a in n for n in _LAN):
         return "lan"
     return ""
+
+
+_HOME_SUFFIXES = (".local", ".lan", ".home", ".localdomain", ".home.arpa", ".internal")
+
+
+def host_ok(host: str, local: str = "", tls_domain: str = "") -> bool:
+    """The Host a browser asked for is one of this laptop's own: an address, localhost, its name (alone,
+    .local and other home-router names), or its Tailscale name. Anything else is a web page elsewhere
+    pointing its own name at the laptop (DNS rebinding), and is refused."""
+    h = str(host or "").strip().lower()
+    if not h:
+        return True                                      # very old clients send none; browsers always do
+    if h.startswith("["):                                # [v6]:port
+        h = h[1:h.find("]")] if "]" in h else h[1:]
+    elif h.count(":") == 1:
+        h = h.split(":")[0]
+    h = h.rstrip(".")
+    if _plain_ip(h) is not None or h == "localhost" or h.endswith(".localhost"):
+        return True                                      # a name is needed to rebind; an address can't be
+    if tls_domain and h == tls_domain.lower().rstrip("."):
+        return True
+    me = socket.gethostname().split(".")[0].strip().lower()
+    first, _, rest = h.partition(".")
+    if me and first == me and (not rest or h.endswith(_HOME_SUFFIXES) or h.endswith(".ts.net")):
+        return True
+    mine = tailscale_ip()
+    on_ts = bool(mine) and str(_plain_ip(local) or "") == mine
+    return on_ts and (not rest or h.endswith(".ts.net"))       # MagicDNS names, over Tailscale only
 
 
 # --- which network the laptop is on ---------------------------------------------------------------
@@ -203,7 +308,8 @@ def local_name(ip: str) -> str:
 
 
 def addresses() -> list[tuple[str, str]]:
-    """[(label, ip)]: the laptop's address on the Wi-Fi, and on Tailscale if it's running."""
+    """[(label, ip)]: the laptop's address on the Wi-Fi, and on Tailscale if it's running (its own
+    Tailscale address, never a hotspot's 100.x one)."""
     out = []
     try:                                  # the address the laptop would use to reach the internet;
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)    # connecting a UDP socket sends nothing
@@ -214,15 +320,9 @@ def addresses() -> list[tuple[str, str]]:
             out.append(("Home Wi-Fi", ip))
     except OSError:
         pass
-    try:
-        import psutil
-        for addrs in psutil.net_if_addrs().values():
-            for a in addrs:
-                if a.family == socket.AF_INET and client_kind(a.address) == "tailscale":
-                    out.append(("Tailscale (works anywhere)", a.address))
-                    return out
-    except Exception:
-        pass
+    ts = tailscale_ip()
+    if ts:
+        out.append((TAILSCALE_LABEL, ts))
     return out
 
 
@@ -234,6 +334,40 @@ def signature(key: str, ts: int, count: int, path: str, body: bytes) -> str:
     """What the phone page computes (companion.js sign()): HMAC-SHA256, hex."""
     msg = f"{ts}\n{count}\n{path}\n".encode("utf-8") + body
     return hmac.new(_key_bytes(key), msg, hashlib.sha256).hexdigest()
+
+
+# A new key for the phone travels wrapped in its old one (companion.js takeKey()). Phone browsers have no
+# crypto of their own on http pages, so it's HMAC-SHA256 both ways: a one-time pad from a random nonce,
+# and a tag that proves the laptop (which knows the old key) sent it. Only the phone can unwrap it.
+def _pad(old: str, dev_id: str, nonce: bytes) -> bytes:
+    return hmac.new(_key_bytes(old), f"jarvis-rekey\n{dev_id}\n".encode() + nonce, hashlib.sha256).digest()
+
+
+def _tag(old: str, dev_id: str, nonce: bytes, ct: bytes) -> str:
+    return hmac.new(_key_bytes(old), f"jarvis-rekey-tag\n{dev_id}\n".encode() + nonce + ct, hashlib.sha256).hexdigest()
+
+
+def wrap_key(old: str, new: str, dev_id: str) -> str:
+    nonce = secrets.token_bytes(16)
+    ct = bytes(a ^ b for a, b in zip(_key_bytes(new), _pad(old, dev_id, nonce)))
+    return f"{nonce.hex()}.{ct.hex()}.{_tag(old, dev_id, nonce, ct)}"
+
+
+def unwrap_key(old: str, wrapped: str, dev_id: str) -> str:
+    """The new key from wrap_key(), or '' when it wasn't wrapped with `old` (what companion.js does)."""
+    try:
+        nonce, ct, tag = (bytes.fromhex(x) if i < 2 else x for i, x in enumerate(str(wrapped).split(".")))
+    except ValueError:
+        return ""
+    if len(ct) != 32 or not hmac.compare_digest(_tag(old, dev_id, nonce, ct), str(tag)):
+        return ""
+    raw = bytes(a ^ b for a, b in zip(ct, _pad(old, dev_id, nonce)))
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _drop_old(dev: dict) -> None:
+    for k in ("old", "old_until", "old_stays"):
+        dev.pop(k, None)
 
 
 class Companion(RemembersMixin):          # RemembersMixin: memories and the shared conversation (1.10)
@@ -253,6 +387,7 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         self._answers: dict[str, asyncio.Future] = {}
         self.working = False
         self.last_seen = 0.0
+        self._polls: dict[str, int] = {}         # by phone: the last poll's counter (a replayed poll is refused)
         self._fw = ("", 0.0)                     # (firewall_state(), when), kept 30 s
         self.uploads: dict[str, dict] = {}       # pieces arriving from the phone
         self.received: dict[str, dict] = {}      # finished uploads, by id (attachments.add)
@@ -277,6 +412,7 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
                 for x in d.get("devices", []):           # JARVIS's own rules never hand a phone key out
                     if isinstance(x, dict):
                         register_secret(x.get("key"))
+                        register_secret(x.get("old"))
                 return {"devices": [x for x in d.get("devices", []) if isinstance(x, dict)],
                         "networks": [x for x in d.get("networks", []) if isinstance(x, dict)],
                         "brief_day": str(d.get("brief_day") or "")}       # the day the morning brief last came
@@ -294,6 +430,7 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         from .privacy import register_secret
         for x in d.get("devices", []):
             register_secret(x.get("key"))
+            register_secret(x.get("old"))
 
     def _live(self, d: dict) -> list[dict]:
         """Phones that are paired, or waiting to be paired and not expired."""
@@ -301,18 +438,26 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         return [x for x in d["devices"] if not x.get("pending") or x.get("expires", 0) > now]
 
     def devices(self) -> list[dict]:
-        """For Settings: never the keys."""
+        """For Settings: never the keys. `ip` and `via`: where the phone last asked from, so a stranger
+        stands out."""
         with self.lock:
             return [{"id": x["id"], "name": x["name"], "added": x.get("added", 0), "last": x.get("last", 0),
-                     "pending": bool(x.get("pending"))} for x in self._live(self._load())]
+                     "pending": bool(x.get("pending")), "ip": str(x.get("ip") or ""), "via": str(x.get("via") or "")}
+                    for x in self._live(self._load())]
+
+    def https_only(self) -> bool:
+        """"Secure address only" is on and the secure address is ready: plain http gets nothing."""
+        return bool(self._pref("phone_https_only", False)) and bool(self.tls.url(port()))
 
     def pair(self) -> dict:
-        """A new key for one phone, shown as a QR code until the phone first uses it."""
+        """A new key for one phone, shown as a QR code until the phone first uses it (it's then replaced)."""
         from .qr import matrix
         secure = self.tls.url(port())
-        links = [(label, secure if secure and client_kind(ip) == "tailscale" else
+        links = [(label, secure if secure and label == TAILSCALE_LABEL else
                   f"http://{(local_name(ip) if label == 'Home Wi-Fi' else '') or ip}:{port()}/")
                  for label, ip in addresses()]
+        if self.https_only():
+            links = [(label, url) for label, url in links if url == secure]
         if not links:
             return {"ok": False, "error": "This laptop isn't on a home network or Tailscale right now."}
         with self.lock:
@@ -412,9 +557,9 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         return bool(self.turned_away) and self._now() - self.turned_away < 600 and not self.on_home_network()
 
     # --- who may ask ---------------------------------------------------------------------------
-    def check_client(self, ip: str) -> str:
-        """'' when this address may use the page, else why not."""
-        kind = client_kind(ip)
+    def check_client(self, ip: str, local: str = "") -> str:
+        """'' when this address may use the page, else why not. `local`: the laptop's address it arrived on."""
+        kind = client_kind(ip, local)
         if not kind:
             return "Only phones on your own network can use JARVIS."
         if kind == "lan" and not self.on_home_network():
@@ -422,8 +567,16 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             return NOT_HOME
         return ""
 
-    def verify(self, path: str, body: bytes, headers) -> tuple[dict | None, int, str]:
-        """(phone, 200, '') for a request signed by a paired phone; else (None, status, reason)."""
+    def verify(self, path: str, body: bytes, headers, ip: str = "", via: str = "",
+               secure: bool = False) -> tuple[dict | None, int, str]:
+        """(phone, 200, '') for a request signed by a paired phone; else (None, status, reason), or
+        ({"rekey": ...}, 401, reason) when the phone must take its new key first (and then ask again).
+
+        Replacing keys: a phone's first request from a page that can take a new key (X-Jarvis-Rekey) gets
+        one, wrapped in the old key. A just-paired phone's QR key then works only until the new key is
+        first used (or ten minutes); for a phone paired before this, the old key may still be swapped
+        for 30 days, so its other copy (Safari and the home-screen JARVIS keep separate storage on an
+        iPhone) moves over too, and a page that hasn't reloaded yet keeps working meanwhile."""
         dev_id = str(headers.get("X-Jarvis-Device") or "")
         try:
             ts = int(headers.get("X-Jarvis-Time") or "")
@@ -431,17 +584,50 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         except ValueError:
             return None, 401, "This phone isn't paired. Scan the code from “Your phone” on the laptop."
         sig = str(headers.get("X-Jarvis-Sig") or "")
+        gone = "This phone isn't paired any more. Scan a new code from “Your phone” on the laptop."
         with self.lock:
             d = self._load()
             dev = next((x for x in self._live(d) if x.get("id") == dev_id), None)
             if dev is None:
-                return None, 401, "This phone isn't paired any more. Scan a new code from “Your phone” on the laptop."
-            if not hmac.compare_digest(signature(dev["key"], ts, count, path, body), sig):
-                return None, 401, "This phone isn't paired any more. Scan a new code from “Your phone” on the laptop."
-            if abs(self._now() - ts) > CLOCK_SLACK:
-                return None, 401, "This phone's clock is too far from the laptop's. Check the time on both."
+                return None, 401, gone
+            now = self._now()
             changed = False
-            if path != "/api/poll":                  # actions: each counter only once
+            if dev.get("old") and dev.get("old_until", 0) <= now:        # the old key's time is up
+                _drop_old(dev)
+                changed = True
+            if hmac.compare_digest(signature(dev["key"], ts, count, path, body), sig):
+                used = "key"
+            elif dev.get("old") and hmac.compare_digest(signature(dev["old"], ts, count, path, body), sig):
+                used = "old"
+            else:
+                if changed:
+                    self._save(d)
+                return None, 401, gone
+            if abs(now - ts) > CLOCK_SLACK:
+                return None, 401, "This phone's clock is too far from the laptop's. Check the time on both."
+            if str(headers.get("X-Jarvis-Rekey") or "") == "1" and (used == "old" or not dev.get("v")):
+                if used == "key":                     # this phone's first new key
+                    dev["old"], dev["key"] = dev["key"], secrets.token_urlsafe(32)
+                    dev["old_stays"] = not dev.get("pending")
+                    dev["old_until"] = now + (OLD_KEY_GRACE if dev["old_stays"] else NEW_KEY_GRACE)
+                    dev["v"] = 2
+                    dev.pop("pending", None)
+                    dev.pop("expires", None)
+                    self._save(d)
+                    log.info("phone %s: key replaced", dev["id"])
+                return {"rekey": wrap_key(dev["old"], dev["key"], dev["id"])}, 401, "This phone has a new key. Ask again."
+            if used == "key" and dev.get("old") and not dev.get("old_stays"):
+                _drop_old(dev)                       # the phone has its new key
+                changed = True
+            fresh = True
+            if path == "/api/poll":                  # checking for news: a counter of its own, kept in memory
+                if count:
+                    if count <= self._polls.get(dev["id"], 0):
+                        return None, 409, "That request was already used."
+                    self._polls[dev["id"]] = count
+                else:
+                    fresh = False                    # an older page: it reads, but empties nothing
+            else:                                    # actions: each counter only once
                 if count <= int(dev.get("count", 0)):
                     return None, 409, "That request was already used."
                 dev["count"] = count
@@ -450,13 +636,24 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
                 dev.pop("pending", None)
                 dev.pop("expires", None)
                 changed = True
-            if self._now() - dev.get("last", 0) > 60 or changed:
-                dev["last"] = self._now()
-                changed = True
+            if fresh:
+                if ip and (dev.get("ip") != ip or dev.get("via") != via):
+                    dev["ip"], dev["via"] = ip, via
+                    changed = True
+                if secure and not dev.get("tls"):
+                    dev["tls"] = True                # this phone has used the secure address
+                    changed = True
+                if now - dev.get("last", 0) > 60 or changed:
+                    dev["last"] = now
+                    changed = True
             if changed:
                 self._save(d)
-            self.last_seen = self._now()
-            return {"id": dev["id"], "name": dev["name"]}, 200, ""
+            if fresh:
+                self.last_seen = now
+            return {"id": dev["id"], "name": dev["name"], "fresh": fresh, "tls": bool(dev.get("tls"))}, 200, ""
+
+    def poll_count(self, dev_id: str) -> int:
+        return self._polls.get(str(dev_id), 0)
 
     # --- what the phone can do -----------------------------------------------------------------
     def handle(self, path: str, req: dict, phone: dict, secure: bool = False) -> dict:
@@ -575,13 +772,16 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
                 pass
         q = self.question
         waiting = None
-        if phone is not None:
+        if phone is not None and phone.get("fresh", True):      # a replayed poll can't empty the box
             with self.lock:
                 waiting = self.shared.pop(phone.get("id"), None)
+        offer = "" if secure else self.tls.url(port())
         return {"ok": True, "session": self.session, "status": status, "working": self.working, "shared": waiting,
                 "messages": self._since(since),
                 "question": {"id": q["id"], "text": q["text"]} if q else None,
-                "builds": self.builds(), "secure": "" if secure else self.tls.url(port())}
+                "builds": self.builds(), "secure": offer,
+                # this phone already uses the secure address: the http copy forgets its key (companion.js)
+                "moved": bool(offer and phone is not None and phone.get("tls"))}
 
     def _since(self, since: int) -> list[dict]:
         with self.lock:
@@ -1323,6 +1523,10 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             except Exception:
                 log.exception("phone HTTPS check failed")
             try:
+                tailscale_ip()                       # asked again every five minutes, off the request path
+            except Exception:
+                pass
+            try:
                 if self.brief_due():
                     self.send_brief()
             except Exception:
@@ -1449,8 +1653,10 @@ def _handler(c: Companion):
         def log_message(self, *args):            # no request log (and pythonw has no console)
             pass
 
-        def _send(self, status: int, body: bytes, ctype: str) -> None:
+        def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
             self.send_response(status)
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -1485,13 +1691,24 @@ def _handler(c: Companion):
                         break
                     self.wfile.write(block)
 
-        def _json(self, status: int, obj: dict) -> None:
-            self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
+        def _json(self, status: int, obj: dict, extra: dict | None = None) -> None:
+            self._send(status, json.dumps(obj).encode("utf-8"), "application/json", extra)
 
         @property
         def secure(self) -> bool:
             import ssl
             return isinstance(self.connection, ssl.SSLSocket)
+
+        @property
+        def local(self) -> str:
+            """The laptop's address this connection arrived on (its Wi-Fi or its Tailscale address)."""
+            try:
+                return str(self.connection.getsockname()[0])
+            except (OSError, IndexError, AttributeError):
+                return ""
+
+        def _host_ok(self) -> bool:
+            return host_ok(str(self.headers.get("Host") or ""), self.local, c.tls.domain)
 
         def _refuse(self, n: int, status: int, obj: dict) -> None:
             """Says no to a body that's too big. A small one is read first: closing with it unread makes
@@ -1511,17 +1728,22 @@ def _handler(c: Companion):
             # The page and its icons hold nothing private (they're the same for everyone), so a phone on
             # this network gets them even when it isn't marked as home: a home-screen JARVIS then opens and
             # says what's wrong. Everything it can ask for still needs a home network and the phone's key.
-            if not client_kind(self.client_address[0]):
+            if not client_kind(self.client_address[0], self.local):
                 return self._send(403, b"Only phones on your own network can use JARVIS.", "text/plain; charset=utf-8")
+            if not self._host_ok():
+                return self._send(421, b"That isn't this laptop's address.", "text/plain; charset=utf-8")
             f = files.get(self.path.split("?")[0])
             if not f:
                 return self._send(404, b"Not found", "text/plain")
             self._send(200, (WEB / f[0]).read_bytes(), f[1])
 
         def do_POST(self):
-            why = c.check_client(self.client_address[0])
+            ip, local = self.client_address[0], self.local
+            why = c.check_client(ip, local)
             if why:
                 return self._json(403, {"ok": False, "error": why, "why": "not_home" if why == NOT_HOME else "network"})
+            if not self._host_ok():
+                return self._json(421, {"ok": False, "error": "That isn't this laptop's address."})
             path = self.path.split("?")[0]
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -1532,6 +1754,9 @@ def _handler(c: Companion):
                 if not 0 < n <= MAX_SHARE:
                     return self._refuse(n, 400, {"ok": False, "error": f"Share up to {MAX_SHARE // (1024 * 1024)} MB at once. "
                                                                        "For bigger files, use the 📎 in JARVIS."})
+                if not self.secure and c.https_only():
+                    return self._refuse(n, 403, {"ok": False, "why": "https", "error": "This laptop only takes shares on its "
+                                                 "secure address now. Set sharing up again in JARVIS on your phone."})
                 phone = c.share_device(shared.group(1))
                 if phone is None:
                     return self._json(401, {"ok": False, "error": "This share link isn't valid any more. Set it up again in JARVIS on your phone."})
@@ -1543,9 +1768,17 @@ def _handler(c: Companion):
             if not path.startswith("/api/") or not 0 <= n <= limit:
                 return self._refuse(n, 400, {"ok": False, "error": "Bad request."})
             body = self.rfile.read(n)
-            phone, status, why = c.verify(path, body, self.headers)
-            if phone is None:
-                return self._json(status, {"ok": False, "error": why})
+            phone, status, why = c.verify(path, body, self.headers, ip=ip, via=client_kind(ip, local), secure=self.secure)
+            if status != 200:
+                obj = {"ok": False, "error": why}
+                if status == 409 and path == "/api/poll":
+                    obj["count"] = c.poll_count(str(self.headers.get("X-Jarvis-Device") or ""))
+                if phone and phone.get("rekey"):
+                    return self._json(status, obj, {"X-Jarvis-New-Key": phone["rekey"]})
+                return self._json(status, obj)
+            if not self.secure and c.https_only():
+                return self._json(403, {"ok": False, "why": "https", "error": HTTPS_ONLY, "secure": c.tls.url(port()),
+                                        "moved": bool(phone.get("tls"))})
             if piece:
                 return self._json(200, c.upload_chunk(piece.group(1), piece.group(2), body))
             if path == "/api/share_setup":

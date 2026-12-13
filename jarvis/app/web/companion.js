@@ -54,16 +54,49 @@
   window.__jarvisSign = (key, msg) => hex(hmac(unb64url(key), utf8(msg)));   // checked by the tests
 
   // ---------------------------------------------------------------- this phone's key
-  let me = null;
+  // The key in the QR code is used once: the laptop answers the first request with a new key, wrapped in
+  // the old one (takeKey), and the old key stops working. me.f is a fingerprint of the link's old key, so
+  // opening that link again keeps the new key instead of going back to the dead one.
+  const fp = (k) => hex(sha256(utf8("jarvis-link\n" + k))).slice(0, 32);
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(me)); } catch (e) { /* private browsing */ } };
+  let me = null, pc = 0;          // pc: the poll counter (in memory; a replayed poll is refused)
   try { me = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { me = null; }
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("d") && h.get("k") && !(me && me.d === h.get("d") && me.k === h.get("k"))) {
+  if (h.get("d") && h.get("k") && !(me && me.d === h.get("d") && (me.k === h.get("k") || me.f === fp(h.get("k"))))) {
     me = { d: h.get("d"), k: h.get("k"), c: Date.now() };     // the counter starts high and only goes up
-    localStorage.setItem(STORE, JSON.stringify(me));
+    save();
   }
-  // The key stays after the "#" (browsers never send that part). On an iPhone, a page added to the
-  // Home Screen gets its own storage, empty, and opens the link it was added from: without the key
-  // there, the home-screen JARVIS would start unpaired.
+  // A key stays after the "#" (browsers never send that part). On an iPhone, a page added to the Home
+  // Screen gets its own storage, empty, and opens the link it was added from: without a key there, the
+  // home-screen JARVIS would start unpaired. So the address keeps one, but always the phone's current
+  // key: once the QR key is replaced, the address shows the new one, and the code, a photo of it or the
+  // link in a history list is useless.
+  function linkKey() {
+    const now = new URLSearchParams(location.hash.slice(1));
+    if (me && me.k && now.get("k") && now.get("k") !== me.k)
+      history.replaceState(null, "", location.pathname + location.search + "#d=" + encodeURIComponent(me.d) + "&k=" + encodeURIComponent(me.k));
+  }
+  linkKey();
+  const unhex = (s) => Uint8Array.from(s.match(/../g) || [], (x) => parseInt(x, 16));
+  function joined(...parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0;
+    parts.forEach((p) => { out.set(p, o); o += p.length; });
+    return out;
+  }
+  // The laptop's new key, as companion.py wrap_key() sends it: nonce.ciphertext.tag (hex). The tag proves
+  // it came from the laptop (only it and this phone know the old key); the pad hides the new key.
+  function takeKey(wrapped) {
+    const p = String(wrapped || "").split(".");
+    if (p.length !== 3 || !/^[0-9a-f]{32}$/.test(p[0]) || !/^[0-9a-f]{64}$/.test(p[1])) return false;
+    const old = unb64url(me.k), nonce = unhex(p[0]), ct = unhex(p[1]);
+    if (hex(hmac(old, joined(utf8("jarvis-rekey-tag\n" + me.d + "\n"), nonce, ct))) !== p[2]) return false;
+    const pad = hmac(old, joined(utf8("jarvis-rekey\n" + me.d + "\n"), nonce));
+    const raw = ct.map((b, i) => b ^ pad[i]);
+    me.f = fp(me.k);
+    me.k = btoa(String.fromCharCode.apply(null, Array.from(raw))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    save(); linkKey();
+    return true;
+  }
 
   function unpaired(why) {
     document.body.classList.add("unpaired");
@@ -71,25 +104,47 @@
     $("status").textContent = "Not paired"; $("dot").className = "dot";
   }
 
-  // Every request is signed: the time, a counter (actions only), the path and the body's bytes.
-  function signed(path, bytes, type) {
+  // Every request is signed: the time, a counter, the path and the body's bytes. "X-Jarvis-Rekey" says
+  // this page can take a new key: the laptop then answers with one (X-Jarvis-New-Key) instead, and the
+  // request goes again, signed with it.
+  async function signed(path, bytes, type, again) {
     const ts = Math.floor(Date.now() / 1000);
     let count = 0;
     // Each action's number only goes up. It follows the clock, so the Safari JARVIS and the home-screen
-    // JARVIS (same key, separate storage) never reuse each other's numbers.
-    if (path !== "/api/poll") { me.c = Math.max(me.c + 1, Date.now()); count = me.c; localStorage.setItem(STORE, JSON.stringify(me)); }
+    // JARVIS (same key, separate storage) never reuse each other's numbers. Polls count on their own.
+    if (path !== "/api/poll") { me.c = Math.max(me.c + 1, Date.now()); count = me.c; save(); }
+    else { pc = Math.max(pc + 1, Date.now()); count = pc; }
     const head = utf8(`${ts}\n${count}\n${path}\n`), msg = new Uint8Array(head.length + bytes.length);
     msg.set(head); msg.set(bytes, head.length);
-    return fetch(path, { method: "POST", body: bytes, headers: { "Content-Type": type,
+    const r = await fetch(path, { method: "POST", body: bytes, headers: { "Content-Type": type, "X-Jarvis-Rekey": "1",
       "X-Jarvis-Device": me.d, "X-Jarvis-Time": String(ts), "X-Jarvis-Count": String(count), "X-Jarvis-Sig": hex(hmac(unb64url(me.k), msg)) } });
+    const nk = r.headers.get("X-Jarvis-New-Key");
+    if (nk && !again && takeKey(nk)) return signed(path, bytes, type, true);
+    return r;
   }
   async function api(path, obj, retry, raw) {
     const r = await signed(path, raw || utf8(JSON.stringify(obj || {})), raw ? "application/octet-stream" : "application/json");
     const data = await r.json().catch(() => ({ ok: false, error: "The laptop sent something odd." }));
-    if (r.status === 409 && !retry) return api(path, obj, true, raw);
+    if (r.status === 409 && !retry) { if (data.count) pc = Math.max(pc, data.count); return api(path, obj, true, raw); }
     if (r.status === 401) { if (/paired/.test(data.error || "")) { localStorage.removeItem(STORE); unpaired(data.error); } throw new Error(data.error); }
-    if (!r.ok) { const e = new Error(data.error || "The laptop said no."); e.why = data.why; throw e; }
+    if (!r.ok) { const e = new Error(data.error || "The laptop said no."); e.why = data.why; e.secure = data.secure || ""; e.moved = !!data.moved; throw e; }
     return data;
+  }
+  // Once this phone uses the secure address, this plain-http copy forgets the key it kept, so nobody on
+  // the Wi-Fi can lift it from here later. The key stays in memory just long enough for “Switch to the
+  // secure address” to carry it across; what's left behind only says where JARVIS went.
+  let movedAway = false;
+  function forgetHere(url) {
+    if (location.protocol === "https:") return;
+    try { localStorage.setItem(STORE, JSON.stringify({ moved: /^https:\/\//.test(url || "") ? url : "" })); } catch (e) { /* private browsing */ }
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    movedAway = true; clearInterval(timer);
+  }
+  function needSecure(url, moved, text) {
+    if (url) secureUrl = url;
+    $("secureCard").hidden = !secureUrl || window.isSecureContext;
+    if (moved) forgetHere(secureUrl);
+    banner(text);
   }
 
   // ---------------------------------------------------------------- the page
@@ -157,6 +212,7 @@
     });
     secureUrl = d.secure || "";
     $("secureCard").hidden = !secureUrl || window.isSecureContext;
+    if (d.moved) needSecure(d.secure, true, "This phone now uses JARVIS's secure address: tap “Switch to the secure address” above (Tailscale on).");
     const q = d.question;
     $("question").classList.toggle("show", !!q && q.id !== answered);
     if (q) $("qText").textContent = "Allow: " + q.text + "?", $("question").dataset.id = q.id;
@@ -176,9 +232,10 @@
     });
   }
   async function poll() {
-    if (!me || document.hidden) return;
-    try { show(await api("/api/poll", { since })); banner(""); }
+    if (!me || document.hidden || movedAway) return;
+    try { const d = await api("/api/poll", { since }); show(d); if (!d.moved) banner(""); }
     catch (e) {
+      if (e.why === "https") { needSecure(e.secure, e.moved, e.message); $("dot").className = "dot"; $("status").textContent = "Secure address only"; return; }
       const reach = e instanceof TypeError || !e.message;          // no answer at all
       if (me) banner(reach ? "Can't reach the laptop. Is it on, and on the same Wi-Fi as this phone?" : e.message);
       $("dot").className = "dot";
@@ -780,6 +837,11 @@
   }
 
   function start() {
+    if (me && me.moved && !me.k) {                 // this copy handed its key to the secure address
+      unpaired("JARVIS on this phone moved to the laptop's secure address (Tailscale on).");
+      const a = el("a", "btn yes", "🔒 Open the secure address"); a.href = me.moved; $("unpaired").append(a);
+      return;
+    }
     if (!me || !me.d || !me.k) { unpaired(); return; }
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
     const ear = el("button", "chip", "👂 Hands-free"); ear.type = "button"; ear.id = "handsChip";

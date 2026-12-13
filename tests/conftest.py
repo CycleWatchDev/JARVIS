@@ -23,6 +23,9 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
     monkeypatch.setattr("jarvis.updates.fetch_latest", lambda *a, **k: None)
     # ...or ask the real Tailscale for a certificate, or send a real phone notification
     monkeypatch.setattr("jarvis.phone_tls.cert_domain", lambda cli=None: "")
+    # ...or ask the real Tailscale for the laptop's address (companion.tailscale_ip)
+    monkeypatch.setattr("jarvis.companion._ask_tailscale_ip", lambda: "")
+    monkeypatch.setattr("jarvis.companion._ts_ip", (0.0, ""))
     monkeypatch.setattr("jarvis.phone_push._post", lambda *a, **k: 0)
     for k in ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC"):
         monkeypatch.delenv(k, raising=False)
