@@ -148,6 +148,7 @@ SPEC: dict[str, Any] = {
     "evening_recap_time": Choice("20:00", RECAP_TIMES),
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
     "phone_https_only": Bool(False),      # once the secure address is ready, refuse the phone page over plain http
+    "sidebar_small": Bool(False),         # the laptop sidebar shrunk to icons (names show on hover)
     # Stage 1.12: Trust. Each area: normal (today's rules), once, ask or off. They only ever make JARVIS
     # stricter (trust.tighten); changed by the user's own click, never by a JARVIS tool.
     **{f"trust_{a}": Choice("normal", ("normal", "once", "ask", "off"))

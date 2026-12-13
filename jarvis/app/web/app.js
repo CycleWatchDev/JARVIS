@@ -10,6 +10,9 @@
   const seen = new Set();                 // chat ids already on screen
 
   const ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+    chev: '<path d="M9 6l6 6-6 6"/>',
+    side: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     apps: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
     files: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
     downloads: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -83,6 +86,22 @@
   const STATE_TEXT = { idle: "Standing by", listening: "Listening", thinking: "Working", speaking: "Speaking", confirm: "Needs your yes", offline: "Offline" };
 
   // ------------------------------------------------------------------ helpers
+  // The chat box wraps onto new lines as you type and grows up to `lines` lines, then scrolls.
+  // Setting .value from code (a suggestion, clearing it after sending) resizes it too.
+  function autoGrow(box, lines) {
+    const fit = () => {
+      box.style.height = "auto";
+      const cs = getComputedStyle(box);
+      const max = (parseFloat(cs.lineHeight) || 22) * lines + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      box.style.height = Math.min(box.scrollHeight, max) + "px";
+      box.style.overflowY = box.scrollHeight > max + 1 ? "auto" : "hidden";
+    };
+    const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    Object.defineProperty(box, "value", { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); fit(); } });
+    box.addEventListener("input", fit);
+    window.addEventListener("resize", fit);
+    fit();
+  }
   function toast(text) {
     const t = el("div", "toast", text);
     $("toasts").append(t);
@@ -492,6 +511,11 @@
     let p; try { p = await api().phone_brief(); } catch (e) { return; }
     if (!p) return;
     phonePaired = p.paired > 0 && p.running !== false;
+    const st = document.querySelector("#railPhone .st");
+    if (st) {
+      st.textContent = p.blocked ? "Can't connect: click to fix" : p.paired ? (p.connected ? "Connected" : "Paired") : "Pair it to use JARVIS anywhere";
+      st.className = "st" + (p.blocked ? " warn" : p.paired && p.connected ? " ok" : "");
+    }
     const b = document.querySelector('.actions [data-act="phone"]'); if (!b) return;
     if (p.blocked) {
       b.querySelector(".t1").textContent = "Your phone can't connect";
@@ -502,23 +526,123 @@
     b.querySelector(".t2").textContent = p.paired ? "Ask it “What's due this week?”" : "Then ask “What's due this week?” from the couch";
   }
 
-  // ------------------------------------------------------------------ the rail and the drawer
-  function buildRail() {
-    const rail = $("rail");
-    const groupButton = ([g, label, ic, tabs]) => {
-      const b = el("button"); b.dataset.group = g; b.dataset.tip = label; b.innerHTML = icon(ic);
-      b.onclick = () => {
-        const cur = groupOf(panel);
-        if (cur && cur[0] === g) closePanel();
-        else openPanel(lastTab[g] || tabs[0][0]);
-      };
-      return b;
+  // ------------------------------------------------------------------ the sidebar and the drawer
+  // The sidebar names every group. A group with several pages opens in place to list them, so any page
+  // is one click away and you can see where you are; the drawer still shows the open page, with the
+  // group's pages as tabs on top. "Find a page" filters the list (Enter opens the first match). The
+  // button at the bottom shrinks it to icons, with names on hover (prefs.sidebar_small).
+  const railOpen = new Set();                         // groups showing their pages
+  const pageInfo = (t) => (PANELS.find((p) => p[0] === t) || [t, t, ""])[2];
+  function railItem(ic, label, tip) {
+    const b = el("button", "rail-item"); b.type = "button";
+    b.innerHTML = icon(ic); b.append(el("span", "lbl", label));
+    b.dataset.tip = label;                             // the name, on hover, when the sidebar is small
+    if (tip) b.title = tip;
+    b.setAttribute("aria-label", label);
+    return b;
+  }
+  function railGroup(g) {
+    const [key, label, ic, tabs] = g;
+    const many = tabs.length > 1;
+    const wrap = el("div", "rail-group" + (many ? "" : " single")); wrap.dataset.group = key;
+    const head = railItem(ic, label, many ? tabs.map((t) => t[1]).join(", ") : pageInfo(tabs[0][0]));
+    if (many) {
+      const ch = el("span", "chev"); ch.innerHTML = icon("chev"); head.append(ch);
+      head.setAttribute("aria-expanded", "false");
+    }
+    head.onclick = () => {
+      const cur = groupOf(panel);
+      if (cur && cur[0] === key) { railOpen.delete(key); closePanel(); return; }   // a second click folds it and closes its page
+      if (many) railOpen.add(key);
+      openPanel(lastTab[key] || tabs[0][0]);
     };
-    GROUPS.filter((g) => g[0] !== "settings").forEach((g) => rail.append(groupButton(g)));
-    rail.append(el("div", "grow"));
-    const p = el("button"); p.dataset.tip = "Shut down JARVIS"; p.innerHTML = icon("power");
-    p.onclick = askShutdown;
-    rail.append(groupButton(GROUPS.find((g) => g[0] === "settings")), p);
+    wrap.append(head);
+    if (many) {
+      const sub = el("div", "rail-sub");
+      tabs.forEach(([t, tl]) => {
+        const b = el("button", "rail-page", tl); b.type = "button"; b.dataset.page = t;
+        if (pageInfo(t)) b.title = pageInfo(t);
+        b.onclick = () => { if (panel === t) closePanel(); else openPanel(t); };
+        sub.append(b);
+      });
+      wrap.append(sub);
+    }
+    return wrap;
+  }
+  function buildRail() {
+    const rail = $("rail"); rail.textContent = "";
+    const find = el("label", "rail-find"); find.innerHTML = icon("search");
+    const q = el("input"); q.id = "railFind"; q.placeholder = "Find a page"; q.spellcheck = false; q.setAttribute("aria-label", "Find a page");
+    q.oninput = filterRail;
+    q.onkeydown = (e) => {
+      if (e.key === "Enter") { const hit = rail.querySelector(".rail-page.hit, .rail-group.hit.single > .rail-item"); if (hit) hit.click(); }
+      else if (e.key === "Escape") { e.stopPropagation(); q.value = ""; filterRail(); q.blur(); }
+    };
+    find.append(q);
+    const list = el("div", "rail-list");
+    GROUPS.filter((g) => g[0] !== "settings").forEach((g) => list.append(railGroup(g)));
+    list.append(el("div", "rail-empty", "No page by that name. Try Ctrl K to ask JARVIS."));
+    const phone = railItem("phone", "", "Use JARVIS from your phone"); phone.id = "railPhone"; phone.classList.add("rail-phone");
+    phone.querySelector(".lbl").append("Your phone", el("span", "st", "Pair it to use JARVIS anywhere"));
+    phone.dataset.tip = "Your phone";
+    phone.onclick = () => { if (panel === "phone") closePanel(); else openPanel("phone"); };
+    const tools = el("div", "rail-tools");
+    const power = railItem("power", "Shut down JARVIS", "Shut down JARVIS"); power.onclick = askShutdown;
+    const small = railItem("side", "Shrink the sidebar"); small.id = "railSize";
+    small.onclick = async () => { await setPref("sidebar_small", !prefs.sidebar_small); railSize(); };
+    tools.append(small, power);
+    rail.append(find, list, phone, railGroup(GROUPS.find((g) => g[0] === "settings")), tools);
+    $("rail").querySelector(".rail-empty").hidden = true;
+    window.addEventListener("resize", railSize);
+    drawRail();
+  }
+  // Icons only when you chose that, or for now when an open page would leave the chat too narrow.
+  function railSize() {
+    const chosen = !!(prefs && prefs.sidebar_small), d = $("drawer");
+    const drawerW = d.classList.contains("open") ? (d.classList.contains("wide") ? 560 : 380) : 0;
+    const tight = window.innerWidth - 220 - drawerW - 360 < 440;
+    document.body.classList.toggle("rail-small", chosen || tight);
+    const b = $("railSize"); if (!b) return;
+    b.hidden = tight && !chosen;                      // the window decides for now
+    const t = chosen ? "Show page names" : "Shrink the sidebar to icons";
+    b.dataset.tip = t; b.setAttribute("aria-label", t); b.title = t;
+  }
+  function filterRail() {
+    const q = ($("railFind").value || "").trim().toLowerCase();
+    let any = false;
+    document.querySelectorAll("#rail .rail-list .rail-group").forEach((w) => {
+      const g = GROUPS.find((x) => x[0] === w.dataset.group);
+      const gHit = !q || g[1].toLowerCase().includes(q);
+      let pHit = false;
+      w.querySelectorAll(".rail-page").forEach((b) => {
+        const hit = !!q && (b.textContent.toLowerCase().includes(q) || pageInfo(b.dataset.page).toLowerCase().includes(q));
+        b.classList.toggle("hit", hit); b.hidden = !!q && !hit && !gHit; pHit = pHit || hit;
+      });
+      w.hidden = !!q && !gHit && !pHit;
+      w.classList.toggle("hit", !!q && (gHit || pHit));
+      w.classList.toggle("open", q ? (pHit || (gHit && g[3].length > 1)) : railOpen.has(g[0]));
+      any = any || !w.hidden;
+    });
+    $("rail").querySelector(".rail-empty").hidden = any;
+    if (!q) drawRail();
+  }
+  function drawRail() {                               // which group is open and which page is showing
+    const g = groupOf(panel);
+    if (g && g[3].length > 1) railOpen.add(g[0]);
+    document.querySelectorAll("#rail .rail-group").forEach((w) => {
+      const open = railOpen.has(w.dataset.group);
+      w.classList.toggle("open", open);
+      w.classList.toggle("on", !!g && g[0] === w.dataset.group);
+      const h = w.querySelector(".rail-item");
+      if (h.hasAttribute("aria-expanded")) h.setAttribute("aria-expanded", String(open));
+    });
+    document.querySelectorAll("#rail .rail-page").forEach((b) => {
+      const on = b.dataset.page === panel;
+      b.classList.toggle("on", on);
+      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    const ph = $("railPhone"); if (ph) ph.classList.toggle("on", panel === "phone");
+    railSize();
   }
   function buildTabs(k) {
     const box = $("dTabs"); box.textContent = "";
@@ -533,19 +657,20 @@
   }
   function closePanel() {
     panel = null; $("drawer").classList.remove("open");
-    document.querySelectorAll(".rail button").forEach((b) => b.classList.remove("on"));
+    drawRail();
   }
   async function openPanel(k, quiet) {
     panel = k;
     const g = groupOf(k);
     if (g) lastTab[g[0]] = k;
-    document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", !!g && b.dataset.group === g[0]));
+    drawRail();
     $("drawer").classList.add("open");
     const title = g && g[3].length > 1 ? g[1] : (PANELS.find((p) => p[0] === k) || [k, k === "settings" ? "Settings" : k])[1];
     $("dTitle").textContent = title;
     buildTabs(k);
     $("dSearchWrap").style.display = ["apps", "files", "downloads", "windows"].includes(k) ? "" : "none";
     $("drawer").classList.toggle("wide", k === "settings" || k === "setup" || k in FEATURE_PAGES);
+    railSize();
     if (!quiet) { $("dSearch").value = ""; $("dBody").textContent = ""; $("dBody").append(el("div", "empty", "Loading…")); }
     try {
       const a = api();
@@ -1603,6 +1728,12 @@
     $("clip").onclick = pickFiles;
     $("modeChip").onclick = () => { setMode("chat"); $("askIn").focus(); };
     $("askIn").addEventListener("keydown", mentionKeys);
+    $("askIn").addEventListener("keydown", (e) => {   // Enter sends, Shift+Enter starts a new line
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault();
+      if ($("ask").requestSubmit) $("ask").requestSubmit(); else $("send").click();
+    });
+    autoGrow($("askIn"), 7);
     $("askIn").addEventListener("input", updateMentions);
     $("askIn").addEventListener("blur", () => setTimeout(closeMentions, 150));
     document.addEventListener("mousedown", (e) => {
@@ -1645,7 +1776,7 @@
         else if ($("modal").classList.contains("open")) $("mNo").click();
         else if (state !== "idle" && state !== "offline") api().stop();
         else if (panel) closePanel();
-      } else if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("askIn").focus(); }
+      } else if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("askIn").focus(); }
     });
   }
 
@@ -1667,6 +1798,7 @@
     try { hello = await within(api().hello(), 8000, null); } catch (e) { hello = null; }
     if (!hello) hello = { chat: [], prefs: {}, state: "idle", boot: false };
     prefs = hello.prefs || {};
+    railSize();
     if (hello.chat && hello.chat.length) hello.chat.forEach((m) => { seen.add(m.id); if (m.text) addMsg(m.who, m.text); });
     else chatHello();
     setState(hello.state || "idle", "");

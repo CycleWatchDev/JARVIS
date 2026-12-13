@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- **A clearer sidebar on the laptop.** Every group now shows its name next to its icon, and a group with several pages opens in place to list them, so any page is one click away and you can see where you are. **Find a page** at the top filters the list (Enter opens the first match), your phone's status sits near the bottom, and a button shrinks the sidebar to icons (names show on hover). When an open page would leave the chat too narrow, the sidebar shows icons only for now.
+- **The chat box wraps onto new lines** instead of running on in one long line, on the laptop and the phone. It grows as you type (up to 7 lines on the laptop, 5 on the phone), then scrolls. Enter sends; on the laptop, Shift+Enter starts a new line.
+
 ## [2.0.0] - 2026-12-12 - A JARVIS you can trust
 
 JARVIS 2.0 is about trust: one button (or one sentence) stops everything, you choose what JARVIS may do area by area, a Safety dashboard shows what it did today, routines do a few things for you when something happens, and the phone link is harder to misuse. Paired phones keep working; on Windows, Settings › Phone may offer to update the firewall rule.

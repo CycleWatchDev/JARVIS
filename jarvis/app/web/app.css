@@ -71,22 +71,58 @@ input { font: inherit; color: inherit; }
 kbd { font: 500 10px var(--mono); padding: 2px 6px; border: 1px solid var(--line-hi); border-radius: 5px; color: var(--cyan-hi); }
 svg.ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- rail + drawer ---------- */
-.rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0;
-  border-right: 1px solid var(--line); background: rgba(3, 12, 18, .35); }
-.rail button { position: relative; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--muted);
-  transition: background .2s, color .2s; }
-.rail button:hover { background: rgba(110, 220, 255, .07); color: var(--cyan-hi); }
-.rail button.on { background: rgba(79, 209, 255, .12); color: var(--cyan-hi); box-shadow: inset 0 0 0 1px var(--line-hi); }
-.rail button.on::before { content: ""; position: absolute; left: -12px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px;
+/* ---------- the sidebar (app.js: buildRail) + drawer ---------- */
+/* Every group has its name; a group with several pages opens in place to list them. Shrunk (prefs.sidebar_small): icons only. */
+#app { grid-template-columns: var(--rail-w, 220px) auto 1fr 360px; }
+body.rail-small #app { --rail-w: 68px; }
+.rail { grid-area: rail; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px 10px;
+  border-right: 1px solid var(--line); background: rgba(3, 12, 18, .45); }
+.rail .ic { flex: none; }
+.rail [hidden] { display: none !important; }
+.rail-find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; margin: 0 0 10px; border-radius: 9px;
+  border: 1px solid var(--line); color: var(--faint); transition: border-color .2s; }
+.rail-find .ic { width: 15px; height: 15px; }
+.rail-find:focus-within { border-color: var(--line-hi); color: var(--muted); }
+.rail-find input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: 13px; color: var(--text); user-select: text; }
+.rail-find input::placeholder { color: var(--faint); }
+.rail-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.rail-item { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 38px; padding: 0 10px; border-radius: 10px;
+  color: var(--muted); font: 500 14px var(--sans); text-align: left; transition: background .2s, color .2s; }
+.rail-item .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-item .chev { display: grid; opacity: .6; transition: transform .2s var(--ease); }
+.rail-item .chev .ic { width: 14px; height: 14px; }
+.rail-item:hover, .rail-page:hover { background: rgba(110, 220, 255, .07); color: var(--cyan-hi); }
+.rail-group.on > .rail-item, .rail-phone.on { color: var(--cyan-hi); }
+.rail-group.single.on > .rail-item, .rail-phone.on { background: rgba(79, 209, 255, .12); box-shadow: inset 0 0 0 1px var(--line-hi); }
+.rail-group.open > .rail-item .chev { transform: rotate(90deg); opacity: 1; }
+.rail-sub { display: none; flex-direction: column; gap: 1px; margin: 1px 0 6px 19px; padding-left: 12px; border-left: 1px solid rgba(110, 220, 255, .18); }
+.rail-group.open > .rail-sub { display: flex; }
+.rail-page { position: relative; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--muted); font: 13px var(--sans); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .2s, color .2s; }
+.rail-page.on { background: rgba(79, 209, 255, .13); color: var(--cyan-hi); box-shadow: inset 0 0 0 1px var(--line-hi); }
+.rail-page.on::before { content: ""; position: absolute; left: -13px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px;
   background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
-.rail .sep { width: 24px; height: 1px; background: var(--line); margin: 6px 0; }
-.rail .grow { flex: 1; }
-.rail button[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 54px; white-space: nowrap; padding: 6px 10px;
-  font: 500 11px var(--sans); letter-spacing: .04em; color: var(--text); background: rgba(6, 20, 30, .96);
+.rail-empty { padding: 10px; font-size: 12px; color: var(--faint); }
+.rail-phone { height: 46px; margin: 8px 0 4px; border: 1px solid var(--line); }
+.rail-phone .lbl { line-height: 1.25; }
+.rail-phone .st { display: block; font-size: 12px; font-weight: 400; color: var(--faint); }
+.rail-phone .st.ok { color: var(--green); }
+.rail-phone .st.warn { color: var(--amber); }
+.rail-tools { display: flex; justify-content: space-between; margin-top: 2px; }
+.rail-tools .rail-item { width: 38px; height: 34px; padding: 0; justify-content: center; }
+.rail-tools .lbl { display: none; }
+.rail-tools .ic { width: 17px; height: 17px; }
+body.rail-small .rail { padding: 12px 12px 10px; }
+body.rail-small .rail .lbl, body.rail-small .rail .chev, body.rail-small .rail .rail-group > .rail-sub, body.rail-small .rail .rail-find { display: none; }
+body.rail-small .rail-item { width: 44px; height: 44px; padding: 0; justify-content: center; }
+body.rail-small .rail-group.on > .rail-item { background: rgba(79, 209, 255, .12); box-shadow: inset 0 0 0 1px var(--line-hi); }
+body.rail-small .rail-tools { flex-direction: column; gap: 2px; }
+body.rail-small .rail-tools .rail-item { width: 44px; height: 40px; }
+body.rail-small .rail-phone { border: 0; margin: 8px 0 2px; }
+body.rail-small .rail-list { overflow: visible; }
+body.rail-small .rail [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 54px; top: 50%; transform: translateY(-50%);
+  white-space: nowrap; padding: 6px 10px; font: 500 11px var(--sans); letter-spacing: .04em; color: var(--text); background: rgba(6, 20, 30, .96);
   border: 1px solid var(--line-hi); border-radius: 8px; z-index: 30; pointer-events: none; }
-.rail .badge { position: absolute; top: 6px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
-  font: 600 9px/16px var(--mono); background: var(--amber); color: #1a0f00; }
 
 .drawer { grid-area: drawer; min-height: 0; width: 0; overflow: hidden; transition: width .45s var(--ease); border-right: 1px solid transparent; }
 .drawer.open { width: 380px; border-right-color: var(--line); }
@@ -158,12 +194,15 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .suggest button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: rgba(4, 16, 24, .4); font-size: 13px; transition: all .2s; }
 .suggest button:hover { border-color: var(--line-hi); color: var(--cyan-hi); background: rgba(79, 209, 255, .08); }
 
-.askbar { position: relative; width: min(860px, 100%); margin: 0 0 26px; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 8px;
+.askbar { position: relative; width: min(860px, 100%); margin: 0 0 26px; display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 8px;
   border-radius: 18px; background: rgba(4, 16, 24, .72); border: 1px solid var(--line); backdrop-filter: blur(16px);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .03); transition: border-color .2s, box-shadow .2s; }
 .askbar:focus-within { border-color: var(--line-hi); box-shadow: 0 20px 60px rgba(0, 0, 0, .45), 0 0 0 4px rgba(79, 209, 255, .07); }
-.askbar input { flex: 1; height: 40px; background: none; border: 0; outline: 0; font-size: 15px; color: var(--text); }
-.askbar input::placeholder { color: var(--faint); }
+/* the chat box wraps onto new lines and grows up to 7 lines, then scrolls (app.js: autoGrow) */
+.askbar textarea { flex: 1; min-width: 0; height: 40px; padding: 9px 2px; resize: none; overflow-y: hidden; background: none; border: 0; outline: 0;
+  font: 15px/22px var(--sans); color: var(--text); user-select: text; }
+.askbar textarea::placeholder { color: var(--faint); }
+.askbar .mode-chip, .askbar .file-chip { margin-bottom: 6px; }   /* sit level with the buttons as the box grows */
 .round { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); transition: all .2s; flex: none; }
 .round:hover { background: rgba(110, 220, 255, .08); color: var(--cyan-hi); }
 .round.primary { background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; box-shadow: 0 0 20px rgba(79, 209, 255, .35); }

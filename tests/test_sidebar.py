@@ -54,3 +54,14 @@ def test_the_drawer_has_a_tab_strip_and_pages_open_by_name():
     assert 'id="dTabs"' in HTML and "function buildTabs(k)" in JS and "buildTabs(k);" in JS
     for k in ("presence", "text", "gmail", "apps", "settings"):    # opened from elsewhere in the page
         assert f'openPanel("{k}")' in JS
+
+
+def test_the_sidebar_names_every_group_and_opens_groups_in_place():
+    css = (Path(__file__).resolve().parent.parent / "jarvis/app/web/app.css").read_text(encoding="utf-8")
+    assert "function railGroup(g)" in JS and 'el("div", "rail-sub")' in JS        # a group's pages listed under it
+    assert 'el("span", "lbl", label)' in JS                                        # names, not just icons
+    assert 'q.placeholder = "Find a page"' in JS and "function filterRail()" in JS
+    assert 'setPref("sidebar_small"' in JS and "body.rail-small" in css            # shrink to icons, remembered
+    assert "window.innerWidth - 220 - drawerW - 360 < 440" in JS                   # tight windows: icons for now
+    from jarvis.prefs import DEFAULTS
+    assert DEFAULTS["sidebar_small"] is False

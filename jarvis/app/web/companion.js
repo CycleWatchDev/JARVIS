@@ -271,6 +271,24 @@
     if (!d.ok) throw new Error(d.error);
     return d.file.id;
   }
+  // The chat box wraps onto new lines as you type and grows up to `lines` lines, then scrolls.
+  // Setting .value from code (clearing it after sending, shared text) resizes it too.
+  function autoGrow(box, lines) {
+    const fit = () => {
+      box.style.height = "auto";
+      const cs = getComputedStyle(box);
+      const max = (parseFloat(cs.lineHeight) || 22) * lines + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      const h = Math.max(48, Math.min(box.scrollHeight + 2, max));
+      box.style.height = h + "px";
+      box.style.overflowY = box.scrollHeight > max ? "auto" : "hidden";
+      document.documentElement.style.setProperty("--askh", h + "px");
+    };
+    const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    Object.defineProperty(box, "value", { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); fit(); } });
+    box.addEventListener("input", fit);
+    window.addEventListener("resize", fit);
+    fit();
+  }
   async function send(text) {
     text = (text || "").trim();
     if ((!text && !tray.length) || sending) return;
@@ -1010,6 +1028,11 @@
       const b = el("button", "chip", s); b.type = "button"; b.onclick = () => send(s); $("chips").append(b);
     });
     $("ask").onsubmit = (e) => { e.preventDefault(); send($("askIn").value); };
+    $("askIn").addEventListener("keydown", (e) => {   // Enter (the keyboard's send key) sends; long messages wrap on their own
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault(); send($("askIn").value);
+    });
+    autoGrow($("askIn"), 5);
     $("pick").onchange = async () => {
       const picked = Array.from($("pick").files); $("pick").value = "";
       tray = tray.concat(await Promise.all(picked.map(jpegOf))).slice(0, 5); drawTray();

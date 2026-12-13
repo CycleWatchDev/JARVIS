@@ -109,3 +109,12 @@ def test_typing_at_opens_the_list_and_sends_the_picks():
     assert "send(v ? asMode(v) : \"\", picked, attached.map((f) => f.id))" in JS
     for kind in ("app", "account", "file", "contact"):
         assert f'kind: "{kind}"' in JS and kind in app_mod.MENTION_KINDS
+
+
+def test_the_chat_boxes_wrap_onto_new_lines():
+    phone = (WEB / "companion.html").read_text(encoding="utf-8")
+    assert '<textarea id="askIn"' in HTML and '<input id="askIn"' not in HTML
+    assert '<textarea id="askIn"' in phone and 'enterkeyhint="send"' in phone
+    assert 'autoGrow($("askIn"), 7);' in JS                                        # laptop: up to 7 lines
+    assert 'autoGrow($("askIn"), 5);' in (WEB / "companion.js").read_text(encoding="utf-8")
+    assert "e.shiftKey" in JS.split('autoGrow($("askIn"), 7);')[0].split('addEventListener("keydown", mentionKeys);')[1]

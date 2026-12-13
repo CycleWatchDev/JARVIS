@@ -70,10 +70,10 @@
   .build .s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { font: 600 9px var(--mono); letter-spacing: .1em; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line-hi); color: var(--cyan-hi); text-transform: uppercase; }
   .mini { padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 98, 110, .5); color: #ffd5d9; font-size: 12px; }
-  form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  form { position: sticky; bottom: 0; display: flex; align-items: flex-end; gap: 8px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
     background: linear-gradient(transparent, var(--bg) 30%); }
   .clip { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); font-size: 20px; }
-  #tray { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; position: sticky; bottom: 70px; }
+  #tray { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; position: sticky; bottom: calc(var(--askh, 48px) + 22px + env(safe-area-inset-bottom)); }
   #tray:empty { display: none; }
   .att { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 8px 6px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line-hi); font-size: 13px; }
   .att .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52vw; }
@@ -82,7 +82,9 @@
   .msg .get { display: block; margin-top: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-hi); color: var(--cyan-hi); font-size: 14px; text-align: left; text-decoration: none; }
   .msg img { display: block; width: 100%; margin-top: 8px; border-radius: 10px; border: 1px solid var(--line); }
   .msg.shot { max-width: 100%; }
-  form input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9); outline: 0; font-size: 16px; }
+  /* the box wraps onto new lines and grows up to 5 lines, then scrolls (companion.js: autoGrow) */
+  form textarea { flex: 1; min-width: 0; height: 48px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(4, 16, 24, .9);
+    outline: 0; resize: none; overflow-y: hidden; color: var(--text); font-family: inherit; font-size: 16px; line-height: 22px; }
   form button { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; font-size: 20px; font-weight: 700; }
   #unpaired { display: none; text-align: center; padding: 40px 24px; }
   #unpaired h1 { font: 600 18px var(--mono); letter-spacing: .2em; color: var(--cyan-hi); }
@@ -290,7 +292,7 @@
     <label class="clip" for="pick" aria-label="Attach a photo, file or video">📎</label>
     <input type="file" id="pick" multiple hidden>
     <button type="button" class="clip mic" id="mic" aria-label="Hold to talk to JARVIS">🎙️</button>
-    <input id="askIn" placeholder="Ask JARVIS…" enterkeyhint="send" maxlength="500" aria-label="Message to JARVIS">
+    <textarea id="askIn" rows="1" placeholder="Ask JARVIS…" enterkeyhint="send" maxlength="500" aria-label="Message to JARVIS"></textarea>
     <button type="submit" aria-label="Send">→</button>
   </form>
   <script src="companion.js"></script>
