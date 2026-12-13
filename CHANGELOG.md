@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- On the laptop, the **Computer** card (CPU, memory, network and the quick actions) is now at the top of the right-hand column, above **Due**.
+
 ## [1.11.0] - 2026-12-12 - Anyone can have a JARVIS
 
 ### Added
