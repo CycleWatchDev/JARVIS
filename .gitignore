@@ -25,3 +25,7 @@ music_drafts/
 
 # zips made for sharing (built from the code, never committed)
 exports/
+
+# Installer builds (installer/build.py, .github/workflows/installers.yml)
+build/
+dist/

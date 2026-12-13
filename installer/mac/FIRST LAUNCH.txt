@@ -1,0 +1,14 @@
+JARVIS for Mac: first launch
+
+1. Drag JARVIS into the Applications folder (the arrow in this window).
+2. Open Applications and double-click JARVIS.
+3. macOS says it can't check JARVIS for malicious software, because JARVIS isn't
+   signed with a paid Apple certificate. Click Done (or Cancel).
+4. Open System Settings > Privacy & Security. Scroll down to "JARVIS was blocked"
+   and click Open Anyway. Type your Mac password if asked, then click Open Anyway again.
+5. JARVIS opens with its setup steps. You only do steps 3 and 4 once.
+
+When JARVIS first listens, macOS asks to let JARVIS use the microphone: click Allow.
+After an update, macOS may ask about the microphone, screen and Accessibility again.
+
+Full steps: https://github.com/CycleWatchDev/JARVIS/blob/main/docs/INSTALL.md

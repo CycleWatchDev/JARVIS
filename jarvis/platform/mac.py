@@ -140,9 +140,15 @@ def venv_python(root: Path | None = None) -> Path:
 
 def agent_plist(root: Path | None = None) -> dict:
     root = root or PROJECT_ROOT
+    from ..installer import is_installer, mac_bundle
+    bundle = mac_bundle(root)
+    if bundle is not None and is_installer(root):       # the Mac app: start it the way Finder does
+        args = [str(bundle / "Contents" / "MacOS" / "JARVIS")]
+    else:
+        args = [str(venv_python(root)), "-m", "jarvis", "voice"]
     return {
         "Label": LAUNCH_AGENT_LABEL,
-        "ProgramArguments": [str(venv_python(root)), "-m", "jarvis", "voice"],
+        "ProgramArguments": args,
         "WorkingDirectory": str(root),
         "RunAtLoad": True,
         "ProcessType": "Interactive",

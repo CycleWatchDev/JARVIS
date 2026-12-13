@@ -18,6 +18,7 @@
     queue: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     builds: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/>',
+    setup: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     power: '<path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0"/>',
     ask: '<path d="M4 5h16v11H9l-5 4z"/>',
@@ -57,9 +58,10 @@
     ["queue", "Task queue", ""],
     ["builds", "Builds", "What Build mode is making, in your JARVIS Projects folder"],
     ["phone", "Your phone", "Use JARVIS from your phone"],
+    ["setup", "Setup steps", "Get JARVIS ready, one step at a time"],
   ];
   // Pages with no sidebar button: each opens from one place (the + menu, or the phone box).
-  const OFF_RAIL = ["queue", "builds", "phone"];
+  const OFF_RAIL = ["queue", "builds", "phone", "setup"];
   // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
   // [key, sidebar label, icon, [[page, tab label], ...]]
   const GROUPS = [
@@ -476,13 +478,13 @@
     $("dTitle").textContent = title;
     buildTabs(k);
     $("dSearchWrap").style.display = ["apps", "files", "downloads", "windows"].includes(k) ? "" : "none";
-    $("drawer").classList.toggle("wide", k === "settings" || k in FEATURE_PAGES);
+    $("drawer").classList.toggle("wide", k === "settings" || k === "setup" || k in FEATURE_PAGES);
     if (!quiet) { $("dSearch").value = ""; $("dBody").textContent = ""; $("dBody").append(el("div", "empty", "Loading…")); }
     try {
       const a = api();
       panelData = k === "apps" ? await a.apps() : k === "files" ? await a.files() : k === "downloads" ? await a.downloads()
         : k === "windows" ? await a.windows() : k === "gmail" ? await a.gmail(false) : k === "queue" ? await a.queue_list()
-        : k === "phone" ? await a.phone_info() : k === "builds" ? await a.builds() : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
+        : k === "phone" ? await a.phone_info() : k === "setup" ? await a.setup_state() : k === "builds" ? await a.builds() : k === "settings" ? { ...(await a.about()), songs: await a.songs() }
         : k in FEATURE_PAGES ? await FEATURE_PAGES[k].load()
         : k === "text" ? await a.text_contacts() : k === "memory" ? await a.memory_list() : k === "safety" ? await a.safety_log() : [];
     } catch (e) { panelData = []; }
@@ -675,6 +677,8 @@
       }
     } else if (k === "phone") {
       renderPhone(body);
+    } else if (k === "setup") {
+      renderSetup(body);
     } else if (k === "builds") {
       renderBuilds(body);
     } else if (k === "text") {
@@ -1164,6 +1168,14 @@
     const upd = settingRow(body, "Version", "JARVIS");
     const updBtn = el("button", "mini", "Check now"); updBtn.onclick = checkUpdateNow;
     upd.append(updBtn);
+    const steps = settingRow(body, "Setup steps", "Sign in to Claude, pick a voice, test the microphone, pair your phone, and connect your calendar and email. Any step can be skipped.");
+    const stepsBtn = el("button", "mini", "Open"); stepsBtn.onclick = () => openPanel("setup");
+    steps.append(stepsBtn);
+    const chk = settingRow(body, "Check yourself", "JARVIS checks the microphone, speakers, brain, phone link and calendar, and says how to fix any problem. It only looks: nothing is changed. You can also say “Jarvis, check yourself”.");
+    const chkBtn = el("button", "mini", "Check");
+    const chkOut = el("div", "check-out");
+    chkBtn.onclick = () => runSelfCheck(chkOut, chkBtn);
+    chk.append(chkBtn); body.append(chkOut);
     const rep = settingRow(body, "Report a problem", "Puts together what's needed to fix it, with private details hidden. You see it all first, and you submit it on GitHub yourself.");
     const repBtn = el("button", "mini", "Report"); repBtn.onclick = reportProblem;
     rep.append(repBtn);
@@ -1524,7 +1536,162 @@
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
     setTimeout(loadUpdate, 15000);
     setInterval(loadUpdate, 600000);
+    setTimeout(firstRun, 2500);
   }
+
+  // The first time the installed app opens: the setup steps, and what the last update did.
+  async function firstRun() {
+    try {
+      const n = await within(api().update_note(), 5000, null);
+      if (n && n.note) toast(n.note);
+      const st = await within(api().setup_state(), 5000, null);
+      if (st && st.show && !panel) openPanel("setup");
+    } catch (e) { /* nothing to show */ }
+  }
+
+  // ------------------------------------------------------------------ "Check yourself" (jarvis/selfcheck.py)
+  async function runSelfCheck(out, btn) {
+    btn.disabled = true; out.textContent = ""; out.append(el("div", "t2", "Checking..."));
+    let r = null;
+    try { r = await within(api().self_check(), 90000, null); } catch (e) { r = null; }
+    btn.disabled = false; out.textContent = "";
+    if (!r) { out.append(el("div", "t2", "The check didn't finish. Try again.")); return; }
+    (r.results || []).forEach((c) => {
+      const mark = c.ok === true ? "OK" : c.ok === false ? "Problem" : "Not set up";
+      const row = settingRow(out, c.name + " · " + mark, c.says + (c.fix && c.ok !== true ? " To fix: " + c.fix : ""));
+      row.classList.add(c.ok === false ? "bad" : c.ok === true ? "good" : "off");
+    });
+  }
+
+  // ------------------------------------------------------------------ Setup steps (jarvis/setup_wizard.py)
+  // Six steps, each skippable. Nothing changes until a button in that step is pressed.
+  let setupOpen = null;
+  function renderSetup(body) {
+    const st = panelData && panelData.steps ? panelData : { steps: [] };
+    const todo = st.steps.find((s) => s.status === "todo");
+    if (!setupOpen || !st.steps.some((s) => s.key === setupOpen)) setupOpen = todo ? todo.key : null;
+    body.append(el("div", "hint-text", "A few quick steps to get JARVIS ready. Skip any of them; they stay here in Settings > Setup steps."));
+    st.steps.forEach((s, i) => {
+      const row = el("div", "row setup-step" + (s.key === setupOpen ? " sel" : ""));
+      const tx = el("div", "txt"); tx.append(el("div", "t1", (i + 1) + ". " + s.title));
+      const chip = el("span", "chip" + (s.status === "done" ? " done" : ""), s.status === "done" ? "Done" : s.status === "skipped" ? "Skipped" : "To do");
+      row.append(tx, chip);
+      row.onclick = () => { setupOpen = s.key; renderPanel(); };
+      body.append(row);
+      if (s.key === setupOpen) {
+        const box = el("div", "setup-box"); body.append(box);
+        SETUP_STEPS[s.key](box, s);
+        const nav = el("div", "setup-nav");
+        const skip = el("button", "mini", "Skip");
+        skip.onclick = () => setupMark(s.key, "skipped");
+        const next = el("button", "mini primary", "Done");
+        next.onclick = () => setupMark(s.key, "done");
+        nav.append(skip, next); box.append(nav);
+      }
+    });
+    const end = el("div", "setup-nav");
+    const fin = el("button", "mini", todo ? "Finish later" : "Finish");
+    fin.onclick = async () => {
+      if (todo) { closePanel(); toast("The setup steps are in Settings whenever you want them."); return; }
+      panelData = await api().setup_finish(); closePanel(); toast("All set. Say “Hey Jarvis” any time.");
+    };
+    end.append(fin); body.append(end);
+  }
+  async function setupMark(key, status) {
+    panelData = await api().setup_mark(key, status);
+    setupOpen = null;
+    renderPanel();
+  }
+  function setupNote(box, text, cls) {
+    let n = box.querySelector(".setup-note");
+    if (!n) { n = el("div", "t2 wrap setup-note"); box.prepend(n); }
+    n.textContent = text; n.className = "t2 wrap setup-note" + (cls ? " " + cls : "");
+  }
+  let signInPoll = null;
+  const SETUP_STEPS = {
+    claude: async (box) => {
+      box.append(el("div", "t2 wrap", "JARVIS thinks with your Claude account, the same one as the Claude app. It never asks for an API key."));
+      const btn = el("button", "mini primary", "Sign in to Claude");
+      const link = el("button", "mini", "Open the sign-in page"); link.style.display = "none";
+      link.onclick = () => api().setup_open_sign_in();
+      box.append(btn, link);
+      const paint = (c) => {
+        if (!c) return;
+        if (c.signed_in) { setupNote(box, "Signed in to Claude" + (c.email ? " as " + c.email : "") + ".", "good"); btn.style.display = "none"; link.style.display = "none"; return true; }
+        if (!c.installed) { setupNote(box, "The Claude engine is missing. Install JARVIS again from the release page.", "bad"); btn.style.display = "none"; return true; }
+        if (c.running) { setupNote(box, "A browser page is open: sign in there and approve. This page updates by itself."); link.style.display = c.link ? "" : "none"; }
+        else setupNote(box, "Not signed in yet.");
+        return false;
+      };
+      paint(await api().setup_claude());
+      btn.onclick = async () => {
+        const r = await api().setup_sign_in();
+        if (r && r.error) { setupNote(box, r.error, "bad"); return; }
+        clearInterval(signInPoll);
+        let tries = 0;
+        signInPoll = setInterval(async () => {
+          tries += 1;
+          const c = await api().setup_claude();
+          if (paint(c) || tries > 120 || panel !== "setup") clearInterval(signInPoll);
+          if (c && c.signed_in && panel === "setup") setupMark("claude", "done");
+        }, 2000);
+      };
+    },
+    voice: async (box) => {
+      box.append(el("div", "t2 wrap", "Ryan (British) is JARVIS's voice unless you pick another. Press play to hear one; more choices are in Settings > Voice."));
+      let d = null;
+      try { d = await api().voice_options(); } catch (e) { d = null; }
+      ((d && d.voices) || []).filter((v) => v.ready).slice(0, 6).forEach((v) => {
+        const r = el("div", "row" + (v.key === d.current ? " sel" : ""));
+        const play = el("button", "mini"); play.innerHTML = icon("play"); play.title = "Hear it";
+        play.onclick = (e) => { e.stopPropagation(); api().preview_voice(v.key); };
+        const tx = el("div", "txt"); tx.append(el("div", "t1", v.label), el("div", "t2", v.note || ""));
+        r.append(play, tx, el("span", "chip" + (v.key === d.current ? " done" : ""), v.key === d.current ? "Selected" : "Use"));
+        r.onclick = async () => { await setPref("voice", v.key); toast(v.label + " it is."); renderPanel(); };
+        box.append(r);
+      });
+    },
+    mic: (box) => {
+      box.append(el("div", "t2 wrap", "Press the button, then say something for three seconds. JARVIS only listens while you test; nothing is kept."));
+      const btn = el("button", "mini primary", "Test the microphone");
+      btn.onclick = async () => {
+        btn.disabled = true; setupNote(box, "Listening... say something.");
+        let r = null;
+        try { r = await within(api().setup_mic_test(), 15000, null); } catch (e) { r = null; }
+        btn.disabled = false;
+        if (!r) { setupNote(box, "The test didn't finish. Try again.", "bad"); return; }
+        setupNote(box, r.message, r.heard ? "good" : "bad");
+      };
+      box.append(btn);
+    },
+    phone: (box) => {
+      box.append(el("div", "t2 wrap", "Use JARVIS from your phone: switch it on, then press Pair a phone and scan the code with your phone's camera."));
+      const pb = el("div", "phone-box"); box.append(pb);
+      drawPhone(pb);
+    },
+    calendar: (box) => {
+      box.append(el("div", "t2 wrap", "Paste your calendar's private link. Schoology: Calendar > the export (iCal) button. Google Calendar: Settings > your calendar > Secret address in iCal format. The link stays on this computer."));
+      const inp = el("input", "setup-input"); inp.type = "password"; inp.placeholder = "https://... or webcal://...";
+      inp.autocomplete = "off"; inp.spellcheck = false;
+      const btn = el("button", "mini primary", "Connect");
+      btn.onclick = async () => {
+        btn.disabled = true; setupNote(box, "Checking the link...");
+        let r = null;
+        try { r = await within(api().setup_calendar(inp.value), 45000, null); } catch (e) { r = null; }
+        btn.disabled = false;
+        if (!r) { setupNote(box, "That took too long. Check the internet and try again.", "bad"); return; }
+        setupNote(box, r.message, r.ok ? "good" : "bad");
+        if (r.ok) inp.value = "";
+      };
+      box.append(inp, btn);
+    },
+    email: (box) => {
+      box.append(el("div", "t2 wrap", "JARVIS reads and drafts email through the Gmail connection in your Claude app. First connect Gmail there (Claude app > Settings > Connectors), then press the button. JARVIS always asks before it sends anything."));
+      const btn = el("button", "mini primary", "Use my Gmail");
+      btn.onclick = async () => { const r = await api().setup_email(true); setupNote(box, r.message, r.on ? "good" : ""); };
+      box.append(btn);
+    },
+  };
 
   // ------------------------------------------------------------------ Report a problem (jarvis/report.py)
   // You read the whole report first; it goes on your clipboard and GitHub's bug form opens. You paste
@@ -1583,7 +1750,7 @@
     const tx = el("div", "txt");
     tx.append(el("div", "t1", "JARVIS " + u.version + " is out"), el("div", "t2", u.title || ""));
     if (u.notes) tx.title = u.notes;
-    const go = el("button", "mini", info.kind === "git" ? "Update now" : "Get it");
+    const go = el("button", "mini", info.kind === "zip" ? "Get it" : "Update now");
     const later = el("button", "mini", "Later");
     go.onclick = () => installUpdate(info);
     later.onclick = async () => { try { await api().update_dismiss(); } catch (e) { /* hide it anyway */ } showUpdate(null); };
@@ -1591,22 +1758,26 @@
     document.body.append(bar);
   }
   async function installUpdate(info) {
-    const u = info.update, git = info.kind === "git";
-    const notes = (u.notes || "").replace(/\s+/g, " ").slice(0, 280);
+    const u = info.update, git = info.kind === "git", inst = info.kind === "installer";
+    const notes = (u.notes || "").replace(/\s+/g, " ").slice(0, inst ? 600 : 280);
     const ok = await confirmBox("Install JARVIS " + u.version + "?",
-      (notes ? notes + " " : "") + (git
+      (notes ? "What's new: " + notes + " " : "") + (git
         ? "JARVIS downloads it from GitHub. Your settings stay as they are."
+        : inst
+        ? "JARVIS downloads the new installer from GitHub and checks it. This version is kept: if the new one doesn't start, JARVIS goes back to it by itself. Your settings stay as they are."
         : "This copy was downloaded as a ZIP, so the release page opens for you to download it."),
-      git ? "Install" : "Open page");
+      git || inst ? "Install" : "Open page");
     if (!ok) return;
-    if (git) toast("Downloading the update...");
+    if (git || inst) toast(inst ? "Downloading the update. This can take a few minutes..." : "Downloading the update...");
     let r;
     try { r = await api().update_now(); } catch (e) { r = { ok: false, message: "The update didn't run." }; }
     if (r.message) toast(r.message);
     if (r.opened) return;
     if (r.ok && r.restart) {
       showUpdate(null);
-      if (await confirmBox("Restart JARVIS now?", "The update is installed. JARVIS closes and opens again with it.", "Restart")) {
+      if (await confirmBox("Restart JARVIS now?", r.installer
+        ? "JARVIS closes, installs the update, and opens again. It takes a minute or two. If the new version doesn't start, the one you have now comes back."
+        : "The update is installed. JARVIS closes and opens again with it.", "Restart")) {
         const done = await api().update_restart();
         if (done && !done.ok && done.message) toast(done.message);
       }

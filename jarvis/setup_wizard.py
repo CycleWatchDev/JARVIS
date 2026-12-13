@@ -1,4 +1,9 @@
-"""Guided setup: Claude sign-in, Schoology, calendars, shortcuts. Run by 'Setup JARVIS.bat'."""
+"""Guided setup: Claude sign-in, Schoology, calendars, shortcuts. Run by 'Setup JARVIS.bat'.
+
+The same steps also run inside the JARVIS app the first time it opens after the Windows installer
+or the Mac app ("Setup steps" below, shown by the app's page): sign in to Claude, pick a voice, test
+the microphone, pair the phone, connect the school calendar and email. Every step can be skipped and
+reopened from Settings. None of them asks for an API key: JARVIS runs on the Claude account."""
 from __future__ import annotations
 
 import json
@@ -105,7 +110,7 @@ def claude_login() -> bool:
                         "irm https://claude.ai/install.ps1 | iex"])
         cli = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude.exe")
     if not cli or not Path(cli).exists() and not shutil.which(cli):
-        say("Couldn't find Claude. Put ANTHROPIC_API_KEY in .env instead, then run setup again.")
+        say("Couldn't find Claude Code. Install it (https://claude.ai/download), then run setup again.")
         return False
     st = claude_status(cli)
     if st.get("loggedIn"):
@@ -243,12 +248,22 @@ MAC_PANES = {"Screen Recording": MAC_SETTINGS + "Privacy_ScreenCapture",
              "Camera": MAC_SETTINGS + "Privacy_Camera"}
 
 
-def _mic_probe() -> None:
-    """Listen for a moment, so macOS asks about the microphone now (nothing is kept)."""
+def _mic_probe(seconds: float = 0.3, sd=None) -> float:
+    """Listen for a moment (nothing is kept or sent). Returns the loudest sound heard, 0 to 1.
+    Setup uses it so macOS asks about the microphone now; the app's "Test the microphone" button
+    uses it to show whether you're heard."""
     import time
-    import sounddevice as sd
-    with sd.InputStream(channels=1, samplerate=16000):
-        time.sleep(0.3)
+    import numpy as np
+    if sd is None:
+        import sounddevice as sd
+    peak = [0.0]
+
+    def heard(indata, frames, t, status):
+        if frames:
+            peak[0] = max(peak[0], float(np.abs(indata).max()))
+    with sd.InputStream(channels=1, samplerate=16000, dtype="float32", callback=heard):
+        time.sleep(seconds)
+    return min(1.0, peak[0])
 
 
 def mac_permissions(quartz=None, opener=None, mic=None) -> dict[str, bool | None]:
@@ -291,7 +306,7 @@ def mac_permissions(quartz=None, opener=None, mic=None) -> dict[str, bool | None
             pass
         if check() is False:
             opener(MAC_PANES[name])
-            say(f"System Settings is open at {name}. Switch on Terminal, then come back here.")
+            say(f"System Settings is open at {name}. Switch on {mac_app_name()}, then come back here.")
             prompt("Press Return when it's on: ")
         out[name] = check()
         say(f"{name}: " + ("on." if out[name] else "still off. JARVIS will remind you when it's needed."))
@@ -310,6 +325,216 @@ def mac_permissions(quartz=None, opener=None, mic=None) -> dict[str, bool | None
            lambda: q.CGRequestPostEventAccess())
     say("The camera is asked for later, when you first switch on Camera or Gestures in JARVIS.")
     return out
+
+
+def mac_app_name() -> str:
+    """'JARVIS' for the Mac app, 'Terminal' when JARVIS runs from the setup scripts."""
+    from .installer import mac_app_name as name
+    return name()
+
+
+# ---- Setup steps in the app (the first time the installed app opens) -----------
+STEPS = (("claude", "Sign in to Claude"), ("voice", "Pick a voice"), ("mic", "Test the microphone"),
+         ("phone", "Pair your phone"), ("calendar", "Connect your school calendar"),
+         ("email", "Connect your email"))
+STEP_KEYS = tuple(k for k, _ in STEPS)
+
+
+def steps_file(data_dir: Path) -> Path:
+    return Path(data_dir) / "setup_steps.json"
+
+
+def _load_steps(data_dir: Path) -> dict:
+    try:
+        d = json.loads(steps_file(data_dir).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_steps(data_dir: Path, d: dict) -> None:
+    try:
+        steps_file(data_dir).parent.mkdir(parents=True, exist_ok=True)
+        steps_file(data_dir).write_text(json.dumps(d), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def steps_state(data_dir: Path, installed: bool | None = None) -> dict:
+    """The steps with 'todo', 'done' or 'skipped', and whether the app should open them by itself:
+    the first time an installer install opens, until they're finished (git and ZIP installs ran
+    the Setup script instead, so they only see them from Settings)."""
+    if installed is None:
+        from .installer import is_installer
+        installed = is_installer()
+    d = _load_steps(data_dir)
+    marks = d.get("steps") if isinstance(d.get("steps"), dict) else {}
+    steps = [{"key": k, "title": t, "status": marks.get(k) if marks.get(k) in ("done", "skipped") else "todo"}
+             for k, t in STEPS]
+    finished = bool(d.get("finished"))
+    return {"steps": steps, "finished": finished, "show": bool(installed) and not finished}
+
+
+def mark_step(data_dir: Path, key: str, status: str, installed: bool | None = None) -> dict:
+    if key in STEP_KEYS and status in ("done", "skipped", "todo"):
+        d = _load_steps(data_dir)
+        marks = d.get("steps") if isinstance(d.get("steps"), dict) else {}
+        marks[key] = status
+        d["steps"] = marks
+        _save_steps(data_dir, d)
+    return steps_state(data_dir, installed)
+
+
+def finish_steps(data_dir: Path, installed: bool | None = None) -> dict:
+    d = _load_steps(data_dir)
+    d["finished"] = True
+    _save_steps(data_dir, d)
+    return steps_state(data_dir, installed)
+
+
+def claude_check(cli_finder=None, status=None) -> dict:
+    """Step 1: is JARVIS's Claude signed in? Never involves an API key."""
+    cli = (cli_finder or claude_cli)()
+    if not cli:
+        return {"installed": False, "signed_in": False, "email": ""}
+    st = (status or claude_status)(cli)
+    return {"installed": True, "signed_in": bool(st.get("loggedIn")), "email": str(st.get("email") or "")}
+
+
+SIGN_IN_HOSTS = ("claude.ai", "claude.com", "anthropic.com")
+_URL = re.compile(r"https://[^\s\"'<>]+")
+
+
+def sign_in_link(text: str) -> str | None:
+    """The sign-in page's address from the Claude engine's output, only if it's Claude's own site."""
+    from urllib.parse import urlparse
+    for url in _URL.findall(str(text or "")):
+        url = url.rstrip(".,)")
+        host = (urlparse(url).hostname or "").lower()
+        if any(host == h or host.endswith("." + h) for h in SIGN_IN_HOSTS):
+            return url
+    return None
+
+
+class SignIn:
+    """Step 1's button: starts Claude's own sign-in (a browser page opens), in the background with no
+    console window. The page asks claude_check() until it says signed in."""
+
+    def __init__(self, popen=subprocess.Popen, cli_finder=None):
+        self.popen, self.cli_finder = popen, cli_finder or claude_cli
+        self.proc = None
+        self.link: str | None = None
+
+    def start(self) -> dict:
+        if self.proc is not None and self.proc.poll() is None:
+            return self.status()
+        cli = self.cli_finder()
+        if not cli:
+            return {"ok": False, "error": "The Claude engine is missing. Install JARVIS again from the release page."}
+        self.link = None
+        try:
+            self.proc = self.popen([cli, "auth", "login", "--claudeai"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError:
+            return {"ok": False, "error": "Couldn't start the sign-in. Restart JARVIS and try again."}
+        import threading
+        threading.Thread(target=self._read, name="jarvis-sign-in", daemon=True).start()
+        return {"ok": True, "running": True, "link": None}
+
+    def _read(self) -> None:
+        try:
+            for line in self.proc.stdout:
+                if self.link is None:
+                    self.link = sign_in_link(line)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def status(self) -> dict:
+        running = self.proc is not None and self.proc.poll() is None
+        return {"ok": True, "running": running, "link": self.link}
+
+
+def mic_test(seconds: float = 3.0, probe=None) -> dict:
+    """Step 3, only when the button is pressed: listens for a few seconds and says whether you were
+    heard. Nothing is kept or sent."""
+    try:
+        level = (probe or _mic_probe)(seconds)
+    except Exception as exc:
+        from .voice import explain_audio_error
+        return {"ok": False, "heard": False, "level": 0.0, "message": explain_audio_error(exc)}
+    if level <= 0.0:
+        from .voice import mic_blocked_hint
+        return {"ok": False, "heard": False, "level": 0.0, "message": "Only silence came in. " + mic_blocked_hint()}
+    if level < 0.02:
+        return {"ok": True, "heard": False, "level": level,
+                "message": "The microphone works, but it barely heard you. Speak up or move closer, and try again."}
+    return {"ok": True, "heard": True, "level": level, "message": "JARVIS heard you. The microphone works."}
+
+
+CALENDAR_KEYS = ("SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "SCHOOLOGY_ICAL_URL", "SCHOOLOGY_DOMAIN", "EXTRA_ICAL")
+
+
+def connect_calendar(link: str, env_path: Path, verify=None, environ=None) -> dict:
+    """Step 5: a calendar link (Schoology's, Google's secret iCal address, Outlook's...). Checked first,
+    then saved to settings. The link itself is never shown back, logged or sent anywhere else."""
+    from urllib.parse import urlparse
+    environ = os.environ if environ is None else environ
+    link = re.sub(r"^webcals?://", "https://", str(link or "").strip(), flags=re.I)
+    host = (urlparse(link).hostname or "").lower() if link.lower().startswith("https://") else ""
+    if not host or any(c.isspace() for c in link) or "," in link:
+        return {"ok": False, "message": "That doesn't look like a calendar link. It should start with https:// or webcal://."}
+    from .connect import is_schoology_host, verify_ical
+    if not (verify or verify_ical)(link):
+        return {"ok": False, "message": "That link didn't open a calendar. Copy it again and paste the whole thing."}
+    if is_schoology_host(host):
+        upd = {"SCHOOLOGY_ICAL_URL": link, "SCHOOLOGY_DOMAIN": host}
+        kind = "Schoology calendar"
+    else:
+        existing = [p.strip() for p in (environ.get("EXTRA_ICAL") or "").split(",") if p.strip()]
+        if any(p.split("=", 1)[-1].strip() == link for p in existing):
+            return {"ok": True, "kind": "calendar", "message": "That calendar is already connected."}
+        names = {p.split("=", 1)[0].strip() for p in existing if "=" in p}
+        n, name = 1, "Calendar"
+        while name in names:
+            n += 1
+            name = f"Calendar {n}"
+        upd = {"EXTRA_ICAL": ", ".join(existing + [f"{name}={link}"])}
+        kind = "calendar"
+    write_env(Path(env_path), upd)
+    environ.update(upd)
+    return {"ok": True, "kind": kind,
+            "message": f"Connected your {kind}. Assignments and events show up in a minute or two."}
+
+
+def resync(env_path: Path, store) -> dict:
+    """Pulls the calendars in now, with the settings just saved (the same way Setup does)."""
+    for k in CALENDAR_KEYS:
+        os.environ.pop(k, None)
+    cfg = Config.load(env_path)
+    from .sync import sync_all
+    return sync_all(cfg, store)
+
+
+EMAIL_CONNECTOR = "Gmail"
+
+
+def use_email(env_path: Path, on: bool = True, environ=None) -> dict:
+    """Step 6: lets JARVIS use the Gmail you connected in the Claude app (Settings > Connectors).
+    Only adds or removes "Gmail" in JARVIS_CONNECTORS; JARVIS still asks before it sends anything."""
+    from .policy import connectors_allowed
+    environ = os.environ if environ is None else environ
+    have = [p.strip() for p in (environ.get("JARVIS_CONNECTORS") or "").split(",") if p.strip()]
+    rest = [p for p in have if p.lower() != EMAIL_CONNECTOR.lower()]
+    new = rest + [EMAIL_CONNECTOR] if on else rest
+    if new != have:
+        write_env(Path(env_path), {"JARVIS_CONNECTORS": ", ".join(new)})
+        environ["JARVIS_CONNECTORS"] = ", ".join(new)
+    on_now = connectors_allowed(f"claude.ai {EMAIL_CONNECTOR}", environ.get("JARVIS_CONNECTORS", ""))
+    return {"ok": True, "on": on_now,
+            "message": ("Gmail is on for JARVIS. If you haven't yet, connect Gmail in the Claude app: "
+                        "Settings > Connectors > Gmail. JARVIS asks before it sends anything.")
+            if on_now else "Gmail is off for JARVIS."}
 
 
 # ---- Main --------------------------------------------------------------------

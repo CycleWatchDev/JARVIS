@@ -19,7 +19,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def default_env_path() -> Path:
     """The settings file next to the project (settings.cfg, or a .env), so it works no matter which
-    folder launches JARVIS (double-click, Windows startup, or the Claude desktop app)."""
+    folder launches JARVIS (double-click, Windows startup, or the Claude desktop app).
+    Installed with the Windows installer or the Mac app (install.json next to the jarvis folder): in
+    ~/.jarvis instead, so updating or uninstalling the app never touches it."""
+    if (PROJECT_ROOT / "install.json").exists():
+        home = Path(os.environ.get("JARVIS_DATA_DIR") or Path.home() / ".jarvis").expanduser()
+        return home / "settings.cfg"
     for name in ("settings.cfg", ".env"):
         if (PROJECT_ROOT / name).exists():
             return PROJECT_ROOT / name

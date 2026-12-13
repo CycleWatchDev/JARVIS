@@ -147,11 +147,25 @@ def claude_account() -> str:
     return f"Claude engine: {ver or '?'}; {who}"
 
 
+def quick_check(cfg, store, gather=None) -> str:
+    """The same plain-words check as saying "Jarvis, check yourself" (jarvis/selfcheck.py), for when
+    JARVIS isn't open: microphone and speakers plugged in, brain signed in, phone link, calendar."""
+    from . import selfcheck
+    from .prefs import Prefs
+    try:
+        prefs = Prefs(cfg.data_dir)
+    except Exception:
+        prefs = None
+    results = (gather or selfcheck.gather)(prefs=prefs, cfg=cfg, store=store, running=False)
+    return "Quick check (the same as saying \"Jarvis, check yourself\"):\n" + selfcheck.report(results)
+
+
 def run(cfg, store) -> int:
     from .agent import Jarvis
     from .claude_env import api_key_warning, scrubbed_names
 
     print("JARVIS doctor\n")
+    print(quick_check(cfg, store) + "\n")
     warn = api_key_warning()
     print(warn or "API key: none in use (good: JARVIS runs on your Claude account)")
     hidden = scrubbed_names()
