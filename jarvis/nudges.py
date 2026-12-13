@@ -5,7 +5,7 @@ Kinds, each with its own off switch (Settings > Nudges on the laptop, 🔔 on th
   tonight       after school: what's still due tonight
   new_work      a new assignment or event appears on your school calendar
   grade         a grade is posted (needs the Schoology API keys)
-  announcement  a new course announcement (needs the Schoology API keys)
+  announcement  a new course announcement (needs the Schoology API keys or a Canvas token)
 
 Every nudge is sent once (the `key` column makes sure), with Done, Snooze and "Not this kind" buttons
 on the laptop and the phone. They follow quiet hours like reminders (shown, not spoken), and while
@@ -30,7 +30,7 @@ KINDS = {
     "tonight": ("Due tonight", "After school, what's still due tonight."),
     "new_work": ("New work posted", "A new assignment or event on your school calendar."),
     "grade": ("Grades posted", "A new grade (needs the Schoology API keys)."),
-    "announcement": ("Announcements", "A new course announcement (needs the Schoology API keys)."),
+    "announcement": ("Announcements", "A new course announcement (needs the Schoology API keys or a Canvas token)."),
 }
 TONIGHT_FROM, TONIGHT_UNTIL = 16, 21          # local hours for the "due tonight" nudge
 LATE_WINDOW = timedelta(hours=24)              # only work that went late recently (no flood of old items)

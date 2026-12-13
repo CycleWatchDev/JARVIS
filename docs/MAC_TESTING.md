@@ -245,6 +245,25 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 111 | Try to save a routine whose phrase is "stop everything". | It's refused: "That phrase is the emergency stop." | |
 | 112 | Delete Test on the laptop, then Homework time on the phone. | Each asks "Are you sure?" first; after yes they're gone from both. | |
 
+## New in 2.1.0: Canvas and Google Classroom
+
+You don't need a Canvas or Classroom account for most rows: the rows marked *(made-up link)* only check
+that the wrong things are refused. Use a real link only if the student's school uses that platform.
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 130 | Open Settings › **School**. | A School section shows buttons for Schoology, Canvas, Google Classroom and Other calendar, with short steps for where to find the link. Schoology is picked first. Anything already connected shows as a row ("Connected: calendar link") with **Remove**, and no link is shown. | |
+| 131 | Press **Canvas**. | The steps change to Canvas › Calendar › Calendar Feed, the box's hint shows a made-up instructure.com example, and an optional **Canvas access token** box appears below. | |
+| 132 | With **Schoology** picked, paste `https://yourschool.instructure.com/feeds/calendars/user_example.ics` *(made-up link)* and press Connect. | Refused: "That looks like a Canvas link, not Schoology." Nothing is saved. | |
+| 133 | With **Google Classroom** picked, paste `https://calendar.example.com/x.ics` *(made-up link)* and press Connect. | Refused: "That isn't a Google Calendar link…". | |
+| 134 | If the school uses Canvas: pick **Canvas**, paste the real Calendar Feed link, press Connect. | "Connected your Canvas calendar." Within a couple of minutes the Canvas homework shows on the School card with the class name (no [brackets] in the title). | |
+| 135 | If the school uses Google Classroom: pick **Google Classroom**, paste one class calendar's Secret address in iCal format. Repeat for a second class. | Each says "Connected your Google Classroom class." The row says "2 class calendars". The homework shows with each class's name. If Google Calendar has no secret address for the class, write that down: the school has switched it off. | |
+| 136 | Say "Hey Jarvis, what's due this week?" | The answer includes homework from every connected platform. | |
+| 137 | Open the phone page. | The Today card's due list includes Canvas / Classroom homework due today, with the class name. Plain events (like "Tutoring") aren't in the due list. | |
+| 138 | Press **Remove** on Google Classroom (or Canvas). | "Google Classroom removed from JARVIS." The row goes away and that platform's homework leaves the School card and the phone; the other platforms' homework stays. | |
+| 139 | Open **Setup steps** › Connect your calendar. | The same School picker shows there. | |
+| 140 | Run `python -m jarvis check` in Terminal. | Each connected calendar prints "OK, N items in range" (Canvas, "Classroom" plus six letters for each class). No link or token is printed. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

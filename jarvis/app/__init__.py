@@ -1340,15 +1340,40 @@ class Api:
         from ..setup_wizard import mic_test
         return mic_test()
 
-    def setup_calendar(self, link: str) -> dict:
+    def setup_calendar(self, link: str, platform: str = "") -> dict:
         from ..config import default_env_path
-        from ..setup_wizard import connect_calendar, resync
-        r = connect_calendar(str(link or ""), default_env_path())
+        from ..setup_wizard import connect_calendar
+        r = connect_calendar(str(link or ""), default_env_path(), platform=str(platform or "") or None)
+        if r.get("ok"):
+            self._school_resync()
+        return r
+
+    # --- Settings > School: Schoology, Canvas, Google Classroom (jarvis/sources/school.py) ----------
+    def _school_resync(self) -> None:
+        from ..config import default_env_path
+        from ..setup_wizard import resync
         store = getattr(self._ui.planner, "s", None)
-        if r.get("ok") and store is not None:
+        if store is not None:
             threading.Thread(target=lambda: _quiet(resync, default_env_path(), store),
                              name="jarvis-calendar-sync", daemon=True).start()
+
+    def school_sources(self) -> dict:
+        """What's connected (never the links themselves) and how to find each platform's link."""
+        from ..setup_wizard import school_status
+        return school_status()
+
+    def school_canvas_token(self, token: str) -> dict:
+        from ..config import default_env_path
+        from ..setup_wizard import connect_canvas_token
+        r = connect_canvas_token(str(token or ""), default_env_path())
+        if r.get("ok"):
+            self._school_resync()
         return r
+
+    def school_forget(self, platform: str) -> dict:
+        from ..config import default_env_path
+        from ..setup_wizard import forget_school
+        return forget_school(str(platform or ""), default_env_path(), store=getattr(self._ui.planner, "s", None))
 
     def setup_email(self, on: bool = True) -> dict:
         from ..config import default_env_path

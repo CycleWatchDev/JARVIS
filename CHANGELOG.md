@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Canvas and Google Classroom.** A student whose school uses Canvas or Google Classroom now gets everything a Schoology student gets: homework in the morning brief, "what's due" answers, reminders and nudges, the School card on the laptop and phone, and Routines that use homework. You can connect more than one (say Canvas and Google Classroom), and it all goes into one list.
+- **Settings › School** (and Setup steps › Connect your calendar): pick Schoology, Canvas, Google Classroom or another calendar, read where to find its link, and paste it. Connected platforms show with a **Remove** button; the links themselves are never shown.
+- **Canvas:** paste the link from Canvas › Calendar › Calendar Feed. The class name comes from the [brackets] in each title. Optional: a Canvas access token (Account › Settings › New Access Token) lets JARVIS see what you've turned in and what's been graded, so finished work stops showing as due. The token is only ever sent to your own school's Canvas site, and only to read.
+- **Google Classroom:** each class has its own Google Calendar; paste each class calendar's "Secret address in iCal format". Homework is spotted by its link back to Classroom, and the class name comes from the calendar. Some schools turn the secret address off; then this way doesn't work.
+
+### Fixed
+- Syncing a calendar called "Calendar" no longer hid the homework of one called "Calendar 2".
+- The "calendar link was refused" message no longer tells Canvas and Classroom students to get a new link from Schoology.
+
 ## [2.0.0] - 2026-12-12 - A JARVIS you can trust
 
 JARVIS 2.0 is about trust: one button (or one sentence) stops everything, you choose what JARVIS may do area by area, a Safety dashboard shows what it did today, routines do a few things for you when something happens, and the phone link is harder to misuse. Paired phones keep working; on Windows, Settings › Phone may offer to update the firewall rule.

@@ -1,4 +1,4 @@
-"""Guided setup: Claude sign-in, Schoology, calendars, shortcuts. Run by 'Setup JARVIS.bat'.
+"""Guided setup: Claude sign-in, Schoology / Canvas / Google Classroom, calendars, shortcuts. Run by 'Setup JARVIS.bat'.
 
 The same steps also run inside the JARVIS app the first time it opens after the Windows installer
 or the Mac app ("Setup steps" below, shown by the app's page): sign in to Claude, pick a voice, test
@@ -472,26 +472,59 @@ def mic_test(seconds: float = 3.0, probe=None) -> dict:
     return {"ok": True, "heard": True, "level": level, "message": "JARVIS heard you. The microphone works."}
 
 
-CALENDAR_KEYS = ("SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "SCHOOLOGY_ICAL_URL", "SCHOOLOGY_DOMAIN", "EXTRA_ICAL")
+CALENDAR_KEYS = ("SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "SCHOOLOGY_ICAL_URL", "SCHOOLOGY_DOMAIN", "EXTRA_ICAL",
+                 "CANVAS_ICAL_URL", "CANVAS_TOKEN", "CANVAS_DOMAIN", "CLASSROOM_ICAL")
 
 
-def connect_calendar(link: str, env_path: Path, verify=None, environ=None) -> dict:
-    """Step 5: a calendar link (Schoology's, Google's secret iCal address, Outlook's...). Checked first,
-    then saved to settings. The link itself is never shown back, logged or sent anywhere else."""
+def _list(environ, key: str) -> list[str]:
+    return [p.strip() for p in (environ.get(key) or "").split(",") if p.strip()]
+
+
+def connect_calendar(link: str, env_path: Path, verify=None, environ=None, platform: str | None = None) -> dict:
+    """Step 5 and Settings > School: a calendar link (Schoology's, Canvas's Calendar Feed, a Google
+    Classroom class calendar, or any other calendar's secret iCal address). Checked first, then saved
+    to settings. platform: 'schoology', 'canvas', 'classroom', 'other', or None to tell from the link.
+    The link itself is never shown back, logged or sent anywhere else."""
     from urllib.parse import urlparse
+    from .sources.school import PLATFORMS, detect_platform
     environ = os.environ if environ is None else environ
     link = re.sub(r"^webcals?://", "https://", str(link or "").strip(), flags=re.I)
     host = (urlparse(link).hostname or "").lower() if link.lower().startswith("https://") else ""
     if not host or any(c.isspace() for c in link) or "," in link:
         return {"ok": False, "message": "That doesn't look like a calendar link. It should start with https:// or webcal://."}
-    from .connect import is_schoology_host, verify_ical
+    platform = (platform or "").strip().lower() or None
+    if platform not in (None, "other", *PLATFORMS):
+        platform = None
+    found = detect_platform(link)
+    if platform in PLATFORMS and found and found != platform:
+        return {"ok": False, "message": f"That looks like a {PLATFORMS[found]['label']} link, not "
+                                        f"{PLATFORMS[platform]['label']}. Pick {PLATFORMS[found]['label']} and paste it again."}
+    if platform == "schoology" and not found:
+        return {"ok": False, "message": "That isn't a Schoology link. Schoology calendar links end in schoology.com "
+                                        "(Settings > Share Your Schoology Calendar)."}
+    if platform == "classroom" and host != "calendar.google.com":
+        return {"ok": False, "message": "That isn't a Google Calendar link. In Google Calendar open Settings, click "
+                                        "the class, and copy Secret address in iCal format."}
+    platform = found if platform is None else platform
+    from .connect import verify_ical
     if not (verify or verify_ical)(link):
         return {"ok": False, "message": "That link didn't open a calendar. Copy it again and paste the whole thing."}
-    if is_schoology_host(host):
+    if platform == "schoology":
         upd = {"SCHOOLOGY_ICAL_URL": link, "SCHOOLOGY_DOMAIN": host}
         kind = "Schoology calendar"
+    elif platform == "canvas":
+        if environ.get("CANVAS_ICAL_URL") == link:
+            return {"ok": True, "kind": "Canvas calendar", "message": "That Canvas calendar is already connected."}
+        upd = {"CANVAS_ICAL_URL": link, "CANVAS_DOMAIN": host}
+        kind = "Canvas calendar"
+    elif platform == "classroom":
+        have = _list(environ, "CLASSROOM_ICAL")
+        if link in have:
+            return {"ok": True, "kind": "Google Classroom class", "message": "That class is already connected."}
+        upd = {"CLASSROOM_ICAL": ", ".join(have + [link])}
+        kind = "Google Classroom class"
     else:
-        existing = [p.strip() for p in (environ.get("EXTRA_ICAL") or "").split(",") if p.strip()]
+        existing = _list(environ, "EXTRA_ICAL")
         if any(p.split("=", 1)[-1].strip() == link for p in existing):
             return {"ok": True, "kind": "calendar", "message": "That calendar is already connected."}
         names = {p.split("=", 1)[0].strip() for p in existing if "=" in p}
@@ -503,8 +536,75 @@ def connect_calendar(link: str, env_path: Path, verify=None, environ=None) -> di
         kind = "calendar"
     write_env(Path(env_path), upd)
     environ.update(upd)
-    return {"ok": True, "kind": kind,
-            "message": f"Connected your {kind}. Assignments and events show up in a minute or two."}
+    more = " Add each class the same way." if platform == "classroom" else ""
+    return {"ok": True, "kind": kind, "platform": platform or "other",
+            "message": f"Connected your {kind}. Assignments and events show up in a minute or two.{more}"}
+
+
+def connect_canvas_token(token: str, env_path: Path, environ=None, check=None) -> dict:
+    """Settings > School > Canvas: the optional access token (Canvas > Account > Settings > New Access
+    Token). It lets JARVIS see what's turned in and graded. Checked with one read-only call, then saved.
+    Never shown back or logged."""
+    from types import SimpleNamespace
+    from .sources import canvas_api
+    environ = os.environ if environ is None else environ
+    token = str(token or "").strip()
+    if len(token) < 20 or any(c.isspace() for c in token) or "," in token:
+        return {"ok": False, "message": "That doesn't look like a Canvas access token. Copy the whole token Canvas showed you."}
+    domain = canvas_api.domain_from(SimpleNamespace(canvas_domain=environ.get("CANVAS_DOMAIN"),
+                                                    canvas_ical_url=environ.get("CANVAS_ICAL_URL")))
+    if not domain:
+        return {"ok": False, "message": "Connect your Canvas calendar link first, so JARVIS knows your school's Canvas site."}
+    try:
+        (check or (lambda d, t: canvas_api.CanvasClient(d, t).me()))(domain, token)
+    except Exception:
+        return {"ok": False, "message": "Canvas didn't accept that token. Make a new one in Canvas > Account > "
+                                        "Settings > New Access Token, or skip it: the calendar link works without it."}
+    write_env(Path(env_path), {"CANVAS_TOKEN": token, "CANVAS_DOMAIN": domain})
+    environ.update({"CANVAS_TOKEN": token, "CANVAS_DOMAIN": domain})
+    return {"ok": True, "message": "Canvas token saved. JARVIS can now see what you've turned in and what's been graded."}
+
+
+FORGET_KEYS = {"schoology": ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET"),
+               "canvas": ("CANVAS_ICAL_URL", "CANVAS_TOKEN", "CANVAS_DOMAIN"),
+               "classroom": ("CLASSROOM_ICAL",), "other": ("EXTRA_ICAL",)}
+
+
+def forget_school(platform: str, env_path: Path, environ=None, store=None) -> dict:
+    """Settings > School > Remove: deletes that platform's links from settings, and its homework from
+    the list (so it doesn't hang around as if it were still due). Your own tasks are kept."""
+    environ = os.environ if environ is None else environ
+    keys = FORGET_KEYS.get(str(platform or ""))
+    if not keys:
+        return {"ok": False, "message": "Nothing to remove."}
+    from .sources import school
+    gone = {"schoology": ["ical:Schoology", "schoology"], "canvas": ["ical:Canvas", "canvas"],
+            "classroom": [f"ical:{school.link_name('classroom', u)}" for u in _list(environ, "CLASSROOM_ICAL")],
+            "other": [f"ical:{p.split('=', 1)[0].strip()}" for p in _list(environ, "EXTRA_ICAL") if "=" in p],
+            }[platform]
+    write_env(Path(env_path), {k: "" for k in keys})
+    environ.update({k: "" for k in keys})
+    if store is not None:
+        for src in dict.fromkeys(gone):
+            store.upsert_items([], source_prefix=src)
+    label = {"other": "Other calendars"}.get(platform) or school.PLATFORMS[platform]["label"]
+    return {"ok": True, "message": f"{label} removed from JARVIS."}
+
+
+def school_status(environ=None) -> dict:
+    """Settings > School: what's connected (never the links) and how to connect each platform."""
+    from .config import Config
+    from .sources import school
+    environ = os.environ if environ is None else environ
+    cfg = Config(schoology_key=environ.get("SCHOOLOGY_KEY") or None,
+                 schoology_secret=environ.get("SCHOOLOGY_SECRET") or None,
+                 schoology_ical_url=environ.get("SCHOOLOGY_ICAL_URL") or None,
+                 canvas_ical_url=environ.get("CANVAS_ICAL_URL") or None,
+                 canvas_token=environ.get("CANVAS_TOKEN") or None,
+                 classroom_ical=_list(environ, "CLASSROOM_ICAL"),
+                 extra_ical={p.split("=", 1)[0].strip(): p.split("=", 1)[1].strip()
+                             for p in _list(environ, "EXTRA_ICAL") if "=" in p})
+    return {"connected": school.connected(cfg), "platforms": school.platform_info()}
 
 
 def resync(env_path: Path, store) -> dict:
@@ -561,20 +661,23 @@ def run() -> int:
     if upd:
         write_env(env_path, upd)
 
-    heading(3, total, "Other calendars (optional)")
-    say("Google Calendar: Settings > your calendar > 'Secret address in iCal format'.")
-    link = prompt("Paste a calendar link, or press Enter to skip: ")
-    if link:
-        from .connect import verify_ical
-        if verify_ical(link):
-            existing = os.environ.get("EXTRA_ICAL", "")
-            write_env(env_path, {"EXTRA_ICAL": (existing + ", " if existing else "") + f"Calendar={link}"})
-            say("Added.")
-        else:
-            say("That link didn't work; skipped.")
+    heading(3, total, "Canvas, Google Classroom and other calendars (optional)")
+    say("Canvas: Calendar > Calendar Feed (bottom right) > copy the link.")
+    say("Google Classroom: Google Calendar > Settings > click the class > 'Secret address in iCal format'. "
+        "One link per class.")
+    say("Any other calendar: its secret iCal address (Google, Outlook, Apple).")
+    while True:
+        link = prompt("Paste a calendar link, or press Enter to go on: ")
+        if not link:
+            break
+        from .sources.school import detect_platform
+        plat = None
+        if detect_platform(link) is None and "calendar.google.com" in link.lower():
+            plat = "classroom" if ask("Is this a Google Classroom class calendar?", False) else "other"
+        say(connect_calendar(link, env_path, platform=plat)["message"])
 
     heading(4, total, "Pull everything in")
-    for k in ("SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "SCHOOLOGY_ICAL_URL", "SCHOOLOGY_DOMAIN", "EXTRA_ICAL"):
+    for k in CALENDAR_KEYS:
         os.environ.pop(k, None)
     cfg = Config.load(env_path)
     from .store import Store
