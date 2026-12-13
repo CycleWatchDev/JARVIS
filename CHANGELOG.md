@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-12 - Anyone can have a JARVIS
+
+### Added
+- **Install JARVIS without a terminal.** Each release now has a Windows installer (`JARVIS-Setup-x.y.z.exe`) and a Mac app (`JARVIS-x.y.z-mac.dmg`, for Apple Silicon). They hold JARVIS and everything it needs, so there's no Python to install. Windows and macOS ask "are you sure?" the first time because JARVIS isn't signed with a paid certificate; [docs/INSTALL.md](docs/INSTALL.md) says exactly what to click.
+- **Setup steps in the app.** The first time the installed JARVIS opens, it walks you through signing in to Claude, picking a voice, testing the microphone, pairing your phone, and connecting your school calendar and Gmail. Skip any step; they stay in **Settings > Setup steps**. JARVIS never asks for an API key.
+- **One-click updates for the installed app.** Click **Update now**, read what's new, and say yes. JARVIS downloads the new installer from GitHub, checks it, installs it and opens again. The version you had is kept: if the new one doesn't start, JARVIS goes back to it by itself and tells you.
+- **"Jarvis, check yourself."** Say or type it (or press **Check** in Settings) and JARVIS checks the microphone, speakers, brain, phone link and calendar, and says in plain words how to fix any problem. It only looks; it never changes a setting. `python -m jarvis doctor` shows the same check first.
+
 ## [1.10.0] - 2026-12-12 - JARVIS remembers
 
 ### Added
@@ -158,7 +166,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...v1.8.0

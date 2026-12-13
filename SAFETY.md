@@ -376,3 +376,25 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   saved. The file holds memories, projects and the app's settings only: never settings.cfg, phone keys, the
   conversation or contacts. Restoring adds and never deletes, and never switches on the camera, gestures, auto-lock or
   the phone page.
+
+## Installers and updates
+
+- **Built in the open.** The Windows installer and the Mac app are built by GitHub from this repository
+  (`.github/workflows/installers.yml`). Only an allowlist of files git tracks goes in, and the build stops
+  if a `settings.cfg` or `.env` turns up, so no one's private settings can ever be packed. They aren't
+  signed with a paid certificate; the Mac app is only ad-hoc signed.
+- **Settings stay outside the app.** An installed JARVIS keeps settings.cfg and its data in `~/.jarvis`,
+  so updating or uninstalling never touches them.
+- **Nothing downloads without a yes.** The daily check only reads public release info. After the user
+  says yes, JARVIS downloads the installer for this computer from this project's own GitHub release (no
+  other address is accepted) and checks its size and SHA-256 against the `SHA256SUMS.txt` file on the
+  same release. A wrong, missing or unlisted checksum: the file is deleted and nothing is installed. The
+  checksum guards against a broken or swapped download, not against the release itself being changed.
+- **Always a way back.** Before installing, the old version is kept: on Windows each version has its own
+  folder, and on a Mac the old JARVIS.app is copied to `~/.jarvis/updates/previous`. A small helper from
+  the old version installs the new one, starts it, and waits up to four minutes for it to say it started.
+  If it doesn't, the helper stops it, puts the old version back, starts that, and JARVIS says what
+  happened. Windows keeps the running version and the one before it; older folders are deleted.
+- **"Check yourself" only looks.** It reads the microphone's state from the listening JARVIS (it never
+  opens the microphone itself), the Claude sign-in status, the phone link and the last calendar sync. It
+  changes no setting and never shows a calendar link or anything from settings.cfg.

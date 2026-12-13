@@ -187,6 +187,25 @@ These need Tailscale on the Mac and the iPhone, with **HTTPS certificates** swit
 | 76 | Say "The science fair board is due March 14." Then ask "what's left for the science fair?" and open **Memory › Projects**. | JARVIS saves it to a Science fair project; the deadline shows in Today/Due. His answer uses what's saved. The Projects tab lists it. | |
 | 77 | In **Memory › Backup**, save a backup with a passphrase. Restore it with a wrong passphrase, then the right one. | The wrong one says the passphrase doesn't open it. The right one says what came back; nothing is doubled up. | |
 
+## New in 1.11.0
+
+These use the Mac app from the release page instead of the setup script. Quit any JARVIS started from `Start JARVIS.command` first.
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 80 | Download `JARVIS-x.y.z-mac.dmg` from the release page, open it, and drag JARVIS onto Applications. | The disk image shows JARVIS, an Applications shortcut and FIRST LAUNCH.txt. | |
+| 81 | Double-click JARVIS in Applications. When macOS blocks it, open System Settings > Privacy & Security and click **Open Anyway**. | JARVIS opens after Open Anyway. The next double-click opens it straight away. | |
+| 82 | Let the launch finish. | **Setup steps** opens by itself with six steps. | |
+| 83 | Press **Sign in to Claude**. | A browser page opens. After signing in, the step says "Signed in to Claude" by itself. | |
+| 84 | In **Pick a voice**, press play on two voices, then pick Ryan. | Each plays a sentence. Ryan shows as Selected. | |
+| 85 | In **Test the microphone**, press the button and talk. | macOS asks to let **JARVIS** (not Terminal) use the microphone. After Allow, it says "JARVIS heard you". | |
+| 86 | Skip **Pair your phone**, then paste your calendar's private link in **Connect your school calendar** and press Connect. | The link shows as dots. It says Connected, and the calendar's items appear within a few minutes. | |
+| 87 | Press **Finish later**, then open Settings > **Setup steps**. | The steps reopen, with the skipped one marked Skipped. | |
+| 88 | Say "Hey Jarvis, check yourself." | JARVIS says "Running a self-check", then reads the result out loud. The result also shows in the chat. | |
+| 89 | In Settings, press **Check** next to "Check yourself". | Five rows (Microphone, Speakers, Brain, Phone link, Calendar), each OK, Problem or Not set up, with a fix for problems. | |
+| 90 | Turn on start at login, log out and back in. | JARVIS starts by itself as the app (its icon in the Dock, not Terminal). | |
+| 91 | When a newer release with installers is out: press **Update now** on the card, read it, and say yes, then Restart. | JARVIS closes, comes back on the new version within a few minutes, and says it's installed. macOS may ask for permissions again. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the
