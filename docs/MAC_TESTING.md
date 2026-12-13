@@ -277,6 +277,17 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 147 | On the phone page, type a long message. | It wraps and grows up to 5 lines, the 📎 and 🎙 buttons stay at the bottom, and the keyboard's send key sends. | |
 | 148 | On the phone page, tap ☰ at the top left. | A menu slides in with Chat and today, then Talk, Laptop, Study, Automations, Trust and This phone. Tap **Routines**: the menu closes and Routines opens. Open the menu and tap **Safety**: Routines closes and Safety opens. Tapping the dimmed page closes the menu. | |
 
+## New in 2.2.0: Saved chats
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 149 | Ask JARVIS something, then press **New chat** at the top of the sidebar and ask something else. | The sidebar's **Chats** list shows both under Today, newest first, each named after its first words; the open one is highlighted. | |
+| 150 | Click the older chat. | The chat area shows that conversation. Ask a follow-up ("and what about Friday?"): JARVIS answers knowing what that chat was about. | |
+| 151 | Hover a chat, click **⋯**, then **Rename**, type a name and press Return. | The chat shows the new name. | |
+| 152 | **⋯** › **Delete** on a chat you don't need. | The button changes to "Delete for good?"; a second click removes the chat. | |
+| 153 | Type a word you said in one chat into **Find a page or chat**. | That chat shows under Chats; Esc clears the search. | |
+| 154 | On the phone page, tap ☰. | Your newest chats are at the top of the menu; tapping one shows it on the phone and on the laptop. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

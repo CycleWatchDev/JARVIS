@@ -11,6 +11,11 @@ conversation is still there.
                stay on the laptop until they're pruned; they're never shown again.
   heard()      what the user said lately in their own words (memory learning checks against these)
 
+Saved chats (2.2): every conversation is kept, like chats in the Claude app. chats() lists them newest
+first (searchable), open() makes an old one current again (the brain picks that conversation back up
+when it can), rename() names one, delete() removes one for good (the user's own click, after "are you
+sure?"). Each chat remembers its own brain conversation, so opening it carries on where it left off.
+
 Only the user's own words are kept for 'you' lines: the notes JARVIS adds for itself (where a message
 came from, attachments, "spoken reply") are cut off first.
 """
@@ -23,7 +28,7 @@ from typing import Callable
 
 from .store import Store
 
-KEEP = 2000             # lines kept on the laptop, all conversations together
+KEEP = 20000            # lines kept on the laptop, all saved chats together (oldest go first)
 SHOW = 40               # lines shown on the app and the phone page
 MAX_LINE = 4000         # characters in one line
 RESUME_HOURS = 12       # after a restart, carry on with a conversation this recent
@@ -92,6 +97,8 @@ class Conversation:
             store.db.execute("CREATE TABLE IF NOT EXISTS chat_lines (id INTEGER PRIMARY KEY AUTOINCREMENT,"
                              " conv INTEGER, who TEXT, text TEXT, place TEXT, t REAL)")
             store.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_conv ON chat_lines(conv)")
+            store.db.execute("CREATE TABLE IF NOT EXISTS chats (conv INTEGER PRIMARY KEY, title TEXT DEFAULT '',"
+                             " session TEXT DEFAULT '')")
             store.db.commit()
 
     # --- which conversation ---------------------------------------------------------------------
@@ -104,7 +111,8 @@ class Conversation:
     def new(self, place: str = "laptop") -> int:
         """Starts a new conversation. The brain starts fresh before its next request (agent.Jarvis)."""
         with self.store._lock:
-            n = self.current() + 1
+            r = self.store.db.execute("SELECT max(conv) FROM chat_lines").fetchone()
+            n = max(self.current(), int(r[0] or 0)) + 1       # after open(), "new" still means a new number
             self.store.kv_set("conversation", str(n))
             self.store.kv_set("conversation_session", "")
         _notify({"type": "new", "conv": n, "place": place})
@@ -123,6 +131,102 @@ class Conversation:
     def set_session(self, sid: str | None) -> None:
         if sid and sid != self.store.kv_get("conversation_session"):
             self.store.kv_set("conversation_session", str(sid))
+        if sid:
+            with self.store._lock:
+                self.store.db.execute("INSERT INTO chats(conv, session) VALUES(?, ?) "
+                                      "ON CONFLICT(conv) DO UPDATE SET session=excluded.session",
+                                      (self.current(), str(sid)))
+                self.store.db.commit()
+
+    def session_of(self, conv: int) -> str | None:
+        """The brain conversation a saved chat was having (opening it carries on with that one)."""
+        with self.store._lock:
+            r = self.store.db.execute("SELECT session FROM chats WHERE conv=?", (int(conv),)).fetchone()
+        return (r[0] or None) if r else None
+
+    # --- saved chats ------------------------------------------------------------------------------
+    TITLE_LEN = 60
+
+    @classmethod
+    def _title_from(cls, text: str) -> str:
+        t = " ".join(str(text or "").split())
+        if len(t) <= cls.TITLE_LEN:
+            return t
+        cut = t[:cls.TITLE_LEN].rsplit(" ", 1)[0] or t[:cls.TITLE_LEN]
+        return cut.rstrip(",.;:") + "…"
+
+    def chats(self, query: str = "", limit: int = 60) -> list[dict]:
+        """Saved chats, newest first: {conv, title, t (last line), first (start), lines, current, place}.
+        A query matches the title or anything said in the chat (case doesn't matter)."""
+        q = " ".join(str(query or "").split())[:80].lower()
+        cur = self.current()
+        with self.store._lock:
+            rows = self.store.db.execute(
+                "SELECT l.conv, min(l.t), max(l.t), count(*), coalesce(c.title, ''),"
+                " (SELECT text FROM chat_lines f WHERE f.conv=l.conv AND f.who='you' ORDER BY f.id LIMIT 1),"
+                " (SELECT text FROM chat_lines f WHERE f.conv=l.conv ORDER BY f.id LIMIT 1),"
+                " (SELECT place FROM chat_lines f WHERE f.conv=l.conv ORDER BY f.id DESC LIMIT 1)"
+                " FROM chat_lines l LEFT JOIN chats c ON c.conv=l.conv"
+                " GROUP BY l.conv ORDER BY max(l.t) DESC").fetchall()
+            hits = None
+            if q:
+                like = "%" + q.replace("\\", "").replace("%", "").replace("_", "") + "%"
+                hits = {r[0] for r in self.store.db.execute(
+                    "SELECT DISTINCT conv FROM chat_lines WHERE lower(text) LIKE ?", (like,)).fetchall()}
+        out = []
+        for conv, first, last, n, title, first_you, first_any, place in rows:
+            title = title or self._title_from(first_you or first_any or "") or "New chat"
+            if q and conv not in hits and q not in title.lower():
+                continue
+            out.append({"conv": conv, "title": title, "t": last, "first": first, "lines": n,
+                        "current": conv == cur, "place": place or "laptop"})
+            if len(out) >= limit:
+                break
+        return out
+
+    def exists(self, conv: int) -> bool:
+        with self.store._lock:
+            return bool(self.store.db.execute("SELECT 1 FROM chat_lines WHERE conv=? LIMIT 1",
+                                              (int(conv),)).fetchone())
+
+    def open(self, conv: int, place: str = "laptop") -> bool:
+        """Makes a saved chat the current one, here and on the phone. False if there's no such chat."""
+        conv = int(conv)
+        if not self.exists(conv):
+            return False
+        if conv == self.current():
+            return True
+        with self.store._lock:
+            self.store.kv_set("conversation", str(conv))
+            self.store.kv_set("conversation_session", self.session_of(conv) or "")
+        _notify({"type": "open", "conv": conv, "place": place})
+        return True
+
+    def rename(self, conv: int, title: object) -> str:
+        """Names a saved chat. An empty name goes back to its first words. Returns the name shown."""
+        name = " ".join(str(title or "").split())[:80]
+        with self.store._lock:
+            self.store.db.execute("INSERT INTO chats(conv, title) VALUES(?, ?) "
+                                  "ON CONFLICT(conv) DO UPDATE SET title=excluded.title", (int(conv), name))
+            self.store.db.commit()
+        _notify({"type": "chats"})
+        hit = [c for c in self.chats(limit=10_000) if c["conv"] == int(conv)]
+        return hit[0]["title"] if hit else name
+
+    def delete(self, conv: int, place: str = "laptop") -> bool:
+        """Removes a saved chat for good. Deleting the current one starts a new conversation."""
+        conv = int(conv)
+        if not self.exists(conv):
+            return False
+        with self.store._lock:
+            self.store.db.execute("DELETE FROM chat_lines WHERE conv=?", (conv,))
+            self.store.db.execute("DELETE FROM chats WHERE conv=?", (conv,))
+            self.store.db.commit()
+        if conv == self.current():
+            self.new(place)
+        else:
+            _notify({"type": "chats"})
+        return True
 
     # --- lines ------------------------------------------------------------------------------------
     def add(self, who: str, text: object, place: str = "laptop") -> dict | None:
@@ -148,11 +252,11 @@ class Conversation:
             self.store.db.execute("DELETE FROM chat_lines WHERE id=?", (int(line_id),))
             self.store.db.commit()
 
-    def lines(self, limit: int = SHOW) -> list[dict]:
+    def lines(self, limit: int = SHOW, conv: int | None = None) -> list[dict]:
         with self.store._lock:
             rows = self.store.db.execute(
                 "SELECT id, conv, who, text, place, t FROM chat_lines WHERE conv=? ORDER BY id DESC LIMIT ?",
-                (self.current(), int(limit))).fetchall()
+                (self.current() if conv is None else int(conv), int(limit))).fetchall()
         return [{"id": r[0], "conv": r[1], "who": r[2], "text": r[3], "place": r[4], "t": r[5]}
                 for r in reversed(rows)]
 

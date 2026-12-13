@@ -665,7 +665,7 @@ class Jarvis:
                     self.session_id = conv.session()
             elif now != self._conv:
                 self._conv = now
-                self.session_id = None
+                self.session_id = conv.session_of(now)   # an opened saved chat carries on; a new one is fresh
         except Exception:
             pass
 

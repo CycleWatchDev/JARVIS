@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Saved chats, like in the Claude app.** Every conversation is now kept, and the laptop sidebar lists them under **Chats**, newest first (Today, Yesterday, Previous 7 days…). Click one to carry on where you left off: JARVIS picks that conversation back up, on the laptop and the phone. **⋯** renames or deletes a chat (delete asks first, and is for good). **New chat** sits at the top of the sidebar, and **Find a page or chat** also searches everything said in your chats.
+- On the phone, the ☰ menu shows your newest chats at the top; tap one to carry on with it.
+
 ## [2.1.0] - 2026-12-13 - Canvas, Classroom and a clearer layout
 
 JARVIS 2.1 works with more schools: Canvas and Google Classroom homework now joins the same list as Schoology's, so the brief, "what's due", reminders and routines all use it. The laptop sidebar names every page and opens groups in place, the phone page has a menu, and the chat box wraps onto new lines. Nothing you set up before changes.

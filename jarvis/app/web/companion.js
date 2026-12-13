@@ -1017,7 +1017,27 @@
   function menuMark() {                                // "Chat and today" is lit when no card is open
     const home = $("menuHome"); if (home) home.classList.toggle("on", menuCards.every(([c]) => $(c).hidden));
   }
+  // Saved chats (2.2, jarvis/companion_memory.py): the newest ones, at the top of the menu. Tap one to carry
+  // on with it, here and on the laptop. Renaming and deleting are on the laptop's sidebar.
+  async function drawMenuChats() {
+    const box = $("menuChats"); if (!box) return;
+    let r; try { r = await api("/api/chats_list", {}); } catch (e) { r = null; }
+    box.textContent = "";
+    const items = ((r && r.items) || []).slice(0, 12);
+    if (!items.length) { box.append(el("div", "mempty", r && r.ok === false ? r.error : "Your conversations will show up here.")); return; }
+    items.forEach((c) => {
+      const b = el("button", "chip mchat" + (c.current ? " on" : ""), c.title); b.type = "button";
+      b.onclick = async () => {
+        if (c.current) { $("menuHome").click(); return; }
+        try { const q = await api("/api/chat_open", { conv: c.conv }); if (!q.ok) { banner(q.error); return; } }
+        catch (e) { banner(e.message); return; }
+        $("menuHome").click(); since = 0; poll();
+      };
+      box.append(b);
+    });
+  }
   function menuOpen() {
+    drawMenuChats();
     menuMark(); document.body.classList.add("menu-open"); $("scrim").hidden = false;
     $("menu").setAttribute("aria-hidden", "false"); $("menuBtn").setAttribute("aria-expanded", "true");
   }
@@ -1033,6 +1053,7 @@
       menuClose(); menuMark(); window.scrollTo({ top: 0, behavior: "smooth" });
     };
     $("menuList").append(home);
+    const chats = menuSection("Chats"); const cl = el("div", "mchats"); cl.id = "menuChats"; chats.append(cl);
     MENU_SECTIONS.forEach(menuSection);
     $("menuBtn").onclick = () => { if (document.body.classList.contains("menu-open")) menuClose(); else menuOpen(); };
     $("menuClose").onclick = menuClose; $("scrim").onclick = menuClose;

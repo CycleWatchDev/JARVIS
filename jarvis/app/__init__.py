@@ -674,6 +674,19 @@ class AppUI:
             self.chat.clear()
             self._last_reply = ""
             self._push({"type": "newchat"})
+        elif ev.get("type") == "open":                 # a saved chat was opened (here or on the phone)
+            self.chat.clear()
+            self._last_reply = ""
+            try:
+                from ..conversation import Conversation
+                for ln in Conversation(self.planner.s).lines():
+                    text = ("Phone: " + ln["text"]) if ln["who"] == "you" and ln["place"] == "phone" else ln["text"]
+                    self._add_chat(ln["who"], text)
+            except Exception:
+                log.exception("couldn't read the opened chat")
+            self._push({"type": "chatload", "chat": list(self.chat), "conv": ev.get("conv")})
+        elif ev.get("type") == "chats":
+            self._push({"type": "chats"})
         elif ev.get("type") == "line" and ev.get("place") == "phone" and ev.get("who") == "jarvis":
             # the phone's own words are already here ("Phone: …", from the bridge); its answer isn't
             msg_id = self._add_chat("jarvis", ev.get("text") or "")
@@ -1743,6 +1756,44 @@ class Api:
             return {"ok": True}
         except Exception:
             return {"ok": False, "error": "Couldn't start a new conversation."}
+
+    # --- saved chats (2.2): the sidebar's Chats list ------------------------------------------------
+    def _chats(self):
+        from ..conversation import Conversation
+        planner = self._ui.planner
+        if planner is None:
+            raise RuntimeError("chats aren't available")
+        return Conversation(planner.s)
+
+    def chats_list(self, query: str = "") -> dict:
+        try:
+            return {"ok": True, "items": self._chats().chats(str(query or ""))}
+        except Exception:
+            return {"ok": False, "items": [], "error": "Saved chats aren't available right now."}
+
+    def chat_open(self, conv) -> dict:
+        if self._ui.state not in ("idle", "offline"):
+            return {"ok": False, "error": "JARVIS is busy. Try again when he's finished."}
+        try:
+            return {"ok": True} if self._chats().open(int(conv), "laptop") else {"ok": False, "error": "That chat is gone."}
+        except Exception:
+            return {"ok": False, "error": "Couldn't open that chat."}
+
+    def chat_rename(self, conv, title: str = "") -> dict:
+        try:
+            return {"ok": True, "title": self._chats().rename(int(conv), title)}
+        except Exception:
+            return {"ok": False, "error": "Couldn't rename that chat."}
+
+    def chat_delete(self, conv) -> dict:
+        """The user's own click, after the page's "Delete for good?" Deleting the open chat starts a new one."""
+        try:
+            c = self._chats()
+            if int(conv) == c.current() and self._ui.state not in ("idle", "offline"):
+                return {"ok": False, "error": "JARVIS is busy with this chat. Try again when he's finished."}
+            return {"ok": True} if c.delete(int(conv), "laptop") else {"ok": False, "error": "That chat is gone."}
+        except Exception:
+            return {"ok": False, "error": "Couldn't delete that chat."}
 
     def _projects(self):
         from ..projects import Projects

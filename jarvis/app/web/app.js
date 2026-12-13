@@ -13,6 +13,9 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
     chev: '<path d="M9 6l6 6-6 6"/>',
     side: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    newchat: '<path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6"/><path d="M18 15v6M15 18h6"/>',
+    more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+    chats: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
     apps: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
     files: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
     downloads: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -364,7 +367,7 @@
     send.title = busy ? "Stop (Esc)" : "Send";
     send.innerHTML = icon(busy ? "stop" : "send");
     $("mic").classList.toggle("live", s === "listening");
-    if (s === "idle") { $("hint").textContent = ""; }
+    if (s === "idle") { $("hint").textContent = ""; if (started) { clearTimeout(chatFindTimer); chatFindTimer = setTimeout(loadChats, 400); } }
   }
   function say(text, id) {
     if (id && seen.has(id) && !lastJarvis) return;        // already shown in full by hello()
@@ -382,7 +385,9 @@
           case "state": setState(m.state, m.line, m.id); break;
           case "say": say(m.text, m.id); break;
           case "line": sharedLine(m); break;            // the phone's answers (one conversation, 1.10)
-          case "newchat": newChatShown(); break;
+          case "newchat": newChatShown(); loadChats(); break;
+          case "chatload": chatLoaded(m); break;
+          case "chats": loadChats(); break;
           case "level": reactor.level = m.level; break;
           case "activity": if (m.text) $("hint").textContent = "› " + m.text; break;
           case "boot": window.Boot.report(m.label, m.value, m.ok); break;
@@ -572,16 +577,22 @@
   function buildRail() {
     const rail = $("rail"); rail.textContent = "";
     const find = el("label", "rail-find"); find.innerHTML = icon("search");
-    const q = el("input"); q.id = "railFind"; q.placeholder = "Find a page"; q.spellcheck = false; q.setAttribute("aria-label", "Find a page");
+    const q = el("input"); q.id = "railFind"; q.placeholder = "Find a page or chat"; q.spellcheck = false; q.setAttribute("aria-label", "Find a page or chat");
     q.oninput = filterRail;
     q.onkeydown = (e) => {
-      if (e.key === "Enter") { const hit = rail.querySelector(".rail-page.hit, .rail-group.hit.single > .rail-item"); if (hit) hit.click(); }
+      if (e.key === "Enter") { const hit = rail.querySelector(".rail-page.hit, .rail-group.hit.single > .rail-item, .rail-chat"); if (hit) hit.click(); }
       else if (e.key === "Escape") { e.stopPropagation(); q.value = ""; filterRail(); q.blur(); }
     };
     find.append(q);
     const list = el("div", "rail-list");
     GROUPS.filter((g) => g[0] !== "settings").forEach((g) => list.append(railGroup(g)));
-    list.append(el("div", "rail-empty", "No page by that name. Try Ctrl K to ask JARVIS."));
+    list.append(el("div", "rail-empty", "No page by that name."));
+    const chats = el("div", "rail-chats"); chats.id = "railChats";
+    const ch = el("div", "rail-head"); ch.append(el("span", null, "Chats"));
+    chats.append(ch, el("div", "rail-chatlist"));
+    list.append(chats);
+    const nc = railItem("newchat", "New chat", "Start a new conversation, here and on your phone"); nc.id = "railNew"; nc.classList.add("rail-new");
+    nc.onclick = () => $("newChat").click();
     const phone = railItem("phone", "", "Use JARVIS from your phone"); phone.id = "railPhone"; phone.classList.add("rail-phone");
     phone.querySelector(".lbl").append("Your phone", el("span", "st", "Pair it to use JARVIS anywhere"));
     phone.dataset.tip = "Your phone";
@@ -591,7 +602,7 @@
     const small = railItem("side", "Shrink the sidebar"); small.id = "railSize";
     small.onclick = async () => { await setPref("sidebar_small", !prefs.sidebar_small); railSize(); };
     tools.append(small, power);
-    rail.append(find, list, phone, railGroup(GROUPS.find((g) => g[0] === "settings")), tools);
+    rail.append(nc, find, list, phone, railGroup(GROUPS.find((g) => g[0] === "settings")), tools);
     $("rail").querySelector(".rail-empty").hidden = true;
     window.addEventListener("resize", railSize);
     drawRail();
@@ -623,8 +634,108 @@
       w.classList.toggle("open", q ? (pHit || (gHit && g[3].length > 1)) : railOpen.has(g[0]));
       any = any || !w.hidden;
     });
-    $("rail").querySelector(".rail-empty").hidden = any;
+    $("rail").querySelector(".rail-empty").hidden = any || !q;
     if (!q) drawRail();
+    clearTimeout(chatFindTimer); chatFindTimer = setTimeout(loadChats, q ? 200 : 0);   // chats are searched on the laptop
+  }
+
+  // ------------------------------------------------------------------ saved chats (2.2), like chats in the Claude app
+  // jarvis/conversation.py keeps every conversation. Click one to carry on with it (here and on the phone);
+  // ⋯ renames or deletes it (delete asks first, and is for good).
+  let chatFindTimer = 0, chatsLoading = 0, chatMenuFor = null;
+  const CHAT_DAY = 86400000;
+  function chatWhen(t) {
+    const d = new Date(t * 1000), now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (d.getTime() >= today) return "Today";
+    if (d.getTime() >= today - CHAT_DAY) return "Yesterday";
+    if (d.getTime() >= today - 7 * CHAT_DAY) return "Previous 7 days";
+    if (d.getTime() >= today - 30 * CHAT_DAY) return "Previous 30 days";
+    return "Older";
+  }
+  async function loadChats() {
+    const box = document.querySelector("#railChats .rail-chatlist"); if (!box) return;
+    const q = ($("railFind").value || "").trim();
+    const mine = ++chatsLoading;
+    let r; try { r = await api().chats_list(q); } catch (e) { r = null; }
+    if (mine !== chatsLoading) return;                 // a newer search already answered
+    box.textContent = "";
+    const items = (r && r.items) || [];
+    const noPage = document.querySelector("#rail .rail-list > .rail-empty");
+    if (noPage && q && items.length) noPage.hidden = true;   // a matching chat is answer enough
+    if (!items.length) {
+      box.append(el("div", "rail-empty", q ? "No chat mentions that." : (r && r.ok === false ? r.error : "Your conversations will show up here.")));
+      return;
+    }
+    let last = "";
+    items.forEach((c) => {
+      const when = chatWhen(c.t);
+      if (when !== last && !q) { box.append(el("div", "rail-when", when)); last = when; }
+      box.append(chatRow(c));
+    });
+  }
+  function chatRow(c) {
+    const row = el("div", "rail-chatrow" + (c.current ? " on" : "")); row.dataset.conv = c.conv;
+    const b = el("button", "rail-chat", c.title); b.type = "button";
+    b.title = c.title + (c.place === "phone" ? " (last used on your phone)" : "");
+    if (c.current) b.setAttribute("aria-current", "true");
+    b.onclick = () => openChat(c);
+    const more = el("button", "rail-more"); more.type = "button"; more.innerHTML = icon("more");
+    more.title = "Rename or delete"; more.setAttribute("aria-label", "Rename or delete " + c.title);
+    more.onclick = (e) => { e.stopPropagation(); chatMenu(row, c); };
+    row.append(b, more);
+    return row;
+  }
+  async function openChat(c) {
+    if (c.current) { closePanel(); return; }
+    if (state !== "idle" && state !== "offline") { toast("JARVIS is busy. Try again when he's finished."); return; }
+    const r = await api().chat_open(c.conv);
+    if (!r || !r.ok) toast((r && r.error) || "Couldn't open that chat.");
+  }
+  function chatMenuClose() {
+    document.querySelectorAll("#railChats .rail-menu").forEach((m) => m.remove());
+    chatMenuFor = null;
+  }
+  function chatMenu(row, c) {
+    const was = chatMenuFor; chatMenuClose();
+    if (was === c.conv) return;
+    chatMenuFor = c.conv;
+    const m = el("div", "rail-menu");
+    const ren = el("button", null, "Rename"); ren.type = "button";
+    ren.onclick = () => { chatMenuClose(); chatRename(row, c); };
+    const del = el("button", "danger", "Delete"); del.type = "button";
+    let armed = false;
+    del.onclick = async () => {
+      if (!armed) { armed = true; del.textContent = "Delete for good?"; return; }
+      const r = await api().chat_delete(c.conv);
+      chatMenuClose();
+      if (r && r.ok) { toast("Chat deleted."); loadChats(); } else toast((r && r.error) || "Couldn't delete that chat.");
+    };
+    m.append(ren, del);
+    row.after(m);
+  }
+  function chatRename(row, c) {
+    const inp = el("input", "rail-rename"); inp.value = c.title; inp.maxLength = 80; inp.setAttribute("aria-label", "Chat name");
+    const b = row.querySelector(".rail-chat"); b.hidden = true; row.prepend(inp); inp.focus(); inp.select();
+    let done = false;
+    const finish = async (keep) => {
+      if (done) return; done = true;
+      if (keep && inp.value.trim() !== c.title) {
+        const r = await api().chat_rename(c.conv, inp.value);
+        if (!r || !r.ok) toast((r && r.error) || "Couldn't rename that chat.");
+      }
+      loadChats();
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") { e.stopPropagation(); finish(false); } };
+    inp.onblur = () => finish(true);
+  }
+  function chatLoaded(m) {                             // a saved chat was opened (here or on the phone)
+    lastJarvis = null;
+    const list = m.chat || [];
+    if (!list.length) { newChatShown(); loadChats(); return; }
+    $("chat").textContent = ""; chatEmpty = true;
+    list.forEach((x) => { if (x.id) seen.add(x.id); if (x.text) addMsg(x.who, x.text); });
+    loadChats();
   }
   function drawRail() {                               // which group is open and which page is showing
     const g = groupOf(panel);
@@ -1802,6 +1913,7 @@
     if (!hello) hello = { chat: [], prefs: {}, state: "idle", boot: false };
     prefs = hello.prefs || {};
     railSize();
+    loadChats();
     if (hello.chat && hello.chat.length) hello.chat.forEach((m) => { seen.add(m.id); if (m.text) addMsg(m.who, m.text); });
     else chatHello();
     setState(hello.state || "idle", "");

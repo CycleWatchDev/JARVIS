@@ -103,6 +103,33 @@ body.rail-small #app { --rail-w: 68px; }
 .rail-page.on::before { content: ""; position: absolute; left: -13px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px;
   background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
 .rail-empty { padding: 10px; font-size: 12px; color: var(--faint); }
+/* New chat and the saved chats (2.2, app.js: loadChats), like the chat list in the Claude app */
+.rail-new { margin: 0 0 8px; border: 1px solid var(--line-hi); background: rgba(79, 209, 255, .08); color: var(--cyan-hi); font-weight: 600; }
+.rail-new:hover { background: rgba(79, 209, 255, .16); }
+.rail-chats { display: flex; flex-direction: column; gap: 1px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rail-head { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 4px;
+  font: 600 10px var(--mono); letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+.rail-chatlist { display: flex; flex-direction: column; gap: 1px; }
+.rail-when { position: sticky; top: 0; z-index: 1; padding: 8px 10px 3px; font-size: 11px; font-weight: 600; color: var(--faint); background: #030a0f; }
+.rail-chatrow { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.rail-chatrow:hover { background: rgba(110, 220, 255, .07); }
+.rail-chatrow.on { background: rgba(79, 209, 255, .13); box-shadow: inset 0 0 0 1px var(--line-hi); }
+.rail-chat { flex: 1; min-width: 0; height: 32px; padding: 0 4px 0 10px; text-align: left; font: 13px var(--sans); color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-chatrow:hover .rail-chat, .rail-chatrow.on .rail-chat { color: var(--text); }
+.rail-chatrow.on .rail-chat { color: var(--cyan-hi); }
+.rail-more { flex: none; width: 28px; height: 28px; margin-right: 2px; border-radius: 7px; display: grid; place-items: center; color: var(--muted); opacity: 0; }
+.rail-more .ic { width: 15px; height: 15px; }
+.rail-chatrow:hover .rail-more, .rail-chatrow.on .rail-more, .rail-more:focus-visible { opacity: 1; }
+.rail-more:hover { background: rgba(110, 220, 255, .12); color: var(--cyan-hi); }
+.rail-menu { display: flex; gap: 4px; padding: 2px 6px 6px 10px; }
+.rail-menu button { flex: 1; height: 28px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--text); }
+.rail-menu button:hover { border-color: var(--line-hi); color: var(--cyan-hi); }
+.rail-menu .danger { color: #ff9aa2; }
+.rail-menu .danger:hover { border-color: rgba(255, 98, 110, .6); color: #ffd5d9; }
+.rail-rename { flex: 1; min-width: 0; height: 30px; margin: 1px 2px 1px 4px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line-hi);
+  background: rgba(4, 16, 24, .9); outline: 0; font: 13px var(--sans); color: var(--text); user-select: text; }
+body.rail-small .rail-chats { display: none; }
 .rail-phone { height: 46px; margin: 8px 0 4px; border: 1px solid var(--line); }
 .rail-phone .lbl { line-height: 1.25; }
 .rail-phone .st { display: block; font-size: 12px; font-weight: 400; color: var(--faint); }
