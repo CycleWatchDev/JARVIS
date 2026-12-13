@@ -516,7 +516,7 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.
-    servers: dict = {SERVER: {**create_sdk_mcp_server(name=SERVER, version="2.0.0", tools=tools),
+    servers: dict = {SERVER: {**create_sdk_mcp_server(name=SERVER, version="2.1.0", tools=tools),
                               "alwaysLoad": True}}
     win = _windows_mcp_server(cfg)
     if win:

@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13 - Canvas, Classroom and a clearer layout
+
+JARVIS 2.1 works with more schools: Canvas and Google Classroom homework now joins the same list as Schoology's, so the brief, "what's due", reminders and routines all use it. The laptop sidebar names every page and opens groups in place, the phone page has a menu, and the chat box wraps onto new lines. Nothing you set up before changes.
+
 ### Added
 - **Canvas and Google Classroom.** A student whose school uses Canvas or Google Classroom now gets everything a Schoology student gets: homework in the morning brief, "what's due" answers, reminders and nudges, the School card on the laptop and phone, and Routines that use homework. You can connect more than one (say Canvas and Google Classroom), and it all goes into one list.
 - **Settings › School** (and Setup steps › Connect your calendar): pick Schoology, Canvas, Google Classroom or another calendar, read where to find its link, and paste it. Connected platforms show with a **Remove** button; the links themselves are never shown.
@@ -215,7 +219,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.11.0...v2.0.0
 [1.11.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...v1.10.0
