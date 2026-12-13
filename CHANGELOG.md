@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-12 - Study copilot
+
+### Added
+- **Flashcards from anything.** Send JARVIS your notes, a photo of a page, a PDF or a Schoology material and say "make flashcards from this". The deck is ready to review on the phone (🃏 **Flashcards**): see the question, tap **Show answer**, then **Again**, **Good** or **Easy**. Spaced repetition brings each card back at the right time: a missed card in ten minutes, a known one days later.
+- **Quiz me, by voice.** "Jarvis, quiz me on chapter 4" asks the cards out loud, judges your answer, tells you the right one when you miss, and keeps score. It works on the laptop and the phone, hands-free too.
+- **Homework hints, not answers.** Tap 📚 **Homework help** on the phone and snap the worksheet. JARVIS explains the idea and gives the next step, and only shows a full answer when you ask it to check yours.
+- **Week planner and test countdown.** A test or quiz on your calendar starts a review plan a week out. Work due soon gets a "finish it" block the day before, and late work gets a catch-up block today. The plan is made fresh from your calendar every time, so it moves when something is done or slips. Today's blocks and the countdown show on the phone's Today card, the laptop's new **Study** card and in the morning brief. "Jarvis, plan my week" says it all.
+
+### Fixed
+- On the phone, an empty focus bar with a Stop button no longer shows when focus mode is off. The laptop's focus chip had the same problem. - 2026-12-12 - Your day, handled
+
 ## [1.8.0] - 2026-12-12 - Your day, handled
 
 ### Added
@@ -133,7 +144,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...v1.7.0

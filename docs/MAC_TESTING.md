@@ -165,6 +165,16 @@ These need Tailscale on the Mac and the iPhone, with **HTTPS certificates** swit
 | 64 | Settings › **Nudges**: turn on **Evening recap** and pick a time a few minutes from now. | "🌙 Evening recap" arrives, and the phone chat has the full recap with 🔊. | |
 | 65 | On the phone, 🔔 **Notifications** › untick **Late work**. Then look at Settings › Nudges on the Mac. | **Late work** is off on the Mac too. | |
 
+## New in 1.9.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 66 | Paste a short paragraph from a textbook into the chat and say "make flashcards from this". | JARVIS saves a deck, and a **Study** card on the Mac lists it. | |
+| 67 | On the phone, tap 🃏 **Flashcards**, then **Review** on that deck. Show the answer and tap **Good**. | The next card appears; at the end it says you're all caught up. | |
+| 68 | Say "Jarvis, quiz me on" and the deck's name. Answer one right and one wrong. | He asks each card, tells you the right answer when you miss, and gives the score. | |
+| 69 | Add a task called "Unit test" due five days from now, then look at the phone's Today card. | **⏳ Tests** shows "Unit test · in 5 days", and **📚 Study today** may show a review block. | |
+| 70 | On the phone, tap 📚 **Homework help** and pick a photo of a math problem, then send. | JARVIS explains the idea and the next step, without the final answer. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the
