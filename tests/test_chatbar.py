@@ -118,3 +118,15 @@ def test_the_chat_boxes_wrap_onto_new_lines():
     assert 'autoGrow($("askIn"), 7);' in JS                                        # laptop: up to 7 lines
     assert 'autoGrow($("askIn"), 5);' in (WEB / "companion.js").read_text(encoding="utf-8")
     assert "e.shiftKey" in JS.split('autoGrow($("askIn"), 7);')[0].split('addEventListener("keydown", mentionKeys);')[1]
+
+
+def test_the_phone_page_has_a_menu_instead_of_a_row_of_chips():
+    phone = (WEB / "companion.html").read_text(encoding="utf-8")
+    pjs = (WEB / "companion.js").read_text(encoding="utf-8")
+    assert 'id="menuBtn"' in phone and '<nav id="menu"' in phone and 'id="scrim"' in phone
+    assert 'const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Automations", "Trust", "This phone"];' in pjs
+    start = pjs.split("  function start() {")[1]
+    assert '$("chips").append(' in start.split('["What\'s due this week?"')[1]    # only the quick questions stay as chips
+    assert '$("chips").append(' not in pjs.split("function rememberStart()")[1].split("function start()")[0]
+    for label in ("Hands-free", "Show me the screen", "Flashcards", "Routines", "Safety", "What I remember"):
+        assert label in pjs

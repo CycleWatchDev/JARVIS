@@ -275,6 +275,7 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 145 | Make the window narrow (about 1100 points wide) and open **Settings**. | The sidebar switches to icons only so the chat stays usable; close Settings and the names come back. | |
 | 146 | Type a long message in the chat box (three or four lines' worth). | The words wrap onto new lines and the box grows; past 7 lines it scrolls. Shift+Return adds a line, Return sends, and the box goes back to one line. | |
 | 147 | On the phone page, type a long message. | It wraps and grows up to 5 lines, the 📎 and 🎙 buttons stay at the bottom, and the keyboard's send key sends. | |
+| 148 | On the phone page, tap ☰ at the top left. | A menu slides in with Chat and today, then Talk, Laptop, Study, Automations, Trust and This phone. Tap **Routines**: the menu closes and Routines opens. Open the menu and tap **Safety**: Routines closes and Safety opens. Tapping the dimmed page closes the menu. | |
 
 ## Reporting
 

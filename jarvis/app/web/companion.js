@@ -793,7 +793,7 @@
       const c = $("memoryCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
       if (!c.hidden) { memHint(""); drawMemory(); c.scrollIntoView({ block: "nearest" }); }
     };
-    $("chips").append(b);
+    menuAdd("Trust", b, "memoryCard");
     const n = el("button", "chip", "✨ New conversation"); n.type = "button";
     let armed = 0;
     n.onclick = async () => {
@@ -801,7 +801,7 @@
       armed = 0; n.textContent = "✨ New conversation";
       try { const r = await api("/api/conversation_new", {}); if (!r.ok) banner(r.error); poll(); } catch (e) { banner(e.message); }
     };
-    $("chips").append(n);
+    menuAdd("Talk", n, null, true);                 // stays open: it asks for a second tap
     $("memAddBtn").onclick = memoryAdd;
     $("memAdd").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); memoryAdd(); } };
   }
@@ -851,7 +851,7 @@
       const c = $("safetyCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
       if (!c.hidden) { safeHint(""); drawSafety(); c.scrollIntoView({ block: "nearest" }); }
     };
-    $("chips").append(b);
+    menuAdd("Trust", b, "safetyCard");
   }
 
   // ---------------------------------------------------------------- Routines (1.13): when X happens, JARVIS does Y
@@ -989,8 +989,54 @@
       const c = $("routinesCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
       if (!c.hidden) { rtHint(""); rtEdit = null; drawRoutines(); c.scrollIntoView({ block: "nearest" }); }
     };
-    $("chips").append(b);
+    menuAdd("Automations", b, "routinesCard");
     $("rtNew").onclick = () => { rtEdit = "new"; rtHint(""); drawRoutines(); };
+  }
+
+  // ---------------------------------------------------------------- the menu (☰): everything the phone can do, in groups
+  // It took the place of a long row of chips. Opening a card from it closes the others, so one thing
+  // shows at a time under the chat; "Chat and today" closes them all.
+  const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Automations", "Trust", "This phone"];
+  const menuCards = [];                               // [card id, its menu item]
+  function menuSection(name) {
+    let s = document.querySelector(`#menuList [data-sec="${name}"]`);
+    if (!s) { s = el("div", "mgroup"); s.dataset.sec = name; s.append(el("div", "msec", name)); $("menuList").append(s); }
+    return s;
+  }
+  function menuAdd(section, b, card, keepOpen) {
+    const orig = b.onclick;
+    if (card) menuCards.push([card, b]);
+    b.onclick = async (e) => {
+      if (card && $(card).hidden) menuCards.forEach(([c, x]) => { if (c !== card && !$(c).hidden) { $(c).hidden = true; x.classList.remove("on"); } });
+      if (!keepOpen) menuClose();
+      if (orig) await orig.call(b, e);
+      menuMark();
+    };
+    menuSection(section).append(b);
+  }
+  function menuMark() {                                // "Chat and today" is lit when no card is open
+    const home = $("menuHome"); if (home) home.classList.toggle("on", menuCards.every(([c]) => $(c).hidden));
+  }
+  function menuOpen() {
+    menuMark(); document.body.classList.add("menu-open"); $("scrim").hidden = false;
+    $("menu").setAttribute("aria-hidden", "false"); $("menuBtn").setAttribute("aria-expanded", "true");
+  }
+  function menuClose() {
+    document.body.classList.remove("menu-open"); $("scrim").hidden = true;
+    $("menu").setAttribute("aria-hidden", "true"); $("menuBtn").setAttribute("aria-expanded", "false");
+  }
+  function menuStart() {
+    $("menuBtn").hidden = false;
+    const home = el("button", "chip", "💬 Chat and today"); home.type = "button"; home.id = "menuHome";
+    home.onclick = () => {
+      menuCards.forEach(([c, x]) => { $(c).hidden = true; x.classList.remove("on"); });
+      menuClose(); menuMark(); window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    $("menuList").append(home);
+    MENU_SECTIONS.forEach(menuSection);
+    $("menuBtn").onclick = () => { if (document.body.classList.contains("menu-open")) menuClose(); else menuOpen(); };
+    $("menuClose").onclick = menuClose; $("scrim").onclick = menuClose;
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") menuClose(); });
   }
 
   function start() {
@@ -1000,16 +1046,18 @@
       return;
     }
     if (!me || !me.d || !me.k) { unpaired(); return; }
-    const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
+    menuStart();
+    const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; menuAdd("Laptop", shot);
     const ear = el("button", "chip", "👂 Hands-free"); ear.type = "button"; ear.id = "handsChip";
-    ear.onclick = () => { if (hands) handsOff(); else handsOn(); }; $("chips").append(ear);
-    [["🃏 Flashcards", "studyCard"], ["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"], ["🔔 Notifications", "notifyCard"]].forEach(([label, card]) => {
+    ear.onclick = () => { if (hands) handsOff(); else handsOn(); }; menuAdd("Talk", ear);
+    [["🃏 Flashcards", "studyCard", "Study"], ["🎛 Remote", "remoteCard", "Laptop"], ["📋 Clipboard", "clipCard", "Laptop"],
+     ["🔔 Notifications and briefs", "notifyCard", "Automations"]].forEach(([label, card, sec]) => {
       const b = el("button", "chip", label); b.type = "button";
       b.onclick = () => {
         const c = $(card); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
         if (!c.hidden) { c.scrollIntoView({ block: "nearest" }); if (card === "notifyCard") drawNotify(); if (card === "studyCard") drawDecks(); }
       };
-      $("chips").append(b);
+      menuAdd(sec, b, card);
     });
     rememberStart();
     safetyStart();
@@ -1017,7 +1065,10 @@
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
     const hw = el("button", "chip", "📚 Homework help"); hw.type = "button";
     hw.onclick = () => { $("askIn").value = "Help me with this homework. Hints and the next step, not the answer."; $("pick").click(); };
-    $("chips").append(hw);
+    menuAdd("Study", hw);
+    const sh = el("button", "chip", "📤 Share from other apps"); sh.type = "button";
+    sh.onclick = () => { const c = $("shareCard"); c.hidden = !c.hidden; sh.classList.toggle("on", !c.hidden); if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };
+    menuAdd("This phone", sh, "shareCard");
     $("rvShow").onclick = showAnswer; $("rvDecks").onclick = drawDecks;
     document.querySelectorAll("#rvGrade [data-g]").forEach((b) => { b.onclick = () => gradeCard(b.dataset.g); });
     $("clipSet").onclick = clipSet;

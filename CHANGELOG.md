@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - **A clearer sidebar on the laptop.** Every group now shows its name next to its icon, and a group with several pages opens in place to list them, so any page is one click away and you can see where you are. **Find a page** at the top filters the list (Enter opens the first match), your phone's status sits near the bottom, and a button shrinks the sidebar to icons (names show on hover). When an open page would leave the chat too narrow, the sidebar shows icons only for now.
+- **A menu on the phone.** Tap ☰ at the top left: Hands-free, the screen, the remote, the clipboard, flashcards, homework help, notifications, routines, memory, safety and sharing are grouped there, in place of the long row of buttons under the chat. Opening one closes the others, so one thing shows at a time; **Chat and today** goes back.
 - **The chat box wraps onto new lines** instead of running on in one long line, on the laptop and the phone. It grows as you type (up to 7 lines on the laptop, 5 on the phone), then scrolls. Enter sends; on the laptop, Shift+Enter starts a new line.
 
 ### Fixed
