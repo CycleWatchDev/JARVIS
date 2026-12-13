@@ -32,6 +32,7 @@ SAFE_OWN = {
     "remember", "recall", "system_status", "media", "now", "connections", "play_youtube",
     "look_at_screen", "point_on_screen", "wait_for_user",
     "build_status", "stop_build",
+    "focus", "focus_stop",  # only a timer (nudges.py); nudge_settings changes a setting, so it asks
     "look_at_attachment",   # only what the user attached themselves (attachments.py); no path argument
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
@@ -49,7 +50,7 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
 # every click made "play a YouTube video" a string of yes/no questions.
 OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
-                "add_task", "snooze", "mark_done", "reopen",
+                "add_task", "snooze", "mark_done", "reopen", "focus", "focus_stop",
                 "point_on_screen",   # only draws marks that clicks pass through: fine after looking
                 "stop_build"}        # only stops a build
 

@@ -319,3 +319,20 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - **The morning brief only reads.** It's made from JARVIS's own copy of the calendar and the HUD's
   weather. It's off until switched on, comes at most once a day, and is skipped if the laptop wakes more
   than three hours late.
+
+## Nudges, the evening recap, and focus mode
+
+- **Nudges only read.** They're made from JARVIS's own copy of the school calendar. A nudge never sends
+  anything to anyone, deletes anything, or opens anything. Each one is sent once.
+- **The buttons do one small thing each.** **Done** marks that one item done (the same as "mark it done").
+  **Snooze** brings the nudge back in an hour. **Dismiss** hides it. **Not this kind** turns that kind of
+  nudge off, and only after the user confirms. Every kind has its own switch on the laptop and the phone.
+- **Asking JARVIS to change them asks first.** Turning a kind of nudge on or off by voice or text
+  (`nudge_settings`) changes a setting, so JARVIS asks before it does it, like every other setting.
+- **Quiet at night, silent at school.** Nothing goes out during quiet hours (it waits for the morning).
+  During school hours nudges are shown and sent to the phone, but not spoken.
+- **Focus mode is only a timer.** Starting and stopping it is automatic, like setting a reminder. While it
+  runs, nudges wait silently; reminders still come as usual. Nothing watches the screen or the browser.
+- **The evening recap only reads.** Off until switched on, at most once a day, and made only from the
+  calendar copy and what was marked done that day.
+

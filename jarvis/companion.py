@@ -491,6 +491,12 @@ class Companion:
             return self.brief_now()
         if path == "/api/today":
             return self.today()
+        if path == "/api/nudge":
+            return self.nudge_act(req.get("id"), str(req.get("action") or ""))
+        if path == "/api/nudge_settings":
+            return self.nudge_settings(req.get("key"), req.get("value"))
+        if path == "/api/focus":
+            return self.focus(req)
         return {"ok": False, "error": "Unknown request."}
 
     def poll(self, since=0, phone: dict | None = None, secure: bool = False) -> dict:
@@ -975,7 +981,67 @@ class Companion:
         w = self.weather_now()
         if w and w.get("ok"):
             out["weather"] = {k: w.get(k) for k in ("temp", "high", "low", "units", "text", "icon", "place", "rain")}
+        out["nudges"], out["focus"] = self._nudges_now()
         return out
+
+    # --- nudges and focus mode (nudges.py, stage 1.8) -------------------------------------------------
+    def _store(self):
+        from . import nudges
+        if nudges.current is not None:
+            return nudges.current.store
+        return getattr(self.planner, "s", None)
+
+    def _nudges_now(self) -> tuple[list, dict]:
+        from . import nudges
+        items, focus = [], {"on": False}
+        try:
+            if nudges.current is not None:
+                items = nudges.current.open_list()
+            store = self._store()
+            if store is not None:
+                focus = nudges.focus_state(store)
+        except Exception as exc:
+            log.warning("phone nudges unavailable (%s)", type(exc).__name__)
+        return items, focus
+
+    def nudge_act(self, nudge_id, action: str) -> dict:
+        from . import nudges
+        if nudges.current is None:
+            return {"ok": False, "error": "Nudges start with voice mode on the laptop."}
+        r = nudges.current.act(nudge_id, action)
+        if r.get("ok"):
+            self._laptop_note(f"Phone: nudge {action}")
+        return r
+
+    def nudge_settings(self, key, value) -> dict:
+        """No key: the switches. A key: the phone's own click on one of them."""
+        from . import nudges
+        n = nudges.current
+        if n is None and self._store() is not None:
+            n = nudges.Nudges(self._store(), self._prefs())
+        if n is None:
+            return {"ok": False, "error": "Nudges start with voice mode on the laptop."}
+        if key is None:
+            return {"ok": True, **n.settings()}
+        r = n.set_setting(str(key), value)
+        if r.get("ok"):
+            self._laptop_note("Phone: nudge settings changed")
+        return r
+
+    def focus(self, req: dict) -> dict:
+        from . import nudges
+        store = self._store()
+        if store is None:
+            return {"ok": False, "error": "Focus mode needs JARVIS's calendar on the laptop."}
+        action = str(req.get("action") or "")
+        if action == "start":
+            r = nudges.focus_start(store, req.get("minutes"), str(req.get("subject") or ""))
+            if r.get("ok"):
+                self._laptop_note(f"Phone: focus for {r.get('minutes')} minutes")
+            return r
+        if action == "stop":
+            return nudges.focus_stop(store)
+        return {"ok": True, **nudges.focus_state(store)}
 
     # --- notifications (phone_push.py) ---------------------------------------------------------------
     def vapid(self):
@@ -1178,6 +1244,16 @@ class Companion:
 
 
 current: Companion | None = None             # the running one, for JARVIS's send_to_phone tool
+
+
+def say_on_phones(text: str) -> None:
+    """A JARVIS message in the phone chat (the evening recap). Never raises."""
+    c = current
+    if c is not None:
+        try:
+            c._say("jarvis", str(text)[:2000])
+        except Exception:
+            log.exception("phone message failed")
 
 
 def notify_phones(title: str, body: str, tag: str = "") -> None:

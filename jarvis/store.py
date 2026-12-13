@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS sync_log (
     ok INTEGER, message TEXT
 );
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS done_log (uid TEXT, title TEXT, at TEXT);
 """
 
 DONE_STATES = ("submitted", "graded", "done")
@@ -170,6 +171,11 @@ class Store:
         with self._lock:
             self.db.execute("UPDATE items SET status=?, status_source='user', snoozed_until=NULL WHERE uid=?",
                             (status, uid))
+            if status in DONE_STATES:            # for the evening recap: what got done today
+                row = self.db.execute("SELECT title FROM items WHERE uid=?", (uid,)).fetchone()
+                if row is not None:
+                    self.db.execute("INSERT INTO done_log(uid,title,at) VALUES(?,?,?)",
+                                    (uid, row["title"], iso(utcnow())))
             self.db.commit()
         return self.get(uid)
 

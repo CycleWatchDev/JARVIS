@@ -1342,6 +1342,26 @@ class Api:
     def due(self) -> dict:
         return self._ui.due()
 
+    def nudges(self) -> dict:
+        """The open nudges and focus mode, for the Nudges card (nudges.py)."""
+        from .. import nudges
+        n = nudges.current
+        if n is None:
+            return {"nudges": [], "focus": {"on": False}}
+        return {"nudges": n.open_list(), "focus": nudges.focus_state(n.store)}
+
+    def nudge_act(self, nudge_id, action: str) -> dict:
+        from .. import nudges
+        if nudges.current is None:
+            return {"ok": False, "error": "Nudges run with voice mode."}
+        return nudges.current.act(nudge_id, str(action or ""))
+
+    def focus_stop(self) -> dict:
+        from .. import nudges
+        if nudges.current is None:
+            return {"ok": True, "note": "Focus mode wasn't on."}
+        return nudges.focus_stop(nudges.current.store)
+
     def open_due(self, item_id: int) -> bool:
         rows = self._ui._lists.get("due", [])
         if 0 <= int(item_id) < len(rows) and str(rows[int(item_id)].get("url") or "").startswith("https://"):

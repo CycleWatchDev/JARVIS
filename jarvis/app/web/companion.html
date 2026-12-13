@@ -111,6 +111,15 @@
   .late { color: #ffd5d9; font-size: 13px; margin-top: 6px; }
   .nextup { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
   #listening.hands { color: var(--cyan-hi); }
+  .focusbar { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; padding: 8px 10px; border-radius: 10px;
+              border: 1px solid var(--line-hi); font: 600 13px var(--mono); color: var(--cyan-hi); }
+  .focusbar span { flex: 1; min-width: 0; }
+  .mini { height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-hi); font-weight: 600; font-size: 13px; }
+  .nudge { padding: 10px 0; border-top: 1px solid var(--line); }
+  .nudge:first-of-type { border-top: 0; }
+  .nudge .t1 { font-weight: 600; font-size: 14px; }
+  .nudge .t2 { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .nudge .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -124,10 +133,12 @@
     <div class="card banner" id="banner"></div>
     <div class="card" id="today" hidden>
       <div class="top"><div class="label">Today</div><div class="wx" id="tWx"></div></div>
+      <div class="focusbar" id="tFocus" hidden><span id="tFocusText"></span><button class="mini" id="tFocusStop" type="button">Stop</button></div>
       <div id="tDue"></div>
       <div class="late" id="tLate" hidden></div>
       <div class="nextup" id="tNext" hidden></div>
     </div>
+    <div class="card" id="nudgesCard" hidden><div class="label">Nudges</div><div id="nudgeList"></div></div>
     <div class="card" id="secureCard" hidden>
       <div class="label">Secure address</div>
       <p class="cardtext">To talk to JARVIS and get notifications, switch to the laptop's secure address. It works anywhere, as long as Tailscale is on.</p>
@@ -168,6 +179,10 @@
       <div class="label" style="margin-top:16px">☀️ Morning brief</div>
       <label class="check"><input type="checkbox" id="briefOn" aria-label="Morning brief on"> Every morning at <select id="briefTime" aria-label="Morning brief time"></select></label>
       <button class="btn" id="briefNow" type="button" style="width:100%;margin-top:10px">Brief me now</button>
+      <div class="label" style="margin-top:16px">🔔 Nudges</div>
+      <div id="nudgeKinds"></div>
+      <div class="label" style="margin-top:16px">🌙 Evening recap</div>
+      <label class="check"><input type="checkbox" id="recapOn" aria-label="Evening recap on"> Every evening at <select id="recapTime" aria-label="Evening recap time"></select></label>
       <div class="hint" id="notifyHint"></div>
     </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>

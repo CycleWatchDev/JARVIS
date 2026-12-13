@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .brief import TIMES as BRIEF_TIMES
+from .brief import RECAP_TIMES, TIMES as BRIEF_TIMES
 
 log = logging.getLogger(__name__)
 
@@ -138,6 +138,14 @@ SPEC: dict[str, Any] = {
     "phone_notifications": Bool(True),    # notifications on phones that turned them on (Web Push)
     "morning_brief": Bool(False),         # the morning brief on the phone (☀️ on the phone page)
     "morning_brief_time": Choice("07:00", BRIEF_TIMES),
+    # Stage 1.8: nudges (jarvis/nudges.py), each kind with its own switch, and the evening recap
+    "nudge_late": Bool(True),
+    "nudge_tonight": Bool(True),
+    "nudge_new_work": Bool(True),
+    "nudge_grade": Bool(True),
+    "nudge_announcement": Bool(True),
+    "evening_recap": Bool(False),
+    "evening_recap_time": Choice("20:00", RECAP_TIMES),
     "phone": Bool(False),                 # JARVIS on your phone (jarvis/companion.py); off until you turn it on
 }
 

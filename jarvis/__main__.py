@@ -152,7 +152,7 @@ def run_voice(cfg, store, args) -> int:
             report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice_label.upper()})")
         else:
             report("VOICE SYNTHESIS", f"ONLINE ({speaker.voice_label.upper()})")
-        Daemon(cfg, store, Notifier(cfg, speaker.say)).start_background()
+        Daemon(cfg, store, Notifier(cfg, speaker.say), prefs=prefs).start_background()
         planner = Planner(store)
         report("SCHOOLOGY", f"{len(planner.named_range('week'))} ITEMS THIS WEEK")
         try:

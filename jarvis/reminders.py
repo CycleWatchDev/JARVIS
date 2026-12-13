@@ -124,9 +124,13 @@ def due_reminders(cfg: Config, store: Store, now: datetime | None = None) -> lis
 
 
 class Daemon:
-    def __init__(self, cfg: Config, store: Store, notifier: Notifier):
-        self.cfg, self.store, self.notifier = cfg, store, notifier
+    def __init__(self, cfg: Config, store: Store, notifier: Notifier, prefs=None):
+        self.cfg, self.store, self.notifier, self.prefs = cfg, store, notifier, prefs
         self.planner = Planner(store)
+        from . import nudges
+        from .quiet import quiet_now
+        self.nudges = nudges.Nudges(store, prefs, notifier, quiet=lambda local: quiet_now(cfg, local))
+        nudges.install(self.nudges)
         self._stop = threading.Event()
         self._sync_lock = threading.Lock()
 
@@ -159,6 +163,53 @@ class Daemon:
             self.notifier.send("Reminder", body, spoken=f"Reminder. {body}")
             self.store.mark_custom_sent(r["id"])
         self._maybe_briefing(now)
+        self._stage18(now, quiet)
+
+    def _stage18(self, now: datetime, quiet: bool) -> None:
+        """Nudges, the focus check-in and the evening recap (stage 1.8). Each failure stays its own."""
+        from . import nudges
+        try:
+            done = nudges.focus_checkin(self.store, now)
+            if done:
+                self.notifier.send(done[0], done[1], speak=not quiet)
+        except Exception:
+            log.exception("focus check-in failed")
+        try:
+            self.nudges.check(now)
+        except Exception:
+            log.exception("nudges failed")
+        try:
+            self._maybe_recap(now, quiet)
+        except Exception:
+            log.exception("evening recap failed")
+
+    def _pref(self, key: str, default=None):
+        v = self.prefs.get(key) if self.prefs is not None else None
+        return default if v is None else v
+
+    def _maybe_recap(self, now: datetime, quiet: bool) -> None:
+        """The evening recap: switched on, past its time (by under three hours), not sent today."""
+        if not self._pref("evening_recap", False):
+            return
+        local = now.astimezone(self.store.tz)
+        try:
+            hh, mm = (int(x) for x in str(self._pref("evening_recap_time", "20:00")).split(":"))
+        except ValueError:
+            return
+        at = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        day = local.strftime("%Y-%m-%d")
+        if not at <= local < at + timedelta(hours=3) or self.store.kv_get("last_recap_day") == day:
+            return
+        self.store.kv_set("last_recap_day", day)
+        from .brief import evening_recap
+        short, text = evening_recap(self.planner, self.store, now)
+        self.notifier.send("🌙 Evening recap", short, spoken=text, speak=not quiet)
+        try:
+            from .companion import say_on_phones      # also a message in the phone chat, with 🔊
+            say_on_phones("🌙 " + text)
+        except Exception:
+            log.debug("recap not added to the phone chat")
+        log.info("evening recap sent")
 
     def _maybe_briefing(self, now: datetime) -> None:
         if not self.cfg.briefing_time:

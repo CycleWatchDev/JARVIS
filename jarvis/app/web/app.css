@@ -214,6 +214,13 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .due-item.overdue .bar { background: var(--red); box-shadow: 0 0 8px rgba(255, 98, 110, .6); }
 .due-item .t1 { color: var(--text); line-height: 1.35; }
 .due-item .t2 { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nudge-item { padding: 10px 6px; border-top: 1px solid var(--line); }
+.nudge-item:first-child { border-top: 0; }
+.nudge-item .t1 { color: var(--text); line-height: 1.35; }
+.nudge-item .t2 { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nudge-item .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+#focusChip { cursor: pointer; color: var(--cyan-hi); }
+.recap-time { background: rgba(2, 8, 12, .55); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .gauge { text-align: center; }
 .gauge svg { width: 100%; max-width: 66px; aspect-ratio: 1; display: block; margin: 0 auto 4px; }

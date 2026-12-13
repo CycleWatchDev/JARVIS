@@ -384,7 +384,7 @@
   // ---------------------------------------------------------------- the Today card
   let todayAt = 0;
   async function drawToday(force) {
-    if (!force && Date.now() - todayAt < 5 * 60000) return;
+    if (!force && Date.now() - todayAt < 60000) return;
     todayAt = Date.now();
     let d;
     try { d = await api("/api/today", {}); } catch (e) { return; }
@@ -408,6 +408,65 @@
     $("tNext").hidden = !d.next;
     if (d.next) $("tNext").textContent = "Next: " + d.next.title + (d.next.day ? " · " + d.next.day : "") + (d.next.when && d.next.when !== "All day" ? " " + d.next.when : "");
     $("today").hidden = false;
+    drawFocus(d.focus || { on: false });
+    drawNudges(d.nudges || []);
+  }
+
+  // ---------------------------------------------------------------- nudges and focus mode (stage 1.8)
+  let focusEnd = 0, focusSubject = "";
+  function flash(t) { banner(t); setTimeout(() => { if ($("banner").textContent === t) banner(""); }, 3500); }
+  function drawFocus(f) {
+    focusEnd = f.on ? Date.now() + f.left * 1000 : 0; focusSubject = f.subject || "";
+    focusTick();
+  }
+  function focusTick() {
+    const left = Math.max(0, focusEnd - Date.now());
+    $("tFocus").hidden = !left;
+    if (!left) return;
+    const m = Math.floor(left / 60000), s = Math.floor(left / 1000) % 60;
+    $("tFocusText").textContent = "🎯 " + (focusSubject ? focusSubject + " · " : "") + m + ":" + String(s).padStart(2, "0") + " left";
+  }
+  async function focusStop() {
+    try { const r = await api("/api/focus", { action: "stop" }); if (r.note) flash(r.note); } catch (e) { flash(e.message); }
+    drawToday(true);
+  }
+  function drawNudges(list) {
+    const box = $("nudgeList"); box.textContent = "";
+    $("nudgesCard").hidden = !list.length;
+    list.forEach((n) => {
+      const row = el("div", "nudge");
+      row.append(el("div", "t1", n.title), el("div", "t2", n.body));
+      const acts = el("div", "acts");
+      const btn = (text, action) => { const b = el("button", "mini", text); b.type = "button"; b.onclick = () => nudgeAct(n, action); acts.append(b); };
+      if (n.can_done) btn("✓ Done", "done");
+      btn("Snooze 1 h", "snooze");
+      btn("Dismiss", "dismiss");
+      btn("Not this kind", "never");
+      row.append(acts); box.append(row);
+    });
+  }
+  async function nudgeAct(n, action) {
+    if (action === "never" && !confirm("Stop all “" + n.label + "” nudges? You can turn them back on under 🔔 Notifications.")) return;
+    try { const r = await api("/api/nudge", { id: n.id, action }); flash(r.ok ? r.note : r.error); } catch (e) { flash(e.message); }
+    drawToday(true);
+  }
+  async function drawNudgeSettings() {
+    let s;
+    try { s = await api("/api/nudge_settings", {}); } catch (e) { return; }
+    if (!s.ok) { $("nudgeKinds").textContent = s.error || ""; return; }
+    const box = $("nudgeKinds"); box.textContent = "";
+    s.kinds.forEach((k) => {
+      const lab = el("label", "check"), inp = el("input"); inp.type = "checkbox"; inp.checked = k.on;
+      inp.setAttribute("aria-label", k.label);
+      inp.onchange = () => nudgeSet(k.key, inp.checked);
+      lab.append(inp, " " + k.label); box.append(lab);
+    });
+    const sel = $("recapTime");
+    if (!sel.options.length) s.times.forEach((t) => sel.append(new Option(label12(t), t)));
+    sel.value = s.recap_time; $("recapOn").checked = s.recap;
+  }
+  async function nudgeSet(key, value) {
+    try { const r = await api("/api/nudge_settings", { key, value }); notifyHint(r.ok ? "Saved." : r.error); } catch (e) { notifyHint(e.message); }
   }
 
   // ---------------------------------------------------------------- notifications and the morning brief
@@ -424,6 +483,7 @@
     const sel = $("briefTime");
     if (!sel.options.length) info.times.forEach((t) => sel.append(new Option(label12(t), t)));
     sel.value = info.time; $("briefOn").checked = info.on;
+    drawNudgeSettings();
     const btn = $("notifyBtn"), can = window.isSecureContext && "PushManager" in window && "Notification" in window;
     let state;
     if (!window.isSecureContext) state = "Notifications need the laptop's secure address" + (secureUrl ? ": tap “Switch to the secure address” above." : " (HTTPS in Tailscale).");
@@ -573,6 +633,10 @@
     $("notifyBtn").onclick = notifyToggle;
     $("notifyTest").onclick = () => api("/api/push_test", {}).then((r) => notifyHint(r.ok ? "Sent. It should show in a few seconds." : r.error), (e) => notifyHint(e.message));
     $("briefOn").onchange = briefSave;
+    $("recapOn").onchange = () => nudgeSet("recap", $("recapOn").checked);
+    $("recapTime").onchange = () => { nudgeSet("recap_time", $("recapTime").value); if (!$("recapOn").checked) { $("recapOn").checked = true; nudgeSet("recap", true); } };
+    $("tFocusStop").onclick = focusStop;
+    setInterval(focusTick, 1000);
     $("briefTime").onchange = briefSave;
     $("briefNow").onclick = () => api("/api/brief_now", {}).then(poll, (e) => notifyHint(e.message));
     if (window.isSecureContext) worker();

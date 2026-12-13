@@ -220,8 +220,38 @@ def build_tools(cfg: Config, store: Store, client: SchoologyClient | None = None
         it = store.add_task(args["title"], due, args.get("course") or None, args.get("notes") or "")
         return _text(f"Added: {planner.line(it)}")
 
+    @tool("focus", "Start focus mode: a timer on the laptop and phone; nudges wait silently until it ends, "
+                   "then JARVIS checks in. Use when the student says 'focus for 45 minutes on chemistry'.", {
+        "minutes": Annotated[int, "5 to 180"], "subject": Annotated[str, "what they're working on, or empty"]})
+    async def focus(args):
+        from . import nudges
+        r = nudges.focus_start(store, args.get("minutes"), args.get("subject") or "")
+        if not r.get("ok"):
+            return _err(r["error"])
+        what = f" on {r['subject']}" if r.get("subject") else ""
+        return _text(f"Focus mode on: {r['minutes']} minutes{what}. Nudges will wait until it ends.")
+
+    @tool("focus_stop", "End focus mode early.", {})
+    async def focus_stop(args):
+        from . import nudges
+        return _text(nudges.focus_stop(store)["note"])
+
+    @tool("nudge_settings", "Turn one kind of nudge on or off when the student asks (late, tonight, new_work, "
+                            "grade, announcement), or the evening recap (recap). This changes a setting.", {
+        "kind": Annotated[str, "late | tonight | new_work | grade | announcement | recap"], "on": bool})
+    async def nudge_settings(args):
+        from . import nudges
+        n = nudges.current
+        if n is None:
+            return _err("Nudges run with voice mode on the laptop.")
+        r = n.set_setting(str(args.get("kind") or ""), args.get("on") is True)
+        if not r.get("ok"):
+            return _err(r["error"])
+        return _text(f"{args.get('kind')} nudges {'on' if args.get('on') else 'off'}.")
+
     tools = [sync_now, briefing, list_work, list_courses, course_overview, search, get_item,
-             read_material_tool, open_item, mark_done, reopen, snooze, set_reminder, add_task]
+             read_material_tool, open_item, mark_done, reopen, snooze, set_reminder, add_task,
+             focus, focus_stop, nudge_settings]
     return tools
 
 

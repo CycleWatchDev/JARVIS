@@ -416,7 +416,42 @@
     if (s.disk_free_gb != null) net.append(el("span", null, ` · ${s.disk_free_gb} GB free`));
     $("upChip").textContent = bat && bat.plugged ? "Charging" : `Up ${s.uptime_h}h`;
   }
-  function refreshCards() { loadDue(); loadSystem(); phoneTile(); }
+  function refreshCards() { loadDue(); loadSystem(); phoneTile(); loadNudges(); }
+
+  // nudges and focus mode (stage 1.8)
+  let nudgeData = null, focusEnd = 0;
+  async function loadNudges() {
+    try { nudgeData = await api().nudges(); } catch (e) { nudgeData = null; }
+    renderNudges();
+  }
+  function renderNudges() {
+    const list = $("nudgeList"); list.textContent = "";
+    const items = (nudgeData && nudgeData.nudges) || [], f = (nudgeData && nudgeData.focus) || { on: false };
+    focusEnd = f.on ? Date.now() + f.left * 1000 : 0;
+    focusChipTick();
+    items.forEach((n) => {
+      const row = el("div", "nudge-item");
+      row.append(el("div", "t1", n.title), el("div", "t2", n.body));
+      const acts = el("div", "acts");
+      const btn = (text, action) => { const b = el("button", "mini", text); b.onclick = () => nudgeAct(n, action); acts.append(b); };
+      if (n.can_done) btn("Done", "done");
+      btn("Snooze 1 h", "snooze"); btn("Dismiss", "dismiss"); btn("Not this kind", "never");
+      row.append(acts); list.append(row);
+    });
+    $("nudgeCard").hidden = !items.length && !focusEnd;
+  }
+  async function nudgeAct(n, action) {
+    if (action === "never" && !confirm("Stop all “" + n.label + "” nudges? You can turn them back on in Settings.")) return;
+    const r = await api().nudge_act(n.id, action);
+    toast(r && r.ok ? r.note : (r && r.error) || "Couldn't do that");
+    loadNudges(); loadDue();
+  }
+  function focusChipTick() {
+    const left = Math.max(0, focusEnd - Date.now()), chip = $("focusChip");
+    chip.hidden = !left;
+    if (left) chip.textContent = "🎯 " + Math.floor(left / 60000) + ":" + String(Math.floor(left / 1000) % 60).padStart(2, "0");
+    else if (focusEnd) { focusEnd = 0; loadNudges(); }
+  }
   // The fifth box under the gauges: pair a phone, or how the paired one is doing.
   let phonePaired = false;                     // Files and Downloads rows get a "Send to phone" button
   async function phoneTile() {
@@ -1169,6 +1204,21 @@
     rep.append(repBtn);
     api().update_info().then((i) => { const t = upd.querySelector(".t2"); if (t && i) t.textContent = "JARVIS " + i.current; }).catch(() => {});
 
+    section(body, "Nudges", "JARVIS speaks up once when something needs you. Each nudge has Done, Snooze and Not this kind.");
+    toggleCtl(body, "nudge_late", "Late work", "Work that just went past its due time and isn't marked done.");
+    toggleCtl(body, "nudge_tonight", "Due tonight", "After school, what's still due tonight.");
+    toggleCtl(body, "nudge_new_work", "New work posted", "A new assignment or event on your school calendar.");
+    toggleCtl(body, "nudge_grade", "Grades posted", "A new grade. Needs the Schoology API keys.");
+    toggleCtl(body, "nudge_announcement", "Announcements", "A new course announcement. Needs the Schoology API keys.");
+    const recap = toggleCtl(body, "evening_recap", "Evening recap", "What got done today, what's due tomorrow, and one idea for tonight.");
+    const sel = el("select", "recap-time");
+    [17, 18, 19, 20, 21, 22].flatMap((h) => [h + ":00", h + ":30"]).forEach((t) => {     // brief.RECAP_TIMES
+      const [h, m] = t.split(":").map(Number);
+      sel.append(new Option(((h + 11) % 12 + 1) + ":" + String(m).padStart(2, "0") + " PM", t));
+    });
+    sel.value = prefs.evening_recap_time; sel.onchange = () => setPref("evening_recap_time", sel.value);
+    recap.insertBefore(sel, recap.lastChild);
+
     section(body, "Launch song");
     (s.songs || []).forEach((song) => {
       const r = el("div", "row" + (song.on ? " sel" : ""));
@@ -1522,6 +1572,9 @@
     }
     setInterval(() => { if (!document.hidden) loadSystem(); }, 5000);
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
+    setInterval(() => { if (!document.hidden) loadNudges(); }, 30000);
+    setInterval(focusChipTick, 1000);
+    $("focusChip").onclick = async () => { const r = await api().focus_stop(); if (r && r.note) toast(r.note); loadNudges(); };
     setTimeout(loadUpdate, 15000);
     setInterval(loadUpdate, 600000);
   }
