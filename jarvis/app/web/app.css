@@ -220,6 +220,7 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .nudge-item .t2 { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .nudge-item .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 #focusChip { cursor: pointer; color: var(--cyan-hi); }
+#focusChip[hidden] { display: none; }
 .recap-time { background: rgba(2, 8, 12, .55); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .gauge { text-align: center; }

@@ -39,6 +39,7 @@
   #question.show { display: block; }
   #question .q { margin: 4px 0 12px; font-size: 16px; }
   .row { display: flex; gap: 10px; }
+  [hidden] { display: none !important; }   /* .row, .focusbar etc. set display, which beat the hidden attribute */
   .btn { flex: 1; height: 46px; border-radius: 12px; border: 1px solid var(--line-hi); font-weight: 600; }
   .btn.yes { background: linear-gradient(145deg, #59d8ff, #1ea5d6); color: #00141d; border: 0; }
   .label { font: 600 10px var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
@@ -120,6 +121,13 @@
   .nudge .t1 { font-weight: 600; font-size: 14px; }
   .nudge .t2 { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .nudge .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .studyplan { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
+  .studyplan b { color: inherit; font-weight: 600; }
+  .studyplan div { margin-top: 3px; }
+  .flash { margin: 10px 0; padding: 22px 14px; border: 1px solid var(--line-hi); border-radius: 12px; text-align: center;
+           font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+  .flash.ans { border-style: dashed; font-size: 16px; }
+  #studyCard .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -137,6 +145,8 @@
       <div id="tDue"></div>
       <div class="late" id="tLate" hidden></div>
       <div class="nextup" id="tNext" hidden></div>
+      <div class="studyplan" id="tStudy" hidden></div>
+      <div class="studyplan" id="tTests" hidden></div>
     </div>
     <div class="card" id="nudgesCard" hidden><div class="label">Nudges</div><div id="nudgeList"></div></div>
     <div class="card" id="secureCard" hidden>
@@ -171,6 +181,23 @@
       <textarea id="clipText" rows="3" maxlength="20000" placeholder="Paste text here to send it to the laptop's clipboard"></textarea>
       <div class="row"><button class="btn" id="clipGet" type="button">Get the laptop's</button><button class="btn yes" id="clipSet" type="button">Send to laptop</button></div>
       <div class="hint" id="clipHint"></div>
+    </div>
+    <div class="card" id="studyCard" hidden>
+      <div class="label">Flashcards</div>
+      <div id="deckList"></div>
+      <div id="review" hidden>
+        <div class="row" style="justify-content: space-between"><div class="c" id="rvDeck"></div><div class="c" id="rvLeft"></div></div>
+        <div class="flash" id="rvFront"></div>
+        <div class="flash ans" id="rvAns" hidden></div>
+        <div class="row" id="rvShowRow"><button class="btn yes" id="rvShow" type="button">Show answer</button></div>
+        <div class="row" id="rvGrade" hidden>
+          <button class="btn" data-g="again" type="button">Again</button>
+          <button class="btn" data-g="good" type="button">Good</button>
+          <button class="btn yes" data-g="easy" type="button">Easy</button>
+        </div>
+        <div class="acts"><button class="mini" id="rvDecks" type="button">All decks</button></div>
+      </div>
+      <div class="hint" id="studyHint"></div>
     </div>
     <div class="card" id="notifyCard" hidden>
       <div class="label">Notifications</div>

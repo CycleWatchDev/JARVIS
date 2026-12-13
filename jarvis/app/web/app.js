@@ -416,7 +416,31 @@
     if (s.disk_free_gb != null) net.append(el("span", null, ` · ${s.disk_free_gb} GB free`));
     $("upChip").textContent = bat && bat.plugged ? "Charging" : `Up ${s.uptime_h}h`;
   }
-  function refreshCards() { loadDue(); loadSystem(); phoneTile(); loadNudges(); }
+  function refreshCards() { loadDue(); loadSystem(); phoneTile(); loadNudges(); loadStudy(); }
+
+  // study copilot (stage 1.9): today's blocks, the test countdown, the decks
+  async function loadStudy() {
+    let d; try { d = await api().study(); } catch (e) { return; }
+    const list = $("studyList"); list.textContent = "";
+    const row = (t1, t2, btn) => {
+      const r = el("div", "nudge-item"); r.append(el("div", "t1", t1)); if (t2) r.append(el("div", "t2", t2));
+      if (btn) { const a = el("div", "acts"); a.append(btn); r.append(a); }
+      list.append(r);
+    };
+    (d.blocks || []).forEach((b) => row("📚 " + b.title, b.minutes + " min · " + b.why));
+    (d.tests || []).forEach((t) => row("⏳ " + t.title + (t.course ? " (" + t.course + ")" : ""),
+      t.when + " · " + (t.days_left <= 0 ? "today" : t.days_left === 1 ? "tomorrow" : "in " + t.days_left + " days")));
+    (d.decks || []).forEach((k) => {
+      const del = el("button", "mini", "Delete");
+      del.onclick = async () => {
+        if (!confirm("Delete the deck “" + k.name + "” and its " + k.cards + " cards? This can't be undone.")) return;
+        try { await api().delete_deck(k.id); } catch (e) { /* shown by the reload */ }
+        loadStudy();
+      };
+      row("🃏 " + k.name, k.cards + " cards · " + k.due + " due · " + k.known + " known. Say “quiz me on " + k.name + "”, or review on the phone.", del);
+    });
+    $("studyCard").hidden = !list.children.length;
+  }
 
   // nudges and focus mode (stage 1.8)
   let nudgeData = null, focusEnd = 0;
@@ -1573,6 +1597,7 @@
     setInterval(() => { if (!document.hidden) loadSystem(); }, 5000);
     setInterval(() => { if (!document.hidden) loadDue(); }, 300000);
     setInterval(() => { if (!document.hidden) loadNudges(); }, 30000);
+    setInterval(() => { if (!document.hidden) loadStudy(); }, 300000);
     setInterval(focusChipTick, 1000);
     $("focusChip").onclick = async () => { const r = await api().focus_stop(); if (r && r.note) toast(r.note); loadNudges(); };
     setTimeout(loadUpdate, 15000);

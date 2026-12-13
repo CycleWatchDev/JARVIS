@@ -55,6 +55,16 @@ def morning_brief(planner=None, weather: dict | None = None, now: datetime | Non
                 lines.append(f"Tomorrow: {_list(tomorrow, 3)}.")
             if len(week) > len(today) + len(tomorrow):
                 lines.append(f"{len(week)} things are due in the next 7 days.")
+            store = getattr(planner, "s", None)
+            if store is not None:
+                try:
+                    from .study import today_line
+                    line = today_line(store, now)
+                except Exception as exc:
+                    log.warning("brief: study plan unavailable (%s)", type(exc).__name__)
+                    line = ""
+                if line:
+                    lines.append(line)
     if weather and weather.get("ok"):
         unit = "°" + str(weather.get("units") or "")
         bits = [f"{weather.get('temp')}{unit} now"]

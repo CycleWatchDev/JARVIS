@@ -249,9 +249,91 @@ def build_tools(cfg: Config, store: Store, client: SchoologyClient | None = None
             return _err(r["error"])
         return _text(f"{args.get('kind')} nudges {'on' if args.get('on') else 'off'}.")
 
+
+    # --- study copilot (stage 1.9): flashcards, quiz me, the week plan --------------------------
+    @tool("make_flashcards", "Save flashcards to a deck (made if new) for the student to review with "
+                             "spaced repetition. Make them from what they gave you: notes, a photo, a PDF, a "
+                             "Schoology material. Short questions on the front, short answers on the back.", {
+        "type": "object",
+        "properties": {
+            "deck": {"type": "string", "description": "deck name, like 'Biology chapter 4'"},
+            "course": {"type": "string", "description": "course name, or empty"},
+            "cards": {"type": "array", "maxItems": 200, "items": {
+                "type": "object", "properties": {"front": {"type": "string"}, "back": {"type": "string"}},
+                "required": ["front", "back"]}},
+        },
+        "required": ["deck", "cards"]})
+    async def make_flashcards(args):
+        from .study import Study
+        r = Study(store).add_cards(args.get("deck") or "", args.get("cards"), args.get("course") or "")
+        if not r.get("ok"):
+            return _err(r["error"])
+        skip = f" ({r['skipped']} already there)" if r["skipped"] else ""
+        return _text(f"Saved {r['added']} cards to {r['deck']}{skip}. They're ready on the phone and laptop.")
+
+    @tool("list_decks", "The student's flashcard decks: cards, how many are due, how many are known.", {})
+    async def list_decks(args):
+        from .study import Study
+        d = Study(store).decks()
+        if not d:
+            return _text("No flashcard decks yet.")
+        return _text("\n".join(f"{x['name']}: {x['cards']} cards, {x['due']} due, {x['known']} known" for x in d))
+
+    @tool("quiz_next", "Quiz me: the next due card in a deck, front only. Ask it out loud, wait for their "
+                       "answer, judge it fairly (the gist counts), then call quiz_answer.", {
+        "deck": Annotated[str, "deck name or part of it, like 'chapter 4'"],
+        "restart": Annotated[bool, "true for the first question of a new quiz (resets the score)"]})
+    async def quiz_next(args):
+        from .study import Study
+        st = Study(store)
+        if args.get("restart"):
+            st.quiz_reset()
+        r = st.quiz_next(args.get("deck") or "")
+        if not r.get("ok"):
+            return _err(r["error"])
+        if r.get("done"):
+            return _text(f"Nothing left to review in {r['deck']} right now.")
+        return _text(f"card_id {r['id']} ({r['left']} left in {r['deck']}). Ask: {r['front']}")
+
+    @tool("quiz_answer", "Record whether the student got a quiz card right. Returns the right answer (tell "
+                         "them if they missed it) and the score so far.", {
+        "card_id": int, "correct": bool})
+    async def quiz_answer(args):
+        from .study import Study
+        r = Study(store).quiz_answer(args.get("card_id"), args.get("correct") is True)
+        if not r.get("ok"):
+            return _err(r["error"])
+        return _text(f"Answer: {r['answer']}. Score: {r['score']}.")
+
+    @tool("study_plan", "The study plan for the next days, laid around tests, quizzes and due dates "
+                        "(it moves by itself when work is done or slips), and the countdown to each test.", {
+        "days": Annotated[int, "1 for today, 7 for the week"]})
+    async def study_plan(args):
+        from .study import countdown, week_plan
+        try:
+            days = max(1, min(14, int(args.get("days") or 7)))
+        except (TypeError, ValueError):
+            days = 7
+        lines = []
+        for d in week_plan(store, days=days):
+            if d["blocks"]:
+                lines.append(d["label"] + ": " + "; ".join(f"{b['title']} ({b['minutes']} min, {b['why']})"
+                                                          for b in d["blocks"]))
+        for t in countdown(store):
+            lines.append(f"Countdown: {t['title']} ({t['course']}) on {t['when']}, in {t['days_left']} days"
+                         + (f"; flashcards: {t['deck']}" if t["deck"] else ""))
+        return _text("\n".join(lines) or "Nothing to plan: no tests or work due soon.")
+
+    @tool("delete_deck", "Delete a flashcard deck and all its cards. This deletes.", {"deck": str})
+    async def delete_deck(args):
+        from .study import Study
+        r = Study(store).delete_deck(args.get("deck") or "")
+        return _text(r["note"]) if r.get("ok") else _err(r["error"])
+
     tools = [sync_now, briefing, list_work, list_courses, course_overview, search, get_item,
              read_material_tool, open_item, mark_done, reopen, snooze, set_reminder, add_task,
-             focus, focus_stop, nudge_settings]
+             focus, focus_stop, nudge_settings,
+             make_flashcards, list_decks, quiz_next, quiz_answer, study_plan, delete_deck]
     return tools
 
 

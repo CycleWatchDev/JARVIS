@@ -336,3 +336,18 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - **The evening recap only reads.** Off until switched on, at most once a day, and made only from the
   calendar copy and what was marked done that day.
 
+## The study copilot
+
+- **Decks stay in JARVIS.** Flashcards, review scores and the study plan live in JARVIS's own database
+  on the laptop. Nothing is posted to Schoology or anywhere else.
+- **Making flashcards works after reading.** Cards are made from what JARVIS just read (a PDF, a photo,
+  a material), so saving them to a deck, and scoring a quiz, stay automatic after outside content. They
+  can only add cards to JARVIS's own decks; they can't send, delete or open anything.
+- **Deleting a deck asks.** By voice or text, `delete_deck` asks first. On the phone and the laptop,
+  Delete is the user's own click, and the page asks "This can't be undone" before it happens.
+- **Hints, not answers.** For homework, JARVIS explains the idea and gives the next step. It shows a full
+  worked answer only when the student asks it to check an answer of their own. It still won't write
+  graded work for them to hand in.
+- **The plan only reads.** The week plan and test countdown are made fresh from JARVIS's own copy of the
+  calendar each time they're shown.
+

@@ -1362,6 +1362,24 @@ class Api:
             return {"ok": True, "note": "Focus mode wasn't on."}
         return nudges.focus_stop(nudges.current.store)
 
+    def study(self) -> dict:
+        """Today's study blocks, the test countdown and the flashcard decks, for the Study card (study.py)."""
+        from .. import study
+        planner = self._ui.planner
+        if planner is None:
+            return {"blocks": [], "tests": [], "decks": []}
+        plan = study.week_plan(planner.s, days=1)
+        return {"blocks": plan[0]["blocks"] if plan else [], "tests": study.countdown(planner.s),
+                "decks": study.Study(planner.s).decks()}
+
+    def delete_deck(self, deck_id) -> dict:
+        """The user's own click on Delete (the page confirms first)."""
+        from .. import study
+        planner = self._ui.planner
+        if planner is None:
+            return {"ok": False, "error": "No calendar."}
+        return study.Study(planner.s).delete_deck(deck_id)
+
     def open_due(self, item_id: int) -> bool:
         rows = self._ui._lists.get("due", [])
         if 0 <= int(item_id) < len(rows) and str(rows[int(item_id)].get("url") or "").startswith("https://"):

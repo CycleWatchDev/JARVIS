@@ -34,6 +34,8 @@ SAFE_OWN = {
     "build_status", "stop_build",
     "focus", "focus_stop",  # only a timer (nudges.py); nudge_settings changes a setting, so it asks
     "look_at_attachment",   # only what the user attached themselves (attachments.py); no path argument
+    # study copilot (study.py): JARVIS's own flashcard decks and plan; delete_deck is left out, so it asks
+    "make_flashcards", "list_decks", "quiz_next", "quiz_answer", "study_plan",
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
 # paired phone). After outside content it still asks rather than being refused: it can only reach the
@@ -44,7 +46,8 @@ RUNS_CODE_OWN = {"build_project", "project_install"}
 # ...and the ones that only read, so they stay automatic even after reading outside content
 OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overview", "search",
             "get_item", "read_material", "recall", "system_status", "now", "connections",
-            "look_at_screen", "wait_for_user", "build_status", "look_at_attachment"}
+            "look_at_screen", "wait_for_user", "build_status", "look_at_attachment",
+            "list_decks", "quiz_next", "study_plan"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -52,7 +55,10 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
 OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "set_reminder",
                 "add_task", "snooze", "mark_done", "reopen", "focus", "focus_stop",
                 "point_on_screen",   # only draws marks that clicks pass through: fine after looking
-                "stop_build"}        # only stops a build
+                "stop_build",        # only stops a build
+                # flashcards are made FROM what was just read (a PDF, a photo, a material), so saving them
+                # to JARVIS's own decks and scoring a quiz stay automatic after outside content
+                "make_flashcards", "quiz_answer"}
 
 # JARVIS's own tools that send, but ask the user themselves after preparing the draft, so the user
 # hears exactly what will go out (send_text: Phone Link). Allowed to start untainted; refused outright

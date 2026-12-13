@@ -497,6 +497,8 @@ class Companion:
             return self.nudge_settings(req.get("key"), req.get("value"))
         if path == "/api/focus":
             return self.focus(req)
+        if path == "/api/study":
+            return self.study(req)
         return {"ok": False, "error": "Unknown request."}
 
     def poll(self, since=0, phone: dict | None = None, secure: bool = False) -> dict:
@@ -982,6 +984,7 @@ class Companion:
         if w and w.get("ok"):
             out["weather"] = {k: w.get(k) for k in ("temp", "high", "low", "units", "text", "icon", "place", "rain")}
         out["nudges"], out["focus"] = self._nudges_now()
+        out["study"], out["tests"] = self._study_now()
         return out
 
     # --- nudges and focus mode (nudges.py, stage 1.8) -------------------------------------------------
@@ -1042,6 +1045,47 @@ class Companion:
         if action == "stop":
             return nudges.focus_stop(store)
         return {"ok": True, **nudges.focus_state(store)}
+
+    # --- study copilot (study.py, stage 1.9) ----------------------------------------------------------
+    def _study_now(self) -> tuple[list, list]:
+        from . import study
+        store = self._store()
+        if store is None:
+            return [], []
+        try:
+            plan = study.week_plan(store, days=1)
+            blocks = [{"title": b["title"][:90], "minutes": b["minutes"], "why": b["why"][:90]}
+                      for b in (plan[0]["blocks"] if plan else [])[:4]]
+            tests = [{"title": t["title"][:90], "course": t["course"][:50], "when": t["when"],
+                      "days_left": t["days_left"]} for t in study.countdown(store)[:3]]
+            return blocks, tests
+        except Exception as exc:
+            log.warning("phone study plan unavailable (%s)", type(exc).__name__)
+            return [], []
+
+    def study(self, req: dict) -> dict:
+        """The phone's flashcards: decks, the next card, grading it, the week plan, deleting a deck (the
+        page confirms that first: it's the user's own click)."""
+        from . import study
+        store = self._store()
+        if store is None:
+            return {"ok": False, "error": "Flashcards need JARVIS's calendar on the laptop."}
+        st = study.Study(store)
+        action = str(req.get("action") or "decks")
+        if action == "decks":
+            return {"ok": True, "decks": st.decks()}
+        if action == "next":
+            return st.next_card(req.get("deck"))
+        if action == "grade":
+            return st.grade(req.get("id"), str(req.get("result") or ""))
+        if action == "plan":
+            return {"ok": True, "days": study.week_plan(store), "tests": study.countdown(store)}
+        if action == "delete":
+            r = st.delete_deck(req.get("deck"))
+            if r.get("ok"):
+                self._laptop_note("Phone: flashcard deck deleted")
+            return r
+        return {"ok": False, "error": "Unknown request."}
 
     # --- notifications (phone_push.py) ---------------------------------------------------------------
     def vapid(self):

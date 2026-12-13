@@ -410,6 +410,64 @@
     $("today").hidden = false;
     drawFocus(d.focus || { on: false });
     drawNudges(d.nudges || []);
+    drawStudyPlan(d.study || [], d.tests || []);
+  }
+
+  // ---------------------------------------------------------------- study copilot (stage 1.9)
+  function drawStudyPlan(blocks, tests) {
+    const sp = $("tStudy"); sp.textContent = ""; sp.hidden = !blocks.length;
+    if (blocks.length) {
+      sp.append(el("b", null, "📚 Study today"));
+      blocks.forEach((b) => sp.append(el("div", null, b.title + " · " + b.minutes + " min")));
+    }
+    const tt = $("tTests"); tt.textContent = ""; tt.hidden = !tests.length;
+    if (tests.length) {
+      tt.append(el("b", null, "⏳ Tests"));
+      tests.forEach((t) => tt.append(el("div", null, t.title + (t.course ? " (" + t.course + ")" : "") + " · " +
+        (t.days_left <= 0 ? "today" : t.days_left === 1 ? "tomorrow" : "in " + t.days_left + " days"))));
+    }
+  }
+  let reviewDeck = null, reviewCard = null;
+  function studyHint(t) { $("studyHint").textContent = t || ""; }
+  async function drawDecks() {
+    $("review").hidden = true; reviewDeck = null;
+    let r;
+    try { r = await api("/api/study", { action: "decks" }); } catch (e) { studyHint(e.message); return; }
+    const box = $("deckList"); box.textContent = ""; box.hidden = false;
+    if (!r.ok) { studyHint(r.error); return; }
+    studyHint(r.decks.length ? "" : "No decks yet. Send JARVIS your notes or a photo of a page and say “make flashcards from this”.");
+    r.decks.forEach((d) => {
+      const row = el("div", "due"), t = el("div", "t");
+      t.append(el("div", null, d.name), el("div", "c", d.cards + " cards · " + d.known + " known"));
+      const acts = el("div", "acts");
+      const go = el("button", "mini", d.due ? "Review " + d.due : "Nothing due"); go.type = "button"; go.disabled = !d.due;
+      go.onclick = () => reviewStart(d);
+      const del = el("button", "mini", "Delete"); del.type = "button";
+      del.onclick = async () => {
+        if (!confirm("Delete the deck “" + d.name + "” and its " + d.cards + " cards? This can't be undone.")) return;
+        try { const x = await api("/api/study", { action: "delete", deck: d.id }); flash(x.ok ? x.note : x.error); } catch (e) { flash(e.message); }
+        drawDecks();
+      };
+      acts.append(go, del); row.append(t, acts); box.append(row);
+    });
+  }
+  function reviewStart(d) { reviewDeck = d; $("deckList").hidden = true; $("review").hidden = false; nextCard(); }
+  async function nextCard() {
+    let c;
+    try { c = await api("/api/study", { action: "next", deck: reviewDeck.id }); } catch (e) { studyHint(e.message); return; }
+    if (!c.ok) { studyHint(c.error); return; }
+    $("rvDeck").textContent = c.deck;
+    if (c.done) { reviewCard = null; flash("All caught up on " + c.deck + "."); drawDecks(); return; }
+    reviewCard = c;
+    $("rvLeft").textContent = c.left + " left";
+    $("rvFront").textContent = c.front; $("rvAns").textContent = c.back;
+    $("rvAns").hidden = true; $("rvShowRow").hidden = false; $("rvGrade").hidden = true;
+  }
+  function showAnswer() { $("rvAns").hidden = false; $("rvShowRow").hidden = true; $("rvGrade").hidden = false; }
+  async function gradeCard(g) {
+    if (!reviewCard) return;
+    try { const r = await api("/api/study", { action: "grade", id: reviewCard.id, result: g }); if (!r.ok) studyHint(r.error); } catch (e) { studyHint(e.message); }
+    nextCard();
   }
 
   // ---------------------------------------------------------------- nudges and focus mode (stage 1.8)
@@ -605,15 +663,20 @@
     const shot = el("button", "chip", "🖥 Show me the screen"); shot.type = "button"; shot.onclick = screen; $("chips").append(shot);
     const ear = el("button", "chip", "👂 Hands-free"); ear.type = "button"; ear.id = "handsChip";
     ear.onclick = () => { if (hands) handsOff(); else handsOn(); }; $("chips").append(ear);
-    [["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"], ["🔔 Notifications", "notifyCard"]].forEach(([label, card]) => {
+    [["🃏 Flashcards", "studyCard"], ["🎛 Remote", "remoteCard"], ["📋 Clipboard", "clipCard"], ["🔔 Notifications", "notifyCard"]].forEach(([label, card]) => {
       const b = el("button", "chip", label); b.type = "button";
       b.onclick = () => {
         const c = $(card); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
-        if (!c.hidden) { c.scrollIntoView({ block: "nearest" }); if (card === "notifyCard") drawNotify(); }
+        if (!c.hidden) { c.scrollIntoView({ block: "nearest" }); if (card === "notifyCard") drawNotify(); if (card === "studyCard") drawDecks(); }
       };
       $("chips").append(b);
     });
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
+    const hw = el("button", "chip", "📚 Homework help"); hw.type = "button";
+    hw.onclick = () => { $("askIn").value = "Help me with this homework. Hints and the next step, not the answer."; $("pick").click(); };
+    $("chips").append(hw);
+    $("rvShow").onclick = showAnswer; $("rvDecks").onclick = drawDecks;
+    document.querySelectorAll("#rvGrade [data-g]").forEach((b) => { b.onclick = () => gradeCard(b.dataset.g); });
     $("clipSet").onclick = clipSet;
     $("shareOpen").onclick = () => { const c = $("shareCard"); c.hidden = !c.hidden; if (!c.hidden) c.scrollIntoView({ block: "nearest" }); };
     $("shareCopy").onclick = shareLink;
