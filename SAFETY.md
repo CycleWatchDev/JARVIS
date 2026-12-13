@@ -1,4 +1,46 @@
-# JARVIS safety review (Stage 8)
+# Is JARVIS safe? (a five-minute read)
+
+JARVIS is a voice assistant that runs on this laptop. It can read the school calendar, look at the
+screen, open apps, click and type, read email if you connect it, and send a text through your phone.
+That is a lot of reach, so it works under fixed rules that it cannot change.
+
+**What it does by itself.** Looking and reading (what's due, the screen, a web page), and harmless
+things you asked for: open an app, play music, start a focus timer.
+
+**What it always asks about first.** Anything that sends, posts, deletes, runs a command on the
+computer, or changes a file or a setting. It says exactly what it is about to do and waits for a
+spoken or clicked "yes". A "no" is final: it is told not to try another way. A text message is read
+back word for word before it goes.
+
+**What it never does.** Move money, buy, pay or trade. Type or read passwords, card numbers or
+sign-in codes. Hand out its private links and keys. And once it has read something from outside
+(a web page, an email, the screen), it refuses to send, delete or run commands for the rest of that
+request, so text hidden in a page can't make it act.
+
+**You can see everything.** Settings > **Safety** on the laptop (or 🛡 Safety on the phone) shows
+what JARVIS did today, what it asked, what you answered and what it refused, and why.
+
+**You can tighten it, area by area.** Email, files, web browsing, apps and the screen, phone and
+texts, and the calendar can each be set to *Normal*, *Ask once per session*, *Ask every time* or
+*Off*. These settings can only make JARVIS more careful, never less. Money and passwords are always
+off, with no switch. Only a person's own click changes them: JARVIS can't.
+
+**You can stop it instantly.** Press **Ctrl+Alt+.** (Cmd+Option+. on a Mac), tap **■ Stop** on the
+phone, press **Stop everything** in Settings > Safety, or say "Jarvis, stop everything". Whatever it
+was doing ends at once.
+
+**Privacy.** Everything it remembers stays on the laptop. The brain is Claude, signed in with the
+Claude app account; no extra API key or company server sits in between. The camera and gestures are
+off unless you switch them on, and camera pictures are never saved.
+
+**Its limits.** These rules are checked by over a thousand automated tests, but JARVIS is a student
+project, not a security product. It controls the real computer, so keep the "ask first" questions
+meaningful: read them before saying yes. The detailed review below lists every rule, the test that
+checks it, and the known limits.
+
+---
+
+# The detailed safety review (Stage 8 onwards)
 
 JARVIS can read your email, see your screen, click and type in any app, open files and run
 PowerShell. This page lists what it may do by itself, what it must ask you about first, and what it
@@ -398,3 +440,32 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - **"Check yourself" only looks.** It reads the microphone's state from the listening JARVIS (it never
   opens the microphone itself), the Claude sign-in status, the phone link and the last calendar sync. It
   changes no setting and never shows a calendar link or anything from settings.cfg.
+
+## Trust: area settings, the emergency stop, and the Safety dashboard (1.12)
+
+- **Area settings only tighten.** Six areas (email, files, web browsing, apps and the screen, phone and
+  texts, calendar) can each be Normal (the rules above), Ask once per session (the first automatic
+  action in that area asks; things that already ask still ask every time), Ask every time, or Off
+  (refused, and JARVIS says so). `trust.tighten` keeps the stricter of policy.py's answer and the
+  area's, so nothing that asks or is refused can become automatic; money, passwords, secrets and card
+  numbers stay refused in every setting. A "yes" counts toward "once" only when the area setting itself
+  asked, and the emergency stop or changing the setting forgets it (`jarvis/trust.py`,
+  `tests/test_trust.py`, including a test over every mode and many tool calls, before and after
+  outside content).
+- **Only the user changes them**, by a click in Settings > Safety or the phone's 🛡 Safety card. No
+  JARVIS tool can reach them (the one tool that changes a setting, nudge_settings, can't), checked by
+  test.
+- **The emergency stop** (Ctrl+Alt+. / Cmd+Option+., the phone's ■ Stop, the laptop button, or "Jarvis,
+  stop everything", which is recognised on the laptop and never sent to Claude) ends the brain's
+  request, builds, focus mode and speech, answers every question waiting on the phone "no", and is
+  written to the safety log.
+- **The Safety dashboard** shows today's actions: what JARVIS did by itself (kept a week, plumbing such
+  as waits left out), what it asked and your answers, refusals and stops. The history below it keeps
+  questions, refusals and stops.
+- **Phone link self-review.** A read-only review of the phone link (signatures, pairing, uploads,
+  push, page headers) found no way in without a phone's key. Fixed now: the paired phones' keys and the
+  phone link's push and HTTPS key files are treated like the calendar link (refused in any tool call,
+  hidden in logs), companion.json is readable only by you on a Mac, files sent from the phone get
+  Windows' "downloaded from the internet" mark so SmartScreen and Office's Protected View apply, and the
+  list of uploads waiting for a message is capped. Being fixed next: treating only the laptop's real
+  Tailscale address as Tailscale, an HTTPS-only switch, and pairing keys that change after first use.

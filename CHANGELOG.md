@@ -6,10 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 **Changing something?** Add a line under **Unreleased** that says what changed in plain words. When a new version comes out, that section gets its number and date, and GitHub uses it as the release notes.
 
-## [Unreleased]
+## [Unreleased] - Trust
+
+### Added
+- **Stop everything.** Press **Ctrl+Alt+.** (Cmd+Option+. on a Mac), tap **■ Stop** at the top of the phone page, press **Stop everything** in Settings > Safety, or say "Jarvis, stop everything". It ends JARVIS's answer, any build, focus mode and speech at once, and answers any question waiting on your phone "no". The words are recognised on the laptop and never sent to Claude.
+- **What JARVIS may do, area by area.** In Settings > Safety (or 🛡 Safety on the phone), email, files, web browsing, apps and the screen, phone and texts, and the calendar can each be set to Normal, Ask once per session, Ask every time, or Off. They can only make JARVIS more careful; money and passwords are always off. Only your own click changes them.
+- **The Safety dashboard** shows today: what JARVIS did by itself, what it asked, what you answered, what it refused, and any stops. The full history of questions and refusals is still below.
+- **SAFETY.md** starts with a five-minute, plain-language summary for parents.
 
 ### Changed
 - On the laptop, the **Computer** card (CPU, memory, network and the quick actions) is now at the top of the right-hand column, above **Due**.
+
+### Security
+- The paired phones' keys and the phone link's push and HTTPS key files are now private to JARVIS's own rules: refused in any tool call and hidden in logs. On a Mac, the file holding the phone keys is readable only by you.
+- Files sent from the phone get Windows' "downloaded from the internet" mark, so SmartScreen and Office's Protected View check them before they open.
+- The list of uploads waiting to go with a message is capped at 200.
 
 ## [1.11.0] - 2026-12-12 - Anyone can have a JARVIS
 

@@ -206,6 +206,19 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 90 | Turn on start at login, log out and back in. | JARVIS starts by itself as the app (its icon in the Dock, not Terminal). | |
 | 91 | When a newer release with installers is out: press **Update now** on the card, read it, and say yes, then Restart. | JARVIS closes, comes back on the new version within a few minutes, and says it's installed. macOS may ask for permissions again. | |
 
+## New in 1.12.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 92 | Open Settings > **Safety**. | A red **Stop everything** button at the top, then Today (five counts and a list), What JARVIS may do (six areas, all Normal), and History. | |
+| 93 | Ask "What's on my screen?", then reopen Settings > Safety. | Today shows what JARVIS did (for example looked at the screen) under **Did**. | |
+| 94 | Set **Web browsing** to **Off**, then ask "Search the web for today's weather." | JARVIS says web browsing is switched off in Safety settings and doesn't search. The refusal shows in Today. Set it back to Normal. | |
+| 95 | Set **Apps and the screen** to **Ask once**. Ask "What's on my screen?" twice. | The first time JARVIS asks first; the second time it doesn't. Set it back to Normal. | |
+| 96 | Start a long request ("Tell me a long story"), then press **Cmd+Option+.** while it talks. | JARVIS stops talking at once. (If nothing happens, macOS may need the Accessibility permission, like Cmd+Option+J.) | |
+| 97 | Start focus mode for 25 minutes, then say "Hey Jarvis, stop everything." | JARVIS says "Stopped everything." and the focus timer is gone on the laptop and the phone. | |
+| 98 | On the phone, tap **■ Stop** at the top. | The phone shows "Stopped everything." and the laptop shows "Your phone pressed Stop everything". | |
+| 99 | On the phone, open 🛡 **Safety** and set **Calendar** to **Ask every time**. Open Settings > Safety on the Mac. | The Mac shows Calendar as Always ask. Ask "What's due?": JARVIS asks first. Set it back to Normal. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the
