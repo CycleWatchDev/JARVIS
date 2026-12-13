@@ -245,6 +245,37 @@ These use the Mac app from the release page instead of the setup script. Quit an
 | 111 | Try to save a routine whose phrase is "stop everything". | It's refused: "That phrase is the emergency stop." | |
 | 112 | Delete Test on the laptop, then Homework time on the phone. | Each asks "Are you sure?" first; after yes they're gone from both. | |
 
+## New in 2.1.0: Canvas and Google Classroom
+
+You don't need a Canvas or Classroom account for most rows: the rows marked *(made-up link)* only check
+that the wrong things are refused. Use a real link only if the student's school uses that platform.
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 130 | Open Settings › **School**. | A School section shows buttons for Schoology, Canvas, Google Classroom and Other calendar, with short steps for where to find the link. Schoology is picked first. Anything already connected shows as a row ("Connected: calendar link") with **Remove**, and no link is shown. | |
+| 131 | Press **Canvas**. | The steps change to Canvas › Calendar › Calendar Feed, the box's hint shows a made-up instructure.com example, and an optional **Canvas access token** box appears below. | |
+| 132 | With **Schoology** picked, paste `https://yourschool.instructure.com/feeds/calendars/user_example.ics` *(made-up link)* and press Connect. | Refused: "That looks like a Canvas link, not Schoology." Nothing is saved. | |
+| 133 | With **Google Classroom** picked, paste `https://calendar.example.com/x.ics` *(made-up link)* and press Connect. | Refused: "That isn't a Google Calendar link…". | |
+| 134 | If the school uses Canvas: pick **Canvas**, paste the real Calendar Feed link, press Connect. | "Connected your Canvas calendar." Within a couple of minutes the Canvas homework shows on the School card with the class name (no [brackets] in the title). | |
+| 135 | If the school uses Google Classroom: pick **Google Classroom**, paste one class calendar's Secret address in iCal format. Repeat for a second class. | Each says "Connected your Google Classroom class." The row says "2 class calendars". The homework shows with each class's name. If Google Calendar has no secret address for the class, write that down: the school has switched it off. | |
+| 136 | Say "Hey Jarvis, what's due this week?" | The answer includes homework from every connected platform. | |
+| 137 | Open the phone page. | The Today card's due list includes Canvas / Classroom homework due today, with the class name. Plain events (like "Tutoring") aren't in the due list. | |
+| 138 | Press **Remove** on Google Classroom (or Canvas). | "Google Classroom removed from JARVIS." The row goes away and that platform's homework leaves the School card and the phone; the other platforms' homework stays. | |
+| 139 | Open **Setup steps** › Connect your calendar. | The same School picker shows there. | |
+| 140 | Run `python -m jarvis check` in Terminal. | Each connected calendar prints "OK, N items in range" (Canvas, "Classroom" plus six letters for each class). No link or token is printed. | |
+
+## New in 2.1.0: The sidebar and the chat box
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 141 | Open the JARVIS window. | The sidebar shows each group's name next to its icon: Messages, Memory, This computer, Camera & gestures, HUD, and Settings at the bottom, with Your phone above it. | |
+| 142 | Click **This computer**. | It opens in place to list Apps, Recent files, Downloads and Open windows; Apps is highlighted and the drawer opens on Apps. Click **Downloads**: the highlight and the drawer move to it. Click **This computer** again: the list folds and the drawer closes. | |
+| 143 | Type `gest` in **Find a page**, then press Return. | Only Camera & gestures › Gestures is left, and Return opens it. Esc clears the box. | |
+| 144 | Click the shrink button at the bottom left, then restart JARVIS. | The sidebar shows icons only, with names on hover, and stays that way after the restart. Click it again to bring the names back. | |
+| 145 | Make the window narrow (about 1100 points wide) and open **Settings**. | The sidebar switches to icons only so the chat stays usable; close Settings and the names come back. | |
+| 146 | Type a long message in the chat box (three or four lines' worth). | The words wrap onto new lines and the box grows; past 7 lines it scrolls. Shift+Return adds a line, Return sends, and the box goes back to one line. | |
+| 147 | On the phone page, type a long message. | It wraps and grows up to 5 lines, the 📎 and 🎙 buttons stay at the bottom, and the keyboard's send key sends. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

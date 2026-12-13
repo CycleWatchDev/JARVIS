@@ -1440,12 +1440,15 @@
     rep.append(repBtn);
     api().update_info().then((i) => { const t = upd.querySelector(".t2"); if (t && i) t.textContent = "JARVIS " + i.current; }).catch(() => {});
 
+    section(body, "School", "Schoology, Canvas or Google Classroom: homework from any of them shows in your morning brief, on the School card and on your phone.");
+    const schoolBox = el("div", "school-box"); body.append(schoolBox); drawSchool(schoolBox);
+
     section(body, "Nudges", "JARVIS speaks up once when something needs you. Each nudge has Done, Snooze and Not this kind.");
     toggleCtl(body, "nudge_late", "Late work", "Work that just went past its due time and isn't marked done.");
     toggleCtl(body, "nudge_tonight", "Due tonight", "After school, what's still due tonight.");
     toggleCtl(body, "nudge_new_work", "New work posted", "A new assignment or event on your school calendar.");
     toggleCtl(body, "nudge_grade", "Grades posted", "A new grade. Needs the Schoology API keys.");
-    toggleCtl(body, "nudge_announcement", "Announcements", "A new course announcement. Needs the Schoology API keys.");
+    toggleCtl(body, "nudge_announcement", "Announcements", "A new course announcement. Needs the Schoology API keys or a Canvas token.");
     const recap = toggleCtl(body, "evening_recap", "Evening recap", "What got done today, what's due tomorrow, and one idea for tonight.");
     const sel = el("select", "recap-time");
     [17, 18, 19, 20, 21, 22].flatMap((h) => [h + ":00", h + ":30"]).forEach((t) => {     // brief.RECAP_TIMES
@@ -2215,6 +2218,71 @@
     if (!n) { n = el("div", "t2 wrap setup-note"); box.prepend(n); }
     n.textContent = text; n.className = "t2 wrap setup-note" + (cls ? " " + cls : "");
   }
+  // ------------------------------------------------------------------ School: Schoology, Canvas, Google Classroom
+  // One box, used by Setup steps > Connect your calendar and by Settings > School. Pick the platform,
+  // see where its link is (with a made-up example), paste it. The link goes to settings.cfg only:
+  // it's never shown back (jarvis/sources/school.py, setup_wizard.connect_calendar).
+  async function drawSchool(box) {
+    box.textContent = "";
+    let info = null;
+    try { info = await within(api().school_sources(), 8000, null); } catch (e) { info = null; }
+    const platforms = (info && info.platforms) || [];
+    const have = (info && info.connected) || [];
+    have.forEach((c) => {
+      const r = settingRow(box, c.label, "Connected: " + c.how + ".");
+      const rm = el("button", "mini danger", "Remove");
+      rm.onclick = async () => {
+        rm.disabled = true;
+        const res = await api().school_forget(c.platform);
+        await drawSchool(box); setupNote(box, res.message, res.ok ? "good" : "bad");
+      };
+      r.append(rm);
+    });
+    box.append(el("div", "t2 wrap", "Which does your school use? Pick one, paste its calendar link, and do it again for any others. The link stays on this computer."));
+    const seg = el("div", "seg"); box.append(seg);
+    const how = el("ol", "t2 wrap"); box.append(how);
+    const inp = el("input", "setup-input"); inp.type = "password"; inp.autocomplete = "off"; inp.spellcheck = false;
+    const btn = el("button", "mini primary", "Connect");
+    box.append(inp, btn);
+    const tokRow = el("div"); box.append(tokRow);
+    let pick = "";
+    const choose = (p, b) => {
+      pick = p ? p.key : "";
+      seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      how.textContent = "";
+      (p ? p.steps : ["Paste any calendar's secret iCal address (Google Calendar, Outlook, Apple)."]).forEach((t) => how.append(el("li", null, t)));
+      inp.placeholder = p ? "Like " + p.example : "https://... or webcal://...";
+      tokRow.textContent = "";
+      if (pick === "canvas") canvasToken(tokRow, box);
+    };
+    platforms.forEach((p) => { const b = el("button", "", p.label); b.onclick = () => choose(p, b); seg.append(b); });
+    const other = el("button", "", "Other calendar"); other.onclick = () => choose(null, other); seg.append(other);
+    if (platforms.length) choose(platforms[0], seg.querySelector("button"));
+    btn.onclick = async () => {
+      btn.disabled = true; setupNote(box, "Checking the link...");
+      let r = null;
+      try { r = await within(api().setup_calendar(inp.value, pick || "other"), 45000, null); } catch (e) { r = null; }
+      btn.disabled = false;
+      if (!r) { setupNote(box, "That took too long. Check the internet and try again.", "bad"); return; }
+      if (r.ok) { inp.value = ""; await drawSchool(box); }
+      setupNote(box, r.message, r.ok ? "good" : "bad");
+    };
+  }
+  function canvasToken(row, box) {
+    row.append(el("div", "t2 wrap", "Optional: a Canvas access token lets JARVIS see what you've turned in and what's been graded. In Canvas: Account, Settings, New Access Token. Some schools turn this off; the calendar link works without it."));
+    const inp = el("input", "setup-input"); inp.type = "password"; inp.autocomplete = "off"; inp.spellcheck = false;
+    inp.placeholder = "Canvas access token";
+    const btn = el("button", "mini", "Save token");
+    btn.onclick = async () => {
+      btn.disabled = true;
+      let r = null;
+      try { r = await within(api().school_canvas_token(inp.value), 30000, null); } catch (e) { r = null; }
+      btn.disabled = false; inp.value = "";
+      setupNote(box, r ? r.message : "That took too long. Try again.", r && r.ok ? "good" : "bad");
+    };
+    row.append(inp, btn);
+  }
+
   let signInPoll = null;
   const SETUP_STEPS = {
     claude: async (box) => {
@@ -2277,22 +2345,7 @@
       const pb = el("div", "phone-box"); box.append(pb);
       drawPhone(pb);
     },
-    calendar: (box) => {
-      box.append(el("div", "t2 wrap", "Paste your calendar's private link. Schoology: Calendar > the export (iCal) button. Google Calendar: Settings > your calendar > Secret address in iCal format. The link stays on this computer."));
-      const inp = el("input", "setup-input"); inp.type = "password"; inp.placeholder = "https://... or webcal://...";
-      inp.autocomplete = "off"; inp.spellcheck = false;
-      const btn = el("button", "mini primary", "Connect");
-      btn.onclick = async () => {
-        btn.disabled = true; setupNote(box, "Checking the link...");
-        let r = null;
-        try { r = await within(api().setup_calendar(inp.value), 45000, null); } catch (e) { r = null; }
-        btn.disabled = false;
-        if (!r) { setupNote(box, "That took too long. Check the internet and try again.", "bad"); return; }
-        setupNote(box, r.message, r.ok ? "good" : "bad");
-        if (r.ok) inp.value = "";
-      };
-      box.append(inp, btn);
-    },
+    calendar: (box) => drawSchool(box),
     email: (box) => {
       box.append(el("div", "t2 wrap", "JARVIS reads and drafts email through the Gmail connection in your Claude app. First connect Gmail there (Claude app > Settings > Connectors), then press the button. JARVIS always asks before it sends anything."));
       const btn = el("button", "mini primary", "Use my Gmail");

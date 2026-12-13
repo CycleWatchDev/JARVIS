@@ -1,6 +1,14 @@
 """iCalendar (.ics) feeds: the Schoology calendar feed (works even when your
-school blocks API keys) and any other calendar you want JARVIS to see
-(Google Calendar "secret address in iCal format", Outlook, Apple, school site).
+school blocks API keys), the Canvas calendar feed, Google Classroom's class calendars,
+and any other calendar you want JARVIS to see (Google Calendar "secret address in
+iCal format", Outlook, Apple, school site).
+
+Each school platform marks homework differently, so parse_ics takes a platform:
+  schoology  the item's UID or URL says 'assignment'; the class is in the title (course_labels)
+  canvas     UID 'event-assignment-123' (or URL '#assignment_123'); the class is in [brackets]
+             at the end of the title
+  classroom  the item's description (or URL) links to classroom.google.com; the class is the
+             calendar's own name (X-WR-CALNAME), because Classroom makes one calendar per class
 """
 from __future__ import annotations
 
@@ -39,6 +47,29 @@ def _local_str(value, tz: ZoneInfo) -> tuple[str | None, bool]:
     if isinstance(value, date):
         return value.strftime("%Y-%m-%d"), True
     return None, False
+
+
+_BRACKET = re.compile(r"^(?P<rest>.*?)\s*\[(?P<course>[^\[\]]+)\]\s*$")
+_CANVAS_ASSIGNMENT = re.compile(r"event-assignment-|[#/_]assignments?[_/]\d", re.I)
+_CLASSROOM_LINK = re.compile(r"classroom\.google\.com/", re.I)
+_CLASSROOM_PREFIX = re.compile(r"^(?:assignment|quiz assignment|question|material)\s*:\s*", re.I)
+
+
+def canvas_item(summary: str, uid: str, url: str) -> tuple[str, str | None, str]:
+    """(kind, course, title) for a Canvas feed item: 'Lab report [Biology 9]' -> course 'Biology 9'."""
+    kind = "assignment" if _CANVAS_ASSIGNMENT.search(uid + " " + url) else "event"
+    m = _BRACKET.match(summary)
+    if m and m["rest"].strip():
+        return kind, m["course"].strip(), m["rest"].strip()
+    return kind, None, summary
+
+
+def classroom_item(summary: str, desc: str, url: str) -> tuple[str, str]:
+    """(kind, title) for a Google Classroom calendar item. Homework links back to Classroom in its
+    description; a plain event the teacher put on the class calendar doesn't."""
+    if _CLASSROOM_LINK.search(desc + " " + url):
+        return "assignment", _CLASSROOM_PREFIX.sub("", summary).strip() or summary
+    return "event", summary
 
 
 _PAREN = re.compile(r"^(?P<rest>.*?)\s*\((?P<course>[^()]+)\)\s*$")
@@ -85,7 +116,12 @@ def course_labels(summaries: list[str]) -> dict[str, tuple[str, str]]:
 
 
 def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool = False,
-              now: datetime | None = None, past_days: int = 45, future_days: int = 180) -> list[dict]:
+              now: datetime | None = None, past_days: int = 45, future_days: int = 180,
+              platform: str | None = None) -> list[dict]:
+    """platform: 'schoology', 'canvas', 'classroom' or None (any other calendar).
+    is_schoology=True is the older spelling of platform='schoology'."""
+    platform = platform or ("schoology" if is_schoology else None)
+    is_schoology = platform == "schoology"
     if icalendar is None:
         raise RuntimeError("pip install icalendar recurring-ical-events")
     tz = ZoneInfo(tz_name)
@@ -98,6 +134,8 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
     # learn course labels from the whole feed (not just the date window) so patterns repeat
     labels = course_labels([str(c.get("SUMMARY") or "") for c in cal.walk()
                             if c.name in ("VEVENT", "VTODO")]) if is_schoology else {}
+    # a Classroom calendar is one class: its own name is the course
+    cal_title = str(cal.get("X-WR-CALNAME") or "").strip()
     for comp in comps:
         summary = str(comp.get("SUMMARY") or "(untitled)")
         desc = str(comp.get("DESCRIPTION") or "")
@@ -118,6 +156,11 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
                 kind = "assignment"
             if summary in labels:
                 course, title = labels[summary]
+        elif platform == "canvas":
+            kind, course, title = canvas_item(summary, uid_raw, url)
+        elif platform == "classroom":
+            kind, title = classroom_item(summary, desc, url)
+            course = cal_title or None
         elif comp.name == "VTODO":
             kind = "assignment"
 
@@ -135,6 +178,7 @@ def parse_ics(raw: bytes, calendar_name: str, tz_name: str, is_schoology: bool =
             "all_day": int(all_day),
             "url": url or None,
             "status": "open",
-            "meta": {"calendar": calendar_name, "ical_uid": uid_raw, "original_title": summary},
+            "meta": {"calendar": calendar_name, "ical_uid": uid_raw, "original_title": summary,
+                     **({"platform": platform} if platform else {})},
         })
     return out

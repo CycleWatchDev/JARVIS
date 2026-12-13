@@ -66,7 +66,8 @@ def build_tools(cfg: Config, store: Store, client: SchoologyClient | None = None
             local += ":00"
         return store.local_to_utc(local, False)
 
-    @tool("sync_now", "Pull the latest from Schoology and all calendars right now.", {})
+    @tool("sync_now", "Pull the latest from the student's school (Schoology, Canvas or Google Classroom) "
+                       "and all calendars right now.", {})
     async def sync_now(args):
         rep = await asyncio.to_thread(sync_all, cfg, store, client)
         return _text(json.dumps(rep, indent=1, default=str))
@@ -490,7 +491,8 @@ def connections_tool(status: dict):
 
 # Private settings the Claude process and its tool servers never need. They'd otherwise be inherited
 # (the SDK copies os.environ), so a PowerShell `$env:SCHOOLOGY_ICAL_URL` could read the calendar link.
-HIDDEN_FROM_CLAUDE = ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC")
+HIDDEN_FROM_CLAUDE = ("SCHOOLOGY_ICAL_URL", "SCHOOLOGY_KEY", "SCHOOLOGY_SECRET", "EXTRA_ICAL", "NTFY_TOPIC",
+                      "CANVAS_ICAL_URL", "CANVAS_TOKEN", "CLASSROOM_ICAL")
 
 
 def build_options(cfg: Config, store: Store, client: SchoologyClient | None = None,

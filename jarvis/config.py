@@ -59,6 +59,12 @@ class Config:
     schoology_secret: str | None = None
     schoology_api_base: str = "https://api.schoology.com/v1"
     schoology_ical_url: str | None = None             # Account Settings > Share Your Schoology Calendar
+    # --- Canvas (see jarvis/sources/school.py) -------------------------------
+    canvas_ical_url: str | None = None                # Canvas > Calendar > Calendar Feed
+    canvas_token: str | None = None                   # optional: Account > Settings > New Access Token
+    canvas_domain: str | None = None                  # e.g. yourschool.instructure.com (from the feed if unset)
+    # --- Google Classroom: each class has its own Google Calendar ---------------
+    classroom_ical: list[str] = field(default_factory=list)   # each class calendar's secret iCal address
     # Any other calendars (Google "secret address in iCal format", Outlook, Apple, school site)
     extra_ical: dict[str, str] = field(default_factory=dict)
 
@@ -95,6 +101,12 @@ class Config:
     def has_api(self) -> bool:
         return bool(self.schoology_key and self.schoology_secret)
 
+    @property
+    def has_school(self) -> bool:
+        """Any school source at all: Schoology, Canvas or Google Classroom."""
+        return bool(self.has_api or self.schoology_ical_url or self.canvas_ical_url or self.canvas_token
+                    or self.classroom_ical)
+
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None) -> "Config":
         path = Path(env_file or os.environ.get("JARVIS_ENV_FILE") or default_env_path())
@@ -117,6 +129,11 @@ class Config:
             schoology_secret=e("SCHOOLOGY_SECRET") or None,
             schoology_api_base=e("SCHOOLOGY_API_BASE") or "https://api.schoology.com/v1",
             schoology_ical_url=e("SCHOOLOGY_ICAL_URL") or None,
+            canvas_ical_url=e("CANVAS_ICAL_URL") or None,
+            canvas_token=e("CANVAS_TOKEN") or None,
+            canvas_domain=(e("CANVAS_DOMAIN") or "").replace("https://", "").replace("http://", "").strip("/")
+            or None,
+            classroom_ical=_split(e("CLASSROOM_ICAL")),
             extra_ical=extra,
             timezone=e("JARVIS_TZ") or "America/Chicago",
             data_dir=Path(e("JARVIS_DATA_DIR") or Path.home() / ".jarvis").expanduser(),

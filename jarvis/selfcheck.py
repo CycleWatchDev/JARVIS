@@ -133,7 +133,8 @@ def _hours_ago(when: str | None, now: datetime) -> float | None:
 
 def check_calendar(cfg, last_sync: dict | None, now: datetime | None = None) -> Result:
     has = bool(cfg is not None and (getattr(cfg, "has_api", False) or getattr(cfg, "schoology_ical_url", None)
-                                    or getattr(cfg, "extra_ical", None)))
+                                    or getattr(cfg, "canvas_ical_url", None) or getattr(cfg, "canvas_token", None)
+                                    or getattr(cfg, "classroom_ical", None) or getattr(cfg, "extra_ical", None)))
     if not has:
         return Result("Calendar", None, "No school calendar is connected.",
                       "Open Settings > Setup steps and paste your calendar link.")

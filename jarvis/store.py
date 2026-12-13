@@ -3,7 +3,7 @@
 kind:   assignment | event | material | announcement | task (your own)
 status: open | submitted | graded | done | info
 status_source: who set the status. 'user' marks (done/snoozed) survive syncs,
-               except that Schoology saying 'graded' always wins.
+               except that Schoology (or Canvas) saying 'graded' always wins.
 """
 from __future__ import annotations
 
@@ -146,8 +146,11 @@ class Store:
                          str(it.get("max_points") or ""), json.dumps(it.get("meta") or {}), now, now))
                     stats["new"] += 1
             if source_prefix:
+                # this source exactly (or its own 'source:...' children), so syncing "ical:Calendar"
+                # never retires "ical:Calendar 2"'s items
                 cur = self.db.execute(
-                    "SELECT uid FROM items WHERE source LIKE ? AND removed=0", (source_prefix + "%",))
+                    "SELECT uid FROM items WHERE (source=? OR source LIKE ?) AND removed=0",
+                    (source_prefix, source_prefix + ":%"))
                 gone = [r["uid"] for r in cur.fetchall() if r["uid"] not in seen]
                 for uid in gone:
                     self.db.execute("UPDATE items SET removed=1 WHERE uid=?", (uid,))

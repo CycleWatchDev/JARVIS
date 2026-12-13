@@ -110,7 +110,11 @@ cp .env.example .env
 
 **2. Connect Claude.** Sign in once with Claude Code or the Claude app. JARVIS uses that login, not an API key.
 
-**3. Connect Schoology.** Use Option A if your school allows it. Otherwise use Option B.
+**3. Connect your school.** Schoology, Canvas and Google Classroom all work, and you can connect more than one. The easiest way is Settings › School in the app: pick your platform and paste its link. By hand:
+
+- **Canvas:** in Canvas, click Calendar, then *Calendar Feed* at the bottom right, and copy the link into `CANVAS_ICAL_URL`. Optional: a token from Account › Settings › *New Access Token* in `CANVAS_TOKEN` lets JARVIS see what you've turned in.
+- **Google Classroom:** every class has its own Google Calendar. In Google Calendar, go to Settings, click the class, and copy *Secret address in iCal format*. Put them in `CLASSROOM_ICAL`, comma-separated. Some schools turn the secret address off.
+- **Schoology:** use Option A if your school allows it. Otherwise use Option B.
 
 - **Option A: API key (complete).** While signed in to Schoology, open `https://<your-school>.schoology.com/api`. If you see a Consumer Key and Secret, copy them into `.env` along with `SCHOOLOGY_DOMAIN`. This gives JARVIS every course, folder, file, grade and submission.
 - **Option B: calendar feed (due dates only).** Use this if the `/api` page says you don't have access, because some districts turn it off for students. Go to your name, then Settings, then *Share Your Schoology Calendar*, click Enable, and copy the iCal link into `SCHOOLOGY_ICAL_URL`. The feed only works if your Schoology calendar has at least one entry. You'll get assignment and event dates but not materials or files.

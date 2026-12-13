@@ -68,20 +68,32 @@ def cmd_check(cfg: Config, store: Store) -> int:
             print(f"Schoology API: FAILED - {exc}")
     else:
         print(f"Schoology API: not configured (get keys at https://{cfg.schoology_domain}/api)")
-    feeds = ([("Schoology", cfg.schoology_ical_url)] if cfg.schoology_ical_url else []) + list(cfg.extra_ical.items())
-    from .sources.ical import fetch_ics, parse_ics
     from .privacy import explain_fetch_error
-    for name, url in feeds:
+    if getattr(cfg, "canvas_token", None):
+        from .sources import canvas_api
         try:
-            n = len(parse_ics(fetch_ics(url), name, cfg.timezone, is_schoology=(name == "Schoology")))
+            canvas_api.CanvasClient(canvas_api.domain_from(cfg) or "", cfg.canvas_token).me()
+            print("Canvas token: OK")
+        except Exception as exc:
+            ok = False
+            print(f"Canvas token: FAILED - {exc if isinstance(exc, canvas_api.CanvasError) else explain_fetch_error(exc)}")
+    from .sources.school import feeds as school_feeds
+    feeds = school_feeds(cfg)
+    from .sources.ical import fetch_ics, parse_ics
+    for feed in feeds:
+        name = feed.name
+        try:
+            n = len(parse_ics(fetch_ics(feed.url), feed.name, cfg.timezone, platform=feed.platform))
             print(f"Calendar '{name}': OK, {n} items in range"
-                  + (" (the calendar is empty: Schoology only shares a feed once it has entries)" if not n else ""))
+                  + (" (the calendar is empty: Schoology only shares a feed once it has entries)"
+                     if not n and feed.platform == "schoology" else ""))
         except Exception as exc:
             ok = False
             print(f"Calendar '{name}': FAILED - {explain_fetch_error(exc)}")
-    if not cfg.has_api and not feeds:
+    if not cfg.has_school and not feeds:
         ok = False
-        print("Nothing configured yet. Fill in .env (see README).")
+        print("No school connected yet. Run Setup, or paste your Schoology, Canvas or Google Classroom "
+              "calendar link in Settings > School.")
     return 0 if ok else 1
 
 

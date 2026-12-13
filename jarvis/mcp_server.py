@@ -18,9 +18,10 @@ except ImportError:  # mcp 1.x
 
 
 INSTRUCTIONS = (
-    "School tools for the student: Schoology courses, assignments, materials, grades and calendars. "
+    "School tools for the student: courses, assignments, materials, grades and calendars from Schoology, "
+    "Canvas or Google Classroom. "
     "Always use these tools before stating due dates or grades; never guess. Item ids look like "
-    "'sgy:assignment:123'. Read-only in Schoology: it cannot submit or post anything."
+    "'sgy:assignment:123' or 'canvas:assignment:45'. Read-only: it cannot submit or post anything."
 )
 
 
