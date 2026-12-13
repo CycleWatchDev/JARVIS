@@ -39,7 +39,7 @@ def test_the_new_layout():
     assert "log" not in gs and '"activity"' not in JS.split("const PANELS = [")[1].split("];")[0]
     assert [t for t, _ in gs["camera"][3]] == ["presence", "gestures"]           # camera and gestures together
     assert [t for t, _ in gs["hud"][3]] == ["hud"]
-    assert [t for t, _ in gs["settings"][3]] == ["settings", "voice", "safety"]
+    assert [t for t, _ in gs["settings"][3]] == ["settings", "voice", "safety", "routines"]   # routines: 1.13
 
 
 def test_the_sidebar_is_short():

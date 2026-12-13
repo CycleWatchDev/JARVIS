@@ -41,6 +41,7 @@
     memory: '<path d="M9.5 4A3 3 0 0 0 6.5 7v.3A3 3 0 0 0 4.5 10.2a3 3 0 0 0 .9 4.6A3 3 0 0 0 9 19a2.7 2.7 0 0 0 3-1.2V6a2.2 2.2 0 0 0-2.5-2z"/><path d="M14.5 4A3 3 0 0 1 17.5 7v.3a3 3 0 0 1 2 2.9 3 3 0 0 1-.9 4.6A3 3 0 0 1 15 19a2.7 2.7 0 0 1-3-1.2"/>',
     projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 16h5"/>',
     backup: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/>',
+    routines: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
@@ -54,6 +55,7 @@
     ["presence", "Presence", "The camera: welcome back and auto-lock"],
     ["gestures", "Gestures", "Control the laptop with your hand"],
     ["safety", "Safety", "Stop everything, what JARVIS did today, and what it may do"],
+    ["routines", "Routines", "When something happens, JARVIS does a few things for you"],
     ["apps", "Apps", "Every app on this laptop"],
     ["files", "Recent files", ""],
     ["downloads", "Downloads", ""],
@@ -74,7 +76,7 @@
     ["computer", "This computer", "apps", [["apps", "Apps"], ["files", "Files"], ["downloads", "Downloads"], ["windows", "Windows"]]],
     ["camera", "Camera & gestures", "gestures", [["presence", "Camera"], ["gestures", "Gestures"]]],
     ["hud", "HUD", "hud", [["hud", "HUD"]]],
-    ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["safety", "Safety"]]],
+    ["settings", "Settings", "settings", [["settings", "General"], ["voice", "Voice"], ["safety", "Safety"], ["routines", "Routines"]]],
   ];
   const groupOf = (k) => GROUPS.find((g) => g[3].some((t) => t[0] === k)) || null;
   const lastTab = {};
@@ -645,7 +647,7 @@
     const d = panelData || {};
     const items = d.items || [], sum = d.summary || {}, today = d.today || { counts: {}, items: [] };
     const TAG = { refused: ["Refused", "bad"], approved: ["You said yes", "ok"], declined: ["You said no", "warn"],
-                  allowed: ["Did", "did"], stopped: ["Stopped", "bad"] };
+                  allowed: ["Did", "did"], stopped: ["Stopped", "bad"], routine: ["Routine", "did"] };
     if (d.error) { body.append(el("div", "empty", d.error)); return; }
 
     // the emergency stop
@@ -1779,6 +1781,202 @@
         };
         f.append(note, due, go, file, del);
         box.append(f);
+      });
+    },
+  };
+
+  // Settings › Routines (jarvis/routines.py, 1.13): "when X happens, JARVIS does Y", set up with clicks.
+  // Every change here is your own click; JARVIS has no way to make or change a routine itself.
+  const RT_DAY_PRESETS = [["Every day", [0, 1, 2, 3, 4, 5, 6]], ["Weekdays", [0, 1, 2, 3, 4]], ["Weekends", [5, 6]]];
+  const RT_DUE = [["today", "today"], ["tonight", "tonight"], ["tomorrow", "tomorrow"]];
+  function rtSelect(options, value) {
+    const s = el("select", "slim rt-sel");
+    options.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; o.selected = v === value; s.append(o); });
+    return s;
+  }
+  function rtInput(value, placeholder, max) {
+    const i = el("input", "slim"); i.value = value == null ? "" : value; i.placeholder = placeholder || ""; if (max) i.maxLength = max; return i;
+  }
+  function rtStepFields(box, s) {
+    box.textContent = "";
+    const k = s.kind;
+    if (k === "say" || k === "phone_note") {
+      const i = rtInput(s.text, k === "say" ? "What JARVIS says out loud" : "The note for your phone", 200);
+      i.oninput = () => { s.text = i.value; }; box.append(i);
+    } else if (k === "due") {
+      const sel = rtSelect(RT_DUE, s.when || "today"); s.when = sel.value;
+      sel.onchange = () => { s.when = sel.value; }; box.append(sel);
+    } else if (k === "open_app") {
+      const i = rtInput(s.target, "An app, file or folder, e.g. notepad or spotify:", 200);
+      i.oninput = () => { s.target = i.value; }; box.append(i);
+    } else if (k === "open_link") {
+      const i = rtInput(s.url, "A web address, e.g. https://example.com", 500);
+      i.oninput = () => { s.url = i.value; }; box.append(i);
+    } else if (k === "focus") {
+      const m = rtInput(s.minutes || 25, "Minutes"); m.type = "number"; m.min = 5; m.max = 180; m.style.flex = "none"; m.style.width = "80px";
+      const sub = rtInput(s.subject, "On what (optional)", 60);
+      s.minutes = Number(m.value) || 25;
+      m.oninput = () => { s.minutes = Number(m.value) || 0; }; sub.oninput = () => { s.subject = sub.value; };
+      box.append(m, el("span", "t2", "minutes"), sub);
+    } else if (k === "music") {
+      const i = rtInput(s.query, "A YouTube search, or leave empty to press play", 100);
+      i.oninput = () => { s.query = i.value; }; box.append(i);
+    } else if (k === "ask") {
+      const i = rtInput(s.task, "Ask JARVIS to… (it asks first before anything risky)", 300);
+      i.oninput = () => { s.task = i.value; }; box.append(i);
+    } else {
+      box.append(el("span", "t2", "Nothing to fill in."));
+    }
+  }
+  function rtEditor(body, d, start, reload) {
+    const r = JSON.parse(JSON.stringify(start || { name: "", trigger: { kind: "time", time: "15:30", days: [0, 1, 2, 3, 4] }, steps: [{ kind: "say", text: "" }] }));
+    const box = panelBox(body, start && start.id ? "Edit “" + start.name + "”" : "New routine", "A routine runs a few steps when something happens. Steps that need your yes still ask (here, or on your phone when you're using it); if nobody answers, they're skipped.");
+    box.classList.add("rt-editor");
+    const line = (label) => { const w = el("div", "rt-line"); w.append(el("div", "rt-label", label)); box.append(w); return w; };
+    const nm = rtInput(r.name, "Its name, e.g. After school", 40); nm.oninput = () => { r.name = nm.value; };
+    line("Name").append(nm);
+    const when = line("When");
+    const kinds = rtSelect(d.triggers || [], r.trigger.kind);
+    const tbox = el("div", "rt-fields");
+    when.append(kinds, tbox);
+    const drawTrigger = () => {
+      tbox.textContent = "";
+      const t = r.trigger;
+      if (t.kind === "time") {
+        if (!t.time) t.time = "15:30";
+        if (!Array.isArray(t.days) || !t.days.length) t.days = [0, 1, 2, 3, 4];
+        const tm = el("input", "slim"); tm.type = "time"; tm.value = t.time; tm.style.flex = "none"; tm.style.width = "120px";
+        tm.oninput = () => { t.time = tm.value; };
+        const days = el("div", "seg rt-days");
+        const drawDays = () => {
+          days.textContent = "";
+          (d.days || []).forEach((name, i) => {
+            const b = el("button", t.days.includes(i) ? "on" : "", name); b.type = "button";
+            b.onclick = () => { t.days = t.days.includes(i) ? t.days.filter((x) => x !== i) : t.days.concat([i]).sort(); drawDays(); };
+            days.append(b);
+          });
+          RT_DAY_PRESETS.forEach(([label, list]) => {
+            const b = el("button", "rt-preset", label); b.type = "button";
+            b.onclick = () => { t.days = list.slice(); drawDays(); };
+            days.append(b);
+          });
+        };
+        drawDays();
+        tbox.append(tm, days);
+      } else if (t.kind === "phrase") {
+        const i = rtInput(t.phrase, "homework time", 60); i.oninput = () => { t.phrase = i.value; };
+        tbox.append(el("span", "t2", "Say or type “Jarvis,”"), i);
+      } else if (t.kind === "calendar") {
+        const sel = rtSelect(d.events || [], t.event || "new_work"); t.event = sel.value;
+        sel.onchange = () => { t.event = sel.value; }; tbox.append(sel);
+      } else {
+        tbox.append(el("span", "t2", "Each time JARVIS starts, after it says hello."));
+      }
+    };
+    kinds.onchange = () => { r.trigger = { kind: kinds.value }; drawTrigger(); };
+    drawTrigger();
+    const stepsLine = line("Steps");
+    const list = el("div", "rt-steps"); stepsLine.append(list);
+    const drawSteps = () => {
+      list.textContent = "";
+      r.steps.forEach((s, idx) => {
+        const row = el("div", "rt-step");
+        const sel = rtSelect(d.kinds || [], s.kind);
+        const fields = el("div", "rt-fields");
+        sel.onchange = () => { r.steps[idx] = { kind: sel.value }; drawSteps(); };
+        const up = el("button", "mini", "↑"); up.type = "button"; up.title = "Move up"; up.disabled = idx === 0;
+        up.onclick = () => { [r.steps[idx - 1], r.steps[idx]] = [r.steps[idx], r.steps[idx - 1]]; drawSteps(); };
+        const rm = el("button", "mini danger", "Remove"); rm.type = "button"; rm.disabled = r.steps.length < 2;
+        rm.onclick = () => { r.steps.splice(idx, 1); drawSteps(); };
+        row.append(el("span", "rt-n", String(idx + 1)), sel, fields, up, rm);
+        rtStepFields(fields, s);
+        list.append(row);
+      });
+      const add = el("button", "mini", "+ Add a step"); add.type = "button"; add.disabled = r.steps.length >= (d.max_steps || 8);
+      add.onclick = () => { r.steps.push({ kind: "say", text: "" }); drawSteps(); };
+      list.append(add);
+    };
+    drawSteps();
+    const acts = el("div", "rt-acts");
+    const save = el("button", "mini primary", start && start.id ? "Save changes" : "Save routine"); save.type = "button";
+    const cancel = el("button", "mini", "Cancel"); cancel.type = "button";
+    save.onclick = async () => {
+      const res = await api().routine_save(r);
+      if (!res || !res.ok) { toast((res && res.error) || "Couldn't save that"); return; }
+      toast("Saved “" + res.routine.name + "”."); rtEditing = null; reload();
+    };
+    cancel.onclick = () => { rtEditing = null; reload(false); };
+    acts.append(save, cancel); box.append(acts);
+    box.scrollIntoView({ block: "nearest" });
+  }
+  let rtEditing = null, rtPoll = null;
+  FEATURE_PAGES.routines = {
+    load: () => api().routines_list(),
+    render(body, d) {
+      d = d || {};
+      const reload = async (fetch = true) => { if (fetch) panelData = await api().routines_list(); if (panel === "routines") renderPanel(); };
+      body.append(el("div", "hint-text", "When something happens, JARVIS does a few things for you: at a time, when you say a phrase, when JARVIS starts, or when your school calendar changes. A routine can never do more than you could by asking: anything that needs your yes still asks, and if nobody answers it's skipped. Stop everything ends a running routine. Every run shows on the Safety page."));
+      if (d.error) { body.append(el("div", "empty", d.error)); return; }
+      const run = (d.running || {}).running;
+      if (run) {
+        const bar = el("div", "rt-running");
+        bar.append(el("span", null, `Running “${run.name}”: step ${run.step || 1} of ${run.of}`));
+        const st = el("button", "mini danger", "■ Stop everything"); st.type = "button";
+        st.onclick = async () => { await api().stop_all(); toast("Stopped everything"); reload(); };
+        bar.append(st); body.append(bar);
+      }
+      clearTimeout(rtPoll);
+      if (run || (d.running || {}).queued) rtPoll = setTimeout(() => { if (panel === "routines" && rtEditing == null) reload(); }, 2000);
+      const top = el("div", "rt-acts");
+      const nb = el("button", "mini primary", "+ New routine"); nb.type = "button";
+      nb.onclick = () => { rtEditing = "new"; reload(false); };
+      top.append(nb); body.append(top);
+      if (rtEditing === "new") rtEditor(body, d, null, reload);
+      const mine = d.routines || [];
+      section(body, "Your routines", mine.length ? "" : "None yet. Switch on a ready-made one below, or make your own.");
+      mine.forEach((r) => {
+        if (rtEditing === r.id) { rtEditor(body, d, r, reload); return; }
+        const box = panelBox(body, r.name, r.when + (r.enabled ? "" : " · switched off"));
+        box.classList.toggle("rt-off", !r.enabled);
+        r.steps.forEach((s, i) => {
+          const row = el("div", "rt-show");
+          row.append(el("span", "rt-n", String(i + 1)), el("span", "rt-t", s.text));
+          if (s.note) row.append(el("span", "chip" + (s.note.startsWith("Won't") ? " stopped" : ""), s.note));
+          box.append(row);
+        });
+        if (r.last_run) box.append(el("div", "section-note", "Last run " + ago(Date.parse(r.last_run) / 1000) + " ago: " + r.last_result));
+        const acts = el("div", "rt-acts");
+        const seg = el("div", "seg");
+        [[true, "On"], [false, "Off"]].forEach(([v, t]) => {
+          const b = el("button", r.enabled === v ? "on" : "", t); b.type = "button";
+          b.onclick = async () => { const res = await api().routine_enable(r.id, v); if (!res.ok) { toast(res.error); return; } toast(`“${r.name}” switched ${v ? "on" : "off"}.`); reload(); };
+          seg.append(b);
+        });
+        const go = el("button", "mini primary", "Run now"); go.type = "button";
+        go.onclick = async () => { const res = await api().routine_run(r.id); toast(res.ok ? res.note : res.error); reload(); };
+        const dry = el("button", "mini", "Dry run"); dry.type = "button"; dry.title = "What each step would do. Nothing is done.";
+        dry.onclick = async () => {
+          const res = await api().routine_dry_run(r.id);
+          if (!res.ok) { toast(res.error); return; }
+          await confirmBox("Dry run: " + res.name, res.when + "\n\n" + res.steps.map((s, i) => `${i + 1}. ${s.text}: ${s.will}`).join("\n") + "\n\nNothing was done.", "OK");
+        };
+        const ed = el("button", "mini", "Edit"); ed.type = "button";
+        ed.onclick = () => { rtEditing = r.id; reload(false); };
+        const del = el("button", "mini danger", "Delete"); del.type = "button";
+        del.onclick = async () => {
+          if (!(await confirmBox("Delete “" + r.name + "”?", "Are you sure? This routine and its steps go. This can't be undone.", "Delete"))) return;
+          const res = await api().routine_delete(r.id, true);
+          if (!res.ok) { toast(res.error); return; }
+          toast("Deleted “" + r.name + "”."); reload();
+        };
+        acts.append(seg, go, dry, ed, del); box.append(acts);
+      });
+      section(body, "Ready-made routines", "Switch one on, then edit it to make it yours.");
+      (d.templates || []).forEach((t) => {
+        const row = settingRow(body, t.name, t.about);
+        const b = el("button", "mini" + (t.added ? "" : " primary"), t.added ? "Added" : "Switch on"); b.type = "button"; b.disabled = !!t.added;
+        b.onclick = async () => { const res = await api().routine_template(t.key); if (!res.ok) { toast(res.error); return; } toast(res.note || `“${t.name}” is on.`); reload(); };
+        row.append(b);
       });
     },
   };

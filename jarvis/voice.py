@@ -1262,6 +1262,13 @@ async def converse(jarvis, speaker: Speaker, ears: Ears, hud=None, typed: "queue
             speaker.say(reply)
             set_hud("idle")
             return True
+        from . import routines
+        said = routines.heard(text)                   # "Jarvis, homework time": a routine's phrase (1.13)
+        if said is not None:
+            print(f"\nYou: {text}")
+            speaker.say(said)
+            set_hud("idle")
+            return True
         if on_command is None:
             return False
         try:

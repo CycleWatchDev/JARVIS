@@ -131,6 +131,11 @@ class Daemon:
         from .quiet import quiet_now
         self.nudges = nudges.Nudges(store, prefs, notifier, quiet=lambda local: quiet_now(cfg, local))
         nudges.install(self.nudges)
+        # routines (1.13): time triggers on this tick, calendar triggers from the nudges' own detector
+        from . import routines
+        self.routines = routines.Scheduler(store, notifier, quiet=lambda: in_quiet_hours(cfg, utcnow().astimezone(store.tz)))
+        self.nudges.listen(lambda kind, found: self.routines.calendar(kind, found))
+        routines.install(self.routines)
         self._stop = threading.Event()
         self._sync_lock = threading.Lock()
 
@@ -182,6 +187,10 @@ class Daemon:
             self._maybe_recap(now, quiet)
         except Exception:
             log.exception("evening recap failed")
+        try:
+            self.routines.tick(now)               # routines at a time of day (routines.py, 1.13)
+        except Exception:
+            log.exception("routines failed")
 
     def _pref(self, key: str, default=None):
         v = self.prefs.get(key) if self.prefs is not None else None
