@@ -35,6 +35,14 @@ def no_firewall_lookups(monkeypatch):
 
 
 @pytest.fixture
+def tailnet(monkeypatch):
+    """As if this laptop's own Tailscale address were 100.101.102.1 (never the real tailscale command)."""
+    monkeypatch.setattr(companion, "_ask_tailscale_ip", lambda: "100.101.102.1")
+    monkeypatch.setattr(companion, "_ts_ip", (0.0, ""))
+    return "100.101.102.1"
+
+
+@pytest.fixture
 def addrs(monkeypatch):
     monkeypatch.setattr(companion, "addresses", lambda: [("Home Wi-Fi", "192.168.1.23")])
 
@@ -62,17 +70,26 @@ def headers(dev, key, path, body, ts, count):
 @pytest.mark.parametrize("ip,kind", [
     ("127.0.0.1", "local"), ("::1", "local"), ("192.168.1.40", "lan"), ("10.0.0.5", "lan"),
     ("172.16.3.4", "lan"), ("172.31.255.1", "lan"), ("::ffff:192.168.1.40", "lan"),
-    ("100.101.102.103", "tailscale"), ("172.32.0.1", ""), ("8.8.8.8", ""), ("169.254.1.1", ""),
+    ("100.101.102.103", ""), ("172.32.0.1", ""), ("8.8.8.8", ""), ("169.254.1.1", ""),
     ("2001:4860::1", ""), ("not an ip", ""), ("", ""),
 ])
 def test_only_your_own_network(ip, kind):
     assert client_kind(ip) == kind
 
 
-def test_wifi_needs_a_home_network_but_tailscale_doesnt(tmp_path):
+def test_a_100_address_is_tailscale_only_on_the_laptops_own_tailscale_address(tailnet):
+    assert client_kind("100.101.102.103", tailnet) == "tailscale"
+    assert client_kind("100.101.102.103", "::ffff:" + tailnet) == "tailscale"
+    assert client_kind("100.101.102.103", "100.70.0.5") == ""         # a hotspot's carrier-grade NAT
+    assert client_kind("100.101.102.103", "192.168.1.23") == ""
+    assert client_kind("100.101.102.103") == ""
+
+
+def test_wifi_needs_a_home_network_but_tailscale_doesnt(tmp_path, tailnet):
     c, _ = make(tmp_path)
     assert "home" in c.check_client("192.168.1.40")
-    assert c.check_client("100.101.102.103") == "" and c.check_client("127.0.0.1") == ""
+    assert c.check_client("100.101.102.103", tailnet) == "" and c.check_client("127.0.0.1") == ""
+    assert "own network" in c.check_client("100.101.102.103", "100.70.0.5")
     assert "own network" in c.check_client("8.8.8.8")
     assert c.allow_network()["ok"] and c.on_home_network()
     assert c.check_client("192.168.1.40") == ""
@@ -102,7 +119,8 @@ def test_pairing_makes_a_key_only_the_phone_sees(tmp_path, addrs):
     dev, key = creds(c)
     assert len(base64.urlsafe_b64decode(key + "=")) == 32
     shown = c.devices()
-    assert shown == [{"id": dev, "name": "Phone 1", "added": shown[0]["added"], "last": 0, "pending": True}]
+    assert shown == [{"id": dev, "name": "Phone 1", "added": shown[0]["added"], "last": 0, "pending": True,
+                      "ip": "", "via": ""}]
     assert key not in json.dumps(shown)
     assert key in (tmp_path / "companion.json").read_text()      # the laptop keeps it to check signatures
 
@@ -151,7 +169,7 @@ def test_a_signed_request_is_accepted_and_pairs_the_phone(tmp_path, addrs):
     dev, key = creds(c)
     body = b'{"text": "hi"}'
     phone, status, why = c.verify("/api/send", body, headers(dev, key, "/api/send", body, clock.t, 5))
-    assert phone == {"id": dev, "name": "Phone 1"} and status == 200 and why == ""
+    assert phone == {"id": dev, "name": "Phone 1", "fresh": True, "tls": False} and status == 200 and why == ""
     assert c.devices()[0]["pending"] is False
     clock.t += companion.PAIR_MINUTES * 60 + 1
     assert c.devices()                               # paired phones don't expire
@@ -417,7 +435,9 @@ def test_settings_turns_the_server_on_and_off(tmp_path):
 def test_the_phone_page_signs_and_never_uses_innerhtml():
     js = (WEB / "companion.js").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "eval(" not in js and "crypto.subtle" not in js
-    assert "X-Jarvis-Sig" in js and "replaceState" not in js           # the home-screen copy needs the key in its link
+    assert "X-Jarvis-Sig" in js
+    # the home-screen copy needs a key in its link: the address keeps one, but only the current key
+    assert "history.replaceState" in js and "function linkKey()" in js
     html = (WEB / "companion.html").read_text(encoding="utf-8")
     assert '<script src="companion.js"></script>' in html and "<script>" not in html
 
@@ -435,10 +455,16 @@ def test_the_firewall_rule_is_narrow():
     cmd = firewall_command(47300)
     assert cmd.startswith("/c netsh advfirewall firewall delete rule name=" + FIREWALL_RULE)
     adds = cmd.split(" & ")[1:]
+    assert len(adds) == 1 and adds[0].endswith("profile=private remoteip=localsubnet")    # no Tailscale: home only
+    cmd = firewall_command(47300, "100.101.102.1")
+    adds = cmd.split(" & ")[1:]
     assert len(adds) == 2 and all("dir=in action=allow protocol=TCP localport=47300" in a for a in adds)
     assert adds[0].endswith("profile=private remoteip=localsubnet")       # home networks only
-    assert adds[1].endswith("profile=any remoteip=100.64.0.0/10")         # Tailscale
+    # Tailscale: only to the laptop's own Tailscale address, not any 100.x address (hotspots use those)
+    assert adds[1].endswith("profile=any localip=100.101.102.1 remoteip=100.64.0.0/10")
     assert "program=" not in cmd and "localport=any" not in cmd
+    for bad in ("100.1.2.3 & calc", "8.8.8.8", "localip=any"):            # never anything but a Tailscale address
+        assert firewall_command(47300, bad).count(" & ") == 1
 
 
 def test_firewall_state_off_windows_and_allow_needs_windows(monkeypatch):
@@ -464,7 +490,7 @@ def test_the_phone_box_brief_counts_only_paired_phones(tmp_path, addrs):
 
 
 # --- a laptop on a Wi-Fi network that isn't marked as home -----------------------------------------
-def test_a_phone_turned_away_is_flagged_on_the_laptop(tmp_path):
+def test_a_phone_turned_away_is_flagged_on_the_laptop(tmp_path, tailnet):
     c, clock = make(tmp_path, net=("wifi:Other", "Other"))
     assert not c.blocked()
     assert c.check_client("192.168.4.20") == companion.NOT_HOME
@@ -474,12 +500,12 @@ def test_a_phone_turned_away_is_flagged_on_the_laptop(tmp_path):
     c.check_client("192.168.4.20")
     c.allow_network()
     assert not c.blocked()                                   # marked as home: nothing to fix
-    assert c.check_client("100.101.1.2") == "" and c.check_client("8.8.8.8")
+    assert c.check_client("100.101.1.2", tailnet) == "" and c.check_client("8.8.8.8")
 
 
 def test_the_page_opens_but_the_api_waits_for_a_home_network(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_PHONE_PORT", str(free_port()))
-    monkeypatch.setattr(companion, "client_kind", lambda ip: "lan")    # as if from a phone on the Wi-Fi
+    monkeypatch.setattr(companion, "client_kind", lambda ip, local="": "lan")    # as if from a phone on the Wi-Fi
     c = Companion(tmp_path, network=lambda: ("wifi:Other", "Other"))
     assert c.start()
     base = f"http://127.0.0.1:{companion.port()}"
@@ -499,7 +525,7 @@ def test_the_page_opens_but_the_api_waits_for_a_home_network(tmp_path, monkeypat
 
 def test_the_page_refuses_the_internet(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_PHONE_PORT", str(free_port()))
-    monkeypatch.setattr(companion, "client_kind", lambda ip: "")
+    monkeypatch.setattr(companion, "client_kind", lambda ip, local="": "")
     c = Companion(tmp_path, network=lambda: HOME)
     c.allow_network()
     assert c.start()

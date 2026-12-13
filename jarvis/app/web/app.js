@@ -898,10 +898,13 @@
       b.onclick = async () => drawPhone(box, await api().phone_allow_network());
       here.append(b);
     }
-    if (info.firewall === "missing") {
-      const fw = settingRow(box, "Phone can't connect?", "Windows' firewall may be blocking it. This adds one rule: phones on your home networks "
-        + "and Tailscale may reach JARVIS's phone page, nothing else. Windows asks you first.");
-      const b = el("button", "mini", "Allow");
+    if (info.firewall === "missing" || info.firewall === "update") {
+      const fw = info.firewall === "update"
+        ? settingRow(box, "Update the firewall rule", "JARVIS's firewall rule still lets in any 100.x address, which some hotel, school and "
+          + "hotspot networks use too. This narrows it to phones reaching this laptop's own Tailscale address. Windows asks you first.")
+        : settingRow(box, "Phone can't connect?", "Windows' firewall may be blocking it. This adds one rule: phones on your home networks "
+          + "and Tailscale may reach JARVIS's phone page, nothing else. Windows asks you first.");
+      const b = el("button", "mini", info.firewall === "update" ? "Update" : "Allow");
       b.onclick = async () => {
         const r = await api().phone_firewall();
         if (r && r.error) toast(r.error);
@@ -912,6 +915,8 @@
     settingRow(box, "Secure address", info.secure
       ? "On, over Tailscale. Phones paired from now on can talk to JARVIS and get notifications."
       : "Off. " + (info.secure_why || "") + " Talking from the phone and notifications need it.");
+    toggleCtl(box, "phone_https_only", "Secure address only", (info.secure ? "" : "Waits until the secure address is on. ")
+      + "Phones must use the secure address (Tailscale on the phone); plain Wi-Fi links stop working, so nobody else on the Wi-Fi can read the chat or copy a phone's key.");
     toggleCtl(box, "phone_screen", "Let my phone see the screen", "“Show me the screen” on the phone shows a snapshot of this laptop's screen. The laptop notes each time.");
     toggleCtl(box, "phone_remote", "Phone remote", "Play/pause, volume, next and previous slide, and Lock. It can't type, click or unlock.");
     toggleCtl(box, "phone_notifications", "Notifications on my phone", "Reminders, finished builds, JARVIS's questions, and the morning brief, on phones that turned them on (🔔 on the phone). Only that phone can read them.");
@@ -922,12 +927,14 @@
       r.append(b);
     });
     (info.devices || []).forEach((d) => {
-      const r = settingRow(box, d.name, d.pending ? "Waiting for the phone to scan the code" : "Paired · last used " + (!d.last ? "never" : ago(d.last) === "now" ? "just now" : ago(d.last) + " ago"));
+      const from = d.ip ? " · from " + d.ip + (d.via === "tailscale" ? " (Tailscale)" : d.via === "lan" ? " (Wi-Fi)" : d.via === "local" ? " (this laptop)" : "") : "";
+      const r = settingRow(box, d.name, d.pending ? "Waiting for the phone to scan the code" : "Paired · last used " + (!d.last ? "never" : ago(d.last) === "now" ? "just now" : ago(d.last) + " ago") + from);
+      if (from) r.title = "Where this phone last asked from. An address you don't recognise? Remove the phone and pair it again.";
       const b = el("button", "mini danger", d.pending ? "Cancel" : "Remove");
       b.onclick = async () => drawPhone(box, await api().phone_remove(d.id));
       r.append(b);
     });
-    const pr = settingRow(box, "Pair a phone", "Shows a code to scan with the phone's camera. It works for 10 minutes; the phone then keeps its own key.");
+    const pr = settingRow(box, "Pair a phone", "Shows a code to scan with the phone's camera. It works for 10 minutes. The phone then gets its own new key, and the code stops working.");
     const pb = el("button", "mini", "Pair a phone");
     pb.onclick = async () => {
       const r = await api().phone_pair();
