@@ -154,6 +154,17 @@ These need Tailscale on the Mac and the iPhone, with **HTTPS certificates** swit
 | 58 | Share a photo from the Photos app with **Send to JARVIS** (it arrives as HEIC), then ask "what's in this photo?" | JARVIS describes the photo. | |
 | 59 | Look at the top of the phone page. | A **Today** card shows what's due today, anything overdue, the next calendar event and the weather. | |
 
+## New in 1.8.0
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 60 | Add a task due 30 minutes ago ("Jarvis, add a task called Test nudge due today at" a time 30 minutes ago), then wait a minute. | A "Not marked done yet" nudge appears on the Mac (Nudges card) and on the phone. | |
+| 61 | On the phone, tap **✓ Done** on that nudge. | The nudge goes away, and the task shows as done on the Mac. | |
+| 62 | Say "Jarvis, focus for 10 minutes on reading." | A 🎯 countdown appears on the Mac's Nudges card and the phone's Today card. Stop ends it. | |
+| 63 | Start a 5-minute focus and let it finish. | "🎯 Focus done" arrives on the Mac and the phone. | |
+| 64 | Settings › **Nudges**: turn on **Evening recap** and pick a time a few minutes from now. | "🌙 Evening recap" arrives, and the phone chat has the full recap with 🔊. | |
+| 65 | On the phone, 🔔 **Notifications** › untick **Late work**. Then look at Settings › Nudges on the Mac. | **Late work** is off on the Mac too. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-12 - Your day, handled
+
+### Added
+- **Nudges.** JARVIS speaks up once when something needs you: work that just went past its due time and isn't marked done, what's still due tonight (after school), new work posted on your school calendar, and, with the Schoology API keys, new grades and announcements. Each nudge shows on the laptop (a **Nudges** card under **Due**) and on the phone with **Done**, **Snooze 1 h**, **Dismiss** and **Not this kind**. They stay quiet at night (they wait until morning) and are shown, not spoken, during school.
+- **Evening recap.** At a time you pick (5–10:30 PM): what got done today, what's due tomorrow, and one idea for tonight. On the laptop, as a phone notification, and in the phone chat with 🔊. Off until you turn it on.
+- **Focus mode.** "Jarvis, focus for 45 minutes on chemistry" starts a countdown on the laptop (🎯 on the Nudges card) and the phone (on the Today card), with a Stop button. Nudges wait silently until it ends, then JARVIS checks in and says how many came in.
+- **An off switch for each kind.** Settings › **Nudges** on the laptop, and 🔔 **Notifications** on the phone, have a switch for every kind of nudge and for the evening recap. "Jarvis, stop telling me about new work" asks first, then turns that kind off.
+
 ## [1.7.1] - 2026-12-12 - Talking from the phone works
 
 ### Fixed
@@ -125,7 +133,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/CycleWatchDev/JARVIS/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.5.0...v1.6.0
