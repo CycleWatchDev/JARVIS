@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13 - Saved chats and a deal-finding shopping agent
+
+JARVIS 2.2 keeps every conversation, like chats in the Claude app: they're listed in the laptop sidebar and the phone menu, and opening one carries on where you left off. It also finds you the best deal on whatever you want, checks whether a sale is real, and watches prices for you. JARVIS never buys anything; you always finish a purchase yourself.
+
 ### Added
 - **Saved chats, like in the Claude app.** Every conversation is now kept, and the laptop sidebar lists them under **Chats**, newest first (Today, Yesterday, Previous 7 days…). Click one to carry on where you left off: JARVIS picks that conversation back up, on the laptop and the phone. **⋯** renames or deletes a chat (delete asks first, and is for good). **New chat** sits at the top of the sidebar, and **Find a page or chat** also searches everything said in your chats.
 - On the phone, the ☰ menu shows your newest chats at the top; tap one to carry on with it.
@@ -233,7 +237,8 @@ The first public release of JARVIS: a personal AI assistant for Windows and Mac,
 - No Linux version yet.
 - Windows and macOS may warn about an unrecognized app the first time, because JARVIS isn't signed by a paid developer account.
 
-[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/CycleWatchDev/JARVIS/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/CycleWatchDev/JARVIS/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/CycleWatchDev/JARVIS/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.11.0...v2.0.0
 [1.11.0]: https://github.com/CycleWatchDev/JARVIS/compare/v1.10.0...v1.11.0
