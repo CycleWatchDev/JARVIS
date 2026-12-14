@@ -410,7 +410,7 @@ def activity_label(tool: str, args: dict) -> str:
     """'mcp__windows__App' {'name': 'Spotify'} -> 'App: Spotify' for the HUD activity line."""
     name = tool.split("__")[-1]
     detail = ""
-    for k in ("name", "query", "range", "course", "url", "command", "text", "id", "path"):
+    for k in ("name", "query", "range", "course", "url", "command", "text", "id", "path", "product", "watch"):
         if isinstance(args, dict) and args.get(k):
             detail = str(args[k])
             break
@@ -513,6 +513,8 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     tools += attachments.build_tools() + companion.build_tools()     # attachments; files and links to the phone
     from . import projects
     tools += projects.build_tools(store)                             # "the science fair": notes, files, deadlines
+    from . import shopping
+    tools += shopping.build_tools(store)                             # best deals and price watches (never buys)
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.

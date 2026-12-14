@@ -717,6 +717,8 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             return self.trust_set(req.get("area"), req.get("mode"))
         if path == "/api/routines":                 # the phone's 🔁 Routines card (routines.py, 1.13)
             return self.routines_route(req)
+        if path == "/api/shopping":                 # the phone's 🛒 Shopping card (shopping.py, 2.2)
+            return self.shopping_route(req)
         return {"ok": False, "error": "Unknown request."}
 
     # --- Routines (routines.py, stage 1.13): the user's own taps, never a JARVIS tool -----------------
@@ -730,6 +732,19 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             words = {"save": "saved", "template": "added", "enable": "switched " + ("on" if req.get("on") is True else "off"),
                      "delete": "deleted", "run": "started"}.get(action, action)
             self._laptop_note(f"Phone: routine {words}" + (f": {name}" if name else ""))
+        return r
+
+    # --- Shopping (shopping.py, 2.2): price watches and recent finds; the user's own taps -----------------
+    def shopping_route(self, req: dict) -> dict:
+        """list | add | target | enable | delete (needs sure, after the phone's "are you sure?") | check | forget_find."""
+        from . import shopping
+        action = str(req.get("action") or "list")
+        r = shopping.route(self._store(), action, req, "phone")
+        if r.get("ok") and action in ("add", "delete", "enable", "target"):
+            name = (r.get("watch") or {}).get("name") or r.get("name") or ""
+            words = {"add": "added", "delete": "deleted", "target": "changed",
+                     "enable": "resumed" if req.get("on") is True else "paused"}[action]
+            self._laptop_note(f"Phone: price watch {words}" + (f": {name}" if name else ""))
         return r
 
     def said_routine_phrase(self, task) -> bool:

@@ -175,6 +175,10 @@
   .rtdays { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
   .rtdays .mini.on { background: var(--cyan); color: #00141d; border-color: var(--cyan); }
   .rtstepedit { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  /* 🛒 Shopping (shopping.py, 2.2): price watches and recent finds */
+  #shopCard .btn { white-space: nowrap; padding: 0 6px; text-decoration: none; display: inline-grid; place-items: center; }
+  .shopdeal { font-size: 12px; color: var(--muted); margin: 2px 0 6px; overflow-wrap: anywhere; }
+  .shopnew input { width: 100%; margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -294,6 +298,22 @@
       <div class="label" style="margin-top:16px">Ready-made</div>
       <div id="rtTemplates"></div>
       <div class="hint" id="rtHint"></div>
+    </div>
+    <div class="card" id="shopCard" hidden>
+      <div class="label">🛒 Shopping</div>
+      <p class="cardtext">Ask for the best deal on anything: JARVIS checks several stores, adds shipping and tax, and checks whether a sale is real. He never buys: you open the link and buy it yourself.</p>
+      <input class="memIn" id="shopAsk" maxlength="300" placeholder="What are you shopping for?" enterkeyhint="search">
+      <div class="label" style="margin-top:12px">Price watches</div>
+      <div id="shopWatches"></div>
+      <div class="mem shopnew">
+        <input class="memIn" id="shopName" maxlength="80" placeholder="What to watch, e.g. AirPods Pro 2">
+        <input class="memIn" id="shopTarget" inputmode="decimal" placeholder="Tell me below $ (empty = any drop)">
+        <input class="memIn" id="shopUrl" maxlength="2000" inputmode="url" placeholder="The product page's link (https://…)">
+        <button class="btn yes" id="shopAdd" type="button" style="width:100%">Watch this price</button>
+      </div>
+      <div class="label" style="margin-top:16px">Recent finds</div>
+      <div id="shopFinds"></div>
+      <div class="hint" id="shopHint"></div>
     </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
     <div class="card" id="shareCard" hidden>

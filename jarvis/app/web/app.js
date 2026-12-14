@@ -45,6 +45,7 @@
     projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 16h5"/>',
     backup: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/>',
     routines: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+    shopping: '<path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
@@ -66,11 +67,12 @@
     ["gmail", "Gmail", ""],
     ["queue", "Task queue", ""],
     ["builds", "Builds", "What Build mode is making, in your JARVIS Projects folder"],
+    ["shopping", "Shopping", "Best deals, and prices JARVIS watches for you. You buy things yourself"],
     ["phone", "Your phone", "Use JARVIS from your phone"],
     ["setup", "Setup steps", "Get JARVIS ready, one step at a time"],
   ];
   // Pages with no sidebar button: each opens from one place (the + menu, or the phone box).
-  const OFF_RAIL = ["queue", "builds", "phone", "setup"];
+  const OFF_RAIL = ["queue", "builds", "shopping", "phone", "setup"];
   // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
   // [key, sidebar label, icon, [[page, tab label], ...]]
   const GROUPS = [
@@ -232,6 +234,7 @@
     { k: "think", name: "Think hard", sub: "One hard question, with the most thinking", pref: "big_model", hint: "What should JARVIS think hard about?" },
     { k: "build", name: "Build", sub: "A website, app, game or tool, made in your JARVIS Projects folder", pref: "big_model", hint: "What should JARVIS build?" },
     { k: "show", name: "Show me how", sub: "JARVIS points at each step on your screen; you do it", pref: "model", hint: "What do you want to learn?" },
+    { k: "shop", name: "Find a deal", sub: "JARVIS compares stores and prices; you buy it yourself", pref: "model", hint: "What are you shopping for? e.g. AirPods Pro under $200" },
   ];
   const MODEL_CHOICES = [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]];
   let askMode = "chat", mentionPicks = [];
@@ -246,6 +249,7 @@
     if (askMode === "think") return /^think hard/i.test(v) ? v : "Think hard: " + v;
     if (askMode === "build") return /^build mode/i.test(v) ? v : "Build mode: build me " + v.replace(/^(build( me)?|make( me)?)\s+/i, "");
     if (askMode === "show") return SHOW_ME.test(v) ? v : "Show me how to " + v.replace(/^to\s+/i, "");
+    if (askMode === "shop") return shopWords(v);
     return v;
   }
   function drawPlus() {
@@ -266,7 +270,7 @@
     });
     row.append(seg); box.append(row);
     const more = el("div", "pm-links");
-    [["builds", "Builds"], ["queue", "Task queue"]].forEach(([k, t]) => {
+    [["shopping", "Shopping"], ["builds", "Builds"], ["queue", "Task queue"]].forEach(([k, t]) => {
       const b = el("button", null, t); b.type = "button";
       b.onclick = () => { box.classList.remove("open"); openPanel(k); };
       more.append(b);
@@ -2147,6 +2151,133 @@
         toast(`Restored ${r.memories} memories, ${r.projects} projects (${r.items} things in them) and ${r.settings} settings.`);
       };
       const row2 = el("div"); row2.style.cssText = "display:flex;gap:6px;padding:6px 4px;flex-wrap:wrap"; row2.append(p3, open); back.append(row2);
+    },
+  };
+
+  // ------------------------------------------------------------------ Shopping (jarvis/shopping.py, 2.2)
+  // Opens from the + menu by the chat box. Ask for the best deal in the chat (or the box here); price
+  // watches tell you on the laptop and the phone when a price drops. JARVIS never buys: links open in
+  // your browser, without tracking, and you finish the purchase yourself.
+  function shopWords(t) {
+    t = (t || "").trim();
+    if (!t) return "";
+    return /^(find|get|search|look|what'?s|where)\b/i.test(t) || /\bdeals?\b/i.test(t) ? t : "Find me the best deal on " + t;
+  }
+  function shopMoney(v) {
+    if (v == null) return "?";
+    return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+  function shopOpen(url, label) {
+    const b = el("button", "mini act", label || "Open"); b.type = "button"; b.title = url;
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const ok = await api().shopping_open(url);
+      toast(ok ? "Opened in your browser. You buy it yourself." : "That link can't be opened.");
+    };
+    return b;
+  }
+  function shopOffer(box, tag, o) {
+    if (!o) return;
+    const r = el("div", "row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+    const tx = el("div", "txt");
+    const t1 = el("div", "t1", `${tag}: ${o.store} · ${shopMoney(o.total)}`); t1.style.whiteSpace = "normal";
+    const t2 = el("div", "t2", [o.title].concat(o.flags || []).filter(Boolean).join(" · ")); t2.style.whiteSpace = "normal";
+    tx.append(t1, t2);
+    if (o.deal && o.deal.says) { const d = el("div", "t2", "Deal check: " + o.deal.says); d.style.whiteSpace = "normal"; tx.append(d); }
+    r.append(el("div", "glyph", tag[0]), tx);
+    if (o.url) r.append(shopOpen(o.url));
+    box.append(r);
+  }
+  let shopPoll = null;
+  FEATURE_PAGES.shopping = {
+    load: () => api().shopping_list(),
+    render(body, d) {
+      d = d || {};
+      const reload = async () => { panelData = await api().shopping_list(); if (panel === "shopping") renderPanel(); };
+      body.append(el("div", "hint-text", "Ask JARVIS for the best deal on anything. He checks several stores, adds shipping and tax, checks whether a sale is real, and gives you the best pick and a cheaper one. JARVIS never buys: you open the link and buy it yourself."));
+      const ask = el("label", "field"); ask.style.margin = "0 4px 12px";
+      const q = el("input"); q.placeholder = "What are you shopping for? e.g. a desk chair under $150"; q.maxLength = 300;
+      q.onkeydown = (e) => {
+        if (e.key !== "Enter" || !q.value.trim()) return;
+        if (send(shopWords(q.value))) {
+          toast("Asked JARVIS. The answer shows in the chat, and here under Recent finds.");
+          q.value = "";
+          let n = 0; clearInterval(shopPoll);
+          shopPoll = setInterval(() => { if (panel !== "shopping" || ++n > 20) { clearInterval(shopPoll); return; } reload(); }, 9000);
+        }
+      };
+      ask.append(q); body.append(ask);
+      if (d.error) { body.append(el("div", "empty", d.error)); return; }
+
+      const wbox = panelBox(body, "Price watches", "JARVIS reads each store page every few hours and tells you on the laptop and your phone when the price drops. Some stores hide their price from JARVIS; then ask him “check my price watches”.");
+      const f = el("div"); f.style.cssText = "display:flex;gap:6px;padding:4px 4px 10px;flex-wrap:wrap";
+      const nm = el("input", "slim"); nm.placeholder = "What to watch, e.g. AirPods Pro 2"; nm.maxLength = 80;
+      const tg = el("input", "slim"); tg.placeholder = "Tell me below $"; tg.inputMode = "decimal"; tg.style.flex = "none"; tg.style.width = "130px";
+      const ln = el("input", "slim"); ln.placeholder = "The product page's link (https://…)"; ln.maxLength = 2000;
+      const go = el("button", "mini", "Watch");
+      go.onclick = async () => {
+        if (!nm.value.trim()) { nm.focus(); return; }
+        const r = await api().shopping_add(nm.value, tg.value, ln.value, 6);
+        if (!r.ok) { toast(r.error); return; }
+        toast(r.note); reload();
+      };
+      [nm, tg, ln].forEach((i) => { i.onkeydown = (e) => { if (e.key === "Enter") go.onclick(); }; });
+      f.append(nm, tg, ln, go); wbox.append(f);
+      const ws = d.watches || [];
+      if (!ws.length) wbox.append(el("div", "section-note", "No price watches yet. Say “tell me if the AirPods Pro drop below $180”, or add one here."));
+      ws.forEach((w) => {
+        const r = el("div", "row"); r.style.alignItems = "flex-start"; r.style.cursor = "default";
+        const tx = el("div", "txt");
+        const t1 = el("div", "t1", w.name + (w.enabled ? "" : " · paused")); t1.style.whiteSpace = "normal";
+        const t2 = el("div", "t2", w.line + (w.last_checked ? " Checked " + ago(Date.parse(w.last_checked) / 1000) + " ago." : "")); t2.style.whiteSpace = "normal";
+        tx.append(t1, t2);
+        r.append(el("div", "glyph", w.status === "unreadable" ? "?" : "$"), tx);
+        if (w.url) r.append(shopOpen(w.url));
+        const chk = el("button", "mini act", "Check now");
+        chk.onclick = async () => { chk.disabled = true; chk.textContent = "Checking…"; const res = await api().shopping_check(w.id); toast(res.ok ? res.note : res.error); reload(); };
+        if (w.url) r.append(chk);
+        const tgt = el("button", "mini act", "Target");
+        tgt.onclick = () => {
+          const g = el("div"); g.style.cssText = "display:flex;gap:6px;padding:4px 4px 10px";
+          const i = el("input", "slim"); i.value = w.target == null ? "" : w.target; i.placeholder = "Tell me below $ (empty = any drop)"; i.inputMode = "decimal";
+          const ok = el("button", "mini", "Save"), no = el("button", "mini", "Cancel");
+          ok.onclick = async () => { const res = await api().shopping_target(w.id, i.value); if (!res.ok) { toast(res.error); return; } toast("Target saved."); reload(); };
+          i.onkeydown = (ev) => { if (ev.key === "Enter") ok.onclick(); if (ev.key === "Escape") g.remove(); };
+          no.onclick = () => g.remove();
+          g.append(i, ok, no); r.after(g); i.focus();
+        };
+        const onoff = el("button", "mini act", w.enabled ? "Pause" : "Resume");
+        onoff.onclick = async () => { await api().shopping_enable(w.id, !w.enabled); reload(); };
+        const rm = el("button", "mini danger act", "Delete");
+        rm.onclick = async () => {
+          if (!(await confirmBox("Stop watching?", "“" + w.name + "”\n\nJARVIS stops checking its price. Are you sure?", "Delete"))) return;
+          const res = await api().shopping_delete(w.id, true);
+          if (!res.ok) { toast(res.error); return; }
+          toast("Stopped watching " + w.name + "."); reload();
+        };
+        r.append(tgt, onoff, rm);
+        wbox.append(r);
+      });
+      if (ws.some((w) => w.url)) {
+        const all = el("button", "mini", "Check all now"); all.style.margin = "8px 4px 2px";
+        all.onclick = async () => { all.disabled = true; all.textContent = "Checking…"; const res = await api().shopping_check(null); toast(res.ok ? res.note : res.error); reload(); };
+        wbox.append(all);
+      }
+
+      const fbox = panelBox(body, "Recent finds", "The best pick and a cheaper option from each deal JARVIS found for you.");
+      const finds = d.finds || [];
+      if (!finds.length) fbox.append(el("div", "section-note", "Nothing yet. Ask above, or in the chat: “find me the best deal on noise-cancelling headphones”."));
+      finds.forEach((x) => {
+        const head = el("div", "row"); head.style.cursor = "default";
+        const tx = el("div", "txt");
+        tx.append(el("div", "t1", x.product || x.query), el("div", "t2", `${x.checked} offers compared` + (x.budget ? ` · budget ${shopMoney(x.budget)}` : "") + (x.created ? " · " + ago(Date.parse(x.created) / 1000) + " ago" : "")));
+        const rm = el("button", "mini act", "Forget");
+        rm.onclick = async () => { await api().shopping_forget_find(x.id); reload(); };
+        head.append(el("div", "glyph", "🛒"), tx, rm); fbox.append(head);
+        if (!x.best) fbox.append(el("div", "section-note", "Nothing fit: " + (x.left_out || []).map((o) => `${o.store} (${o.out})`).join(", ")));
+        shopOffer(fbox, "Best pick", x.best);
+        shopOffer(fbox, "Cheaper", x.cheaper);
+      });
     },
   };
 

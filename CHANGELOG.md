@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Shopping: JARVIS finds you the best deal.** Say "find me the best deal on noise-cancelling headphones" or "a desk chair under $150". JARVIS works out exactly what you want (asking one quick question only when it matters, like new or refurbished), checks several stores and reads their product pages, then tells you the best pick and a cheaper option, and why, in a couple of sentences. The links show in the chat and on the Shopping page; you open them and buy it yourself.
+- **The sums are done properly.** Each offer's total includes shipping (and tax when the store shows it). Sellers with poor ratings or few reviews, short or no return windows, and listings missing something you asked for count against an offer. A price far below every other store is flagged as a possible scam and never picked.
+- **"Is this sale real?"** A store's "was" price is checked against prices JARVIS has actually seen, and against a price-history page when one can be found. An inflated "was" price, or a "sale" that was cheaper last month, is called out. JARVIS keeps its own price history from every search and price watch, so the checks get better over time ("What has it cost before?").
+- **Clean links.** Tracking and affiliate bits are taken off every store link, and link wrappers are skipped, so you go straight to the store.
+- **Price watch.** "Tell me if the AirPods drop below $180", or add one on the Shopping page. Every few hours the laptop reads the store page itself (no AI, so it uses none of your Claude usage) and you get a notification on the laptop and your phone when the price drops: below your target, or any real drop if you didn't give one. Quiet hours still count. If a store hides its price, the watch says so and you can ask "check my price watches".
+- **A Shopping page.** On the laptop, open it from the **+** menu next to the chat box; the + menu also has a new **Find a deal** mode. On the phone, it's **🛒 Shopping** in the ☰ menu. Both show your price watches (latest price, lowest seen, your target, Check now, Pause, Delete) and your recent finds with their links.
+
+### Safety
+- **JARVIS never buys.** It doesn't add to a cart, check out, sign in, make accounts, or type card, address or coupon details; you always finish a purchase yourself.
+- JARVIS now asks before opening any cart, checkout, buy-now or payment page, and refuses outright once it has read web pages in that request. Comparing prices is automatic; adding a price watch after reading web pages asks you first; deleting a watch always asks. Store pages are read only from the public internet (never this laptop or your home network), and a card number is never kept in a watch.
+
 ## [2.1.0] - 2026-12-13 - Canvas, Classroom and a clearer layout
 
 JARVIS 2.1 works with more schools: Canvas and Google Classroom homework now joins the same list as Schoology's, so the brief, "what's due", reminders and routines all use it. The laptop sidebar names every page and opens groups in place, the phone page has a menu, and the chat box wraps onto new lines. Nothing you set up before changes.

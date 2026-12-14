@@ -470,6 +470,29 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   list of uploads waiting for a message is capped. Being fixed next: treating only the laptop's real
   Tailscale address as Tailscale, an HTTPS-only switch, and pairing keys that change after first use.
 
+## Shopping and price watches (2.2)
+
+- **JARVIS never buys.** There is no tool that adds to a cart, checks out, pays, signs in, makes an account
+  or types card, address or coupon details, and the persona says so. JARVIS finds offers, does the sums
+  (`shop_compare`, plain code) and gives links; the user opens them and buys things themselves.
+- **Cart and checkout pages ask, and are refused after outside content.** `open_url` (and `open_app` given a
+  web address) to a cart, basket, checkout, buy-now, add-to-cart or payment address always needs a yes, and is
+  refused outright once the request has read a web page or any other outside content (a page could ask
+  JARVIS to open a link that adds to a signed-in cart). Clicks on shopping and payment windows already asked.
+- **Comparing is automatic; changing watches isn't.** `shop_compare`, `shop_history`, `price_watch_list` and
+  `price_watch_check` only read or do sums. `price_watch_add` saves, so after reading web pages it asks first;
+  `price_watch_remove` deletes, so it always asks and is refused after outside content. A watch never keeps a
+  card number, a private key, or a cart/checkout link.
+- **Store pages are read carefully.** A price watch reads only the page the user saved: a GET with no cookies
+  (nothing is signed in), to public internet addresses only (never this laptop or the home network, also
+  after a redirect), at most a few MB, and only the price the page publishes for machines (schema.org data or
+  product price tags), never a "was" price from the page's text. What it reads counts as outside content.
+- **Links are clean.** Tracking and affiliate parameters are removed and link wrappers skipped before a link
+  is shown or opened. The repo has no affiliate or tracking IDs of its own.
+- **Coupons aren't savings until the store shows them.** A code from a coupon site is shown as "might work
+  at checkout (not checked)"; only a coupon the store's own page shows applied is counted in a total.
+- **Stop everything** ends a running round of price checks. Price-drop notifications follow quiet hours.
+
 ## Routines and automations (2.0)
 
 - **Only the user makes routines.** Routines are made, changed, switched on or off and deleted only by the

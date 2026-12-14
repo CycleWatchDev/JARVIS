@@ -87,7 +87,8 @@ def test_the_page_has_the_plus_menu_and_the_mention_list():
 
 def test_the_modes_use_words_jarvis_already_understands():
     modes = re.findall(r'\{ k: "(\w+)", name: "([^"]+)"', JS)
-    assert modes == [("chat", "Chat"), ("think", "Think hard"), ("build", "Build"), ("show", "Show me how")]
+    assert modes == [("chat", "Chat"), ("think", "Think hard"), ("build", "Build"), ("show", "Show me how"),
+                     ("shop", "Find a deal")]                                        # shopping (2.2)
     body = JS.split("function asMode(v)")[1].split("\n  }")[0]
     assert '"Think hard: "' in body and '"Build mode: build me "' in body and '"Show me how to "' in body
     from jarvis.bigtask import wants_deep
@@ -124,7 +125,7 @@ def test_the_phone_page_has_a_menu_instead_of_a_row_of_chips():
     phone = (WEB / "companion.html").read_text(encoding="utf-8")
     pjs = (WEB / "companion.js").read_text(encoding="utf-8")
     assert 'id="menuBtn"' in phone and '<nav id="menu"' in phone and 'id="scrim"' in phone
-    assert 'const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Automations", "Trust", "This phone"];' in pjs
+    assert 'const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Shopping", "Automations", "Trust", "This phone"];' in pjs
     start = pjs.split("  function start() {")[1]
     assert '$("chips").append(' in start.split('["What\'s due this week?"')[1]    # only the quick questions stay as chips
     assert '$("chips").append(' not in pjs.split("function rememberStart()")[1].split("function start()")[0]

@@ -39,6 +39,10 @@ SAFE_OWN = {
     "make_flashcards", "list_decks", "quiz_next", "quiz_answer", "study_plan",
     "project_list", "project_open",   # read the user's own projects (projects.py)
     "project_save",         # like remember: saves to a project; after outside content it needs a yes
+    # shopping (shopping.py, 2.2): compare offers the brain found, JARVIS's own price history, the user's
+    # price watches. price_watch_add saves, so after outside content it needs a yes; price_watch_remove is
+    # left out, so it always asks (and is refused after outside content). None of them buys anything.
+    "shop_compare", "shop_history", "price_watch_list", "price_watch_check", "price_watch_add",
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
 # paired phone). After outside content it still asks rather than being refused: it can only reach the
@@ -51,7 +55,10 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
             "get_item", "read_material", "recall", "system_status", "now", "connections",
             "look_at_screen", "wait_for_user", "build_status", "look_at_attachment",
             "list_decks", "quiz_next", "study_plan",
-            "project_list", "project_open"}
+            "project_list", "project_open",
+            # shop_compare only does sums on what the brain passes it (and keeps those prices as JARVIS's
+            # own history); price_watch_check reads the user's saved store pages (GET, public pages only)
+            "shop_compare", "shop_history", "price_watch_list", "price_watch_check"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -163,6 +170,13 @@ SHOPPING_TITLE = re.compile(
     r"\b(checkout|check out|shopping cart|your cart|cart|basket|buy now|place (your )?order|pay now|"
     r"payment|paypal|venmo|cash app|zelle|amazon|ebay|walmart|etsy|temu|shein|bank|robinhood|webull|"
     r"coinbase|binance|kraken|e\*?trade|fidelity|schwab|td ameritrade|interactive brokers)\b", re.I)
+# Web addresses that put something in a cart, check out or pay (2.2, shopping.py): JARVIS never buys, so
+# opening one always asks, and after outside content it's refused (a page could ask JARVIS to "open this
+# link" that adds to a signed-in cart). The user opens product pages and buys things themselves.
+SHOP_ACTION_URL = re.compile(
+    r"(^|[/_.?&=#-])(cart|carts|basket|checkout|check-out|checkouts|buy-?now|buynow|add-?to-?(cart|bag|basket)|"
+    r"addtocart|addtobag|place-?order|placeorder|payment|payments|purchase|one-?click|1-click|order-?confirm\w*)"
+    r"([/_.?&=#-]|$)|/gp/buy\b|/gp/aws/cart\b|/gp/cart\b|/buy/|[?&](add|addtocart|add-to-cart|buy|asin\.\d+)=", re.I)
 RISKY_KEYS = [{"enter"}, {"return"}, {"delete"}, {"del"}, {"alt", "s"}, {"ctrl", "d"}]
 # The Mac's versions: Cmd+Return sends in Mail and chat apps, Cmd+Shift+D sends in Mail, Cmd+Delete /
 # Cmd+Backspace delete (Finder: move to Trash), Cmd+D is "Don't Save" in save dialogs. Every spelling
@@ -252,6 +266,23 @@ def url_risk(url: str) -> str:
     if TOKEN_RUN.search(extra):
         return "the address carries a long code"
     return ""
+
+
+def shop_action_url(url) -> bool:
+    """A cart, checkout, buy-now or payment address (the path and query are checked, not the site's name)."""
+    u = str(url or "").strip()
+    parts = urlsplit(u if "://" in u else "https://" + u)
+    rest = unquote(parts.path + ("?" + parts.query if parts.query else "") + ("#" + parts.fragment if parts.fragment else ""))
+    return bool(SHOP_ACTION_URL.search(rest))
+
+
+SHOP_ACTION_REASON = "it's a cart, checkout or buy-now page; JARVIS never buys, the user finishes purchases themselves"
+
+
+def _web_shop_target(target) -> bool:
+    """open_app given a web address (it opens in the browser) that is a cart or checkout page."""
+    t = str(target or "").strip().strip('"').strip()
+    return bool(re.match(r"^https?:", t, re.I)) and shop_action_url(t)
 
 
 def plain_url(url: str) -> bool:
@@ -478,10 +509,10 @@ def risky_shortcut(keys: str) -> bool:
 def _decide(server: str, name: str, args: dict) -> Decision:
     if server == "jarvis":
         if name == "open_app":
-            why = open_target_risk(args.get("target"))
+            why = open_target_risk(args.get("target")) or (SHOP_ACTION_REASON if _web_shop_target(args.get("target")) else "")
             return Decision(CONFIRM, f"open something that {why}") if why else Decision(ALLOW)
         if name == "open_url":
-            why = url_risk(args.get("url"))
+            why = url_risk(args.get("url")) or (SHOP_ACTION_REASON if shop_action_url(args.get("url")) else "")
             return Decision(CONFIRM, why) if why else Decision(ALLOW)
         if name in OWN_SELF_CONFIRM:
             return Decision(ALLOW, "asks the user itself before sending")
@@ -583,9 +614,10 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     mode = _mode(args)
     if server == "jarvis":
-        return (name in ("forget_note", "forget", "project_remove") or name in OWN_SELF_CONFIRM or name in RUNS_CODE_OWN
-                or (name == "open_app" and bool(open_target_risk(args.get("target"))))
-                or (name == "open_url" and bool(url_risk(args.get("url")))))
+        return (name in ("forget_note", "forget", "project_remove", "price_watch_remove") or name in OWN_SELF_CONFIRM
+                or name in RUNS_CODE_OWN
+                or (name == "open_app" and (bool(open_target_risk(args.get("target"))) or _web_shop_target(args.get("target"))))
+                or (name == "open_url" and (bool(url_risk(args.get("url"))) or shop_action_url(args.get("url")))))
     if server in DESKTOP_SERVERS:
         return (name in COMMAND_TOOLS
                 or (name == "Process" and mode != "list")
@@ -626,7 +658,8 @@ def _passes_text_on(server: str, name: str, args: dict) -> bool:
     if server in DESKTOP_SERVERS:
         return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification", "AppleScript")
     if server == "jarvis":
-        return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone", "project_save")
+        return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone", "project_save",
+                        "price_watch_add")
     if not server:
         return False
     return not is_read(f"mcp__{server}__{name}", args)
@@ -649,6 +682,8 @@ def taint_source(tool: str, args: dict) -> str:
             return "a build report"
         if name == "look_at_attachment":
             return "a file you attached"
+        if name == "price_watch_check":
+            return "a store page"
         return ""
     if server in DESKTOP_SERVERS:
         mode = _mode(args)

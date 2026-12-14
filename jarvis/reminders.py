@@ -136,6 +136,10 @@ class Daemon:
         self.routines = routines.Scheduler(store, notifier, quiet=lambda: in_quiet_hours(cfg, utcnow().astimezone(store.tz)))
         self.nudges.listen(lambda kind, found: self.routines.calendar(kind, found))
         routines.install(self.routines)
+        # price watches (shopping.py, 2.2): due store pages are read on this tick, on their own thread
+        from . import shopping
+        self.shopping = shopping.Watcher(store, notifier, quiet=lambda: in_quiet_hours(cfg, utcnow().astimezone(store.tz)))
+        shopping.install(self.shopping)
         self._stop = threading.Event()
         self._sync_lock = threading.Lock()
 
@@ -191,6 +195,10 @@ class Daemon:
             self.routines.tick(now)               # routines at a time of day (routines.py, 1.13)
         except Exception:
             log.exception("routines failed")
+        try:
+            self.shopping.tick(now)               # price watches that are due (shopping.py, 2.2)
+        except Exception:
+            log.exception("price watches failed")
 
     def _pref(self, key: str, default=None):
         v = self.prefs.get(key) if self.prefs is not None else None
