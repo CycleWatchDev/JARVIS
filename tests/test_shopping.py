@@ -510,3 +510,42 @@ def test_phone_menu_has_a_shopping_section():
     block = pjs.split("function shoppingStart()")[0].split("// ---------------------------------------------------------------- 🛒 Shopping")[1]
     assert 'api("/api/shopping"' in block and 'sure: true' in block and 'rel = "noopener noreferrer"' in block
     assert "/^https:\\/\\//i.test(url" in block                     # only https links are made clickable
+
+
+# --- found in the live check (2026-12-13) ----------------------------------------------------------------------
+AMAZON_LIKE = ('<div id="similar">"priceAmount":12.99 is not first</div>'
+               '<script>{"desktop_buybox_group_1":[{"displayPrice":"$149.00","priceAmount":149.00}]}</script>'
+               '<div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$149.00</span></span></div>'
+               '<span>List Price: <span class="a-offscreen">$249.00</span></span>')
+
+
+def test_amazon_price_comes_from_the_buy_box_when_its_data_agrees():
+    page = AMAZON_LIKE.replace('"priceAmount":12.99 is not first', "")
+    assert read_price(page, "https://www.amazon.com/dp/B0EXAMPLE1") == {"price": 149.0, "currency": "USD", "in_stock": None, "title": ""}
+    assert read_price(AMAZON_LIKE, "https://www.amazon.com/dp/B0EXAMPLE1") is None     # the two disagree: not believed
+    assert read_price(page, "https://shop.example/dp/B0EXAMPLE1") is None             # only Amazon's own pages
+    assert read_price(page) is None
+    assert read_price(page.replace('id="corePrice_feature_div"', 'id="other"'), "https://www.amazon.com/dp/X") is None
+
+
+def test_a_price_far_below_last_time_is_read_twice_before_anyone_is_told(store):
+    s = Shopping(store)
+    wid = s.add("Zephyr Buds Pro 2", "150", "https://gadgetbarn.example/p/zbp2")["watch"]["id"]
+    fetch = pages("189.99", "49.00", "185.00", "49.00", "49.00")
+    s.check(wid, fetch)
+    odd = s.check(wid, fetch)
+    assert odd["alert"] is None and "checking again before telling you" in odd["watch"]["note"]
+    assert odd["watch"]["last_price"] == 189.99 and odd["watch"]["low_price"] == 189.99
+    assert s.check(wid, fetch)["watch"]["pending"] is None                  # back to normal: forgotten
+    assert s.check(wid, fetch)["alert"] is None                             # odd again: asks once more
+    assert s.check(wid, fetch)["alert"]["price"] == 49.0                    # the same price twice is believed
+
+
+def test_an_older_watch_table_gets_the_new_column(tmp_path):
+    st = Store(tmp_path / "old.db", "America/Chicago")
+    st.db.execute("CREATE TABLE shop_watches (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT DEFAULT '', "
+                  "target REAL, every_hours INTEGER DEFAULT 6, enabled INTEGER DEFAULT 1, created TEXT, start_price REAL, "
+                  "last_price REAL, last_checked TEXT DEFAULT '', status TEXT DEFAULT 'new', note TEXT DEFAULT '', "
+                  "low_price REAL, low_seen TEXT DEFAULT '', alerted_price REAL, alerted_at TEXT DEFAULT '', "
+                  "misses INTEGER DEFAULT 0, store TEXT DEFAULT '', currency TEXT DEFAULT 'USD')")
+    assert Shopping(st).add("Lamp", "20", "https://lamps.example/l")["ok"]

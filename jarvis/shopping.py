@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS shop_watches (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, url TEXT DEFAULT '', target REAL, every_hours INTEGER DEFAULT 6,
     enabled INTEGER DEFAULT 1, created TEXT, start_price REAL, last_price REAL, last_checked TEXT DEFAULT '',
     status TEXT DEFAULT 'new', note TEXT DEFAULT '', low_price REAL, low_seen TEXT DEFAULT '',
-    alerted_price REAL, alerted_at TEXT DEFAULT '', misses INTEGER DEFAULT 0, store TEXT DEFAULT '', currency TEXT DEFAULT 'USD'
+    alerted_price REAL, alerted_at TEXT DEFAULT '', misses INTEGER DEFAULT 0, store TEXT DEFAULT '', currency TEXT DEFAULT 'USD',
+    pending REAL
 );
 CREATE TABLE IF NOT EXISTS shop_prices (
     id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, store TEXT, url TEXT, price REAL, total REAL,
@@ -513,9 +514,25 @@ def _offer_price(offers) -> tuple[float | None, str, bool | None]:
     return None, "USD", None
 
 
-def read_price(html: str) -> dict | None:
+def _store_data_price(html: str, url: str) -> dict | None:
+    """Amazon publishes no schema.org price, but sends the item's price in its own page data (checked
+    live 2026-12-13). Believed only when the buy box's price and that data agree, so a recommended item's
+    or a crossed-out "List Price" isn't taken for it. (Walmart was checked too and left out: its pages carry
+    several items' prices with nothing reliable to say which is the listing's.)"""
+    host = host_of(url)
+    if host == "amazon.com" or host.endswith(".amazon.com"):
+        a = re.search(r'"priceAmount"\s*:\s*([\d.]+)', html)
+        box = html.find('id="corePrice_feature_div"')
+        b = re.search(r'class="a-offscreen">\s*\$([\d,]+\.\d{2})\s*<', html[box:box + 8000]) if box >= 0 else None
+        if a and b and money(a.group(1)) is not None and money(a.group(1)) == money(b.group(1)):
+            return {"price": money(a.group(1)), "currency": "USD", "in_stock": None, "title": ""}
+    return None
+
+
+def read_price(html: str, url: str = "") -> dict | None:
     """The price a product page publishes for machines: schema.org Product data first, then the
-    product price meta tags. Never a guess from the page's text (that's where fake "was" prices live)."""
+    product price meta tags, then (Amazon) the store's own page data. Never a guess from the
+    page's text (that's where fake "was" prices live)."""
     html = str(html or "")[:MAX_PAGE_BYTES]
     title = ""
     for block in _LD.findall(html):
@@ -548,7 +565,7 @@ def read_price(html: str) -> dict | None:
         re.search(r"<[^>]+content=[\"']([^\"']+)[\"'][^>]*itemprop=[\"']price[\"']", html, re.I)
     if m and money(m.group(1)):
         return {"price": money(m.group(1)), "currency": "USD", "in_stock": None, "title": title}
-    return None
+    return _store_data_price(html, url) if url else None
 
 
 def _resolves_public(host: str) -> bool:
@@ -593,6 +610,9 @@ class Shopping:
         self.store = store
         with store._lock:
             store.db.executescript(SCHEMA)
+            cols = {r[1] for r in store.db.execute("PRAGMA table_info(shop_watches)").fetchall()}
+            if "pending" not in cols:                       # a watch table from before the double-check
+                store.db.execute("ALTER TABLE shop_watches ADD COLUMN pending REAL")
             store.db.commit()
 
     # --- price history
@@ -809,7 +829,7 @@ class Shopping:
         now = now or utcnow()
         fetch = fetch or _get
         try:
-            found = read_price(fetch(w["url"]))
+            found = read_price(fetch(w["url"]), w["url"])
         except Exception as exc:
             log.info("price watch %s: %s", w["id"], type(exc).__name__)
             found, err = None, True
@@ -825,9 +845,16 @@ class Shopping:
                 upd["note"] = ("The store didn't let JARVIS read the page." if err else
                                "This store's page doesn't publish its price for JARVIS to read.") + \
                               " Ask JARVIS “check my price watches” and it'll look it up."
+        elif (w["last_price"] and found["price"] < 0.4 * w["last_price"]
+              and (w["pending"] is None or abs(w["pending"] - found["price"]) > 0.009)):
+            # far below last time: maybe a misread (an accessory's price, a page change). Read it once more
+            # before telling anyone; the same price twice is believed.
+            upd.update(misses=0, status="ok", pending=found["price"],
+                       note=f"Read {show_money(found['price'])}, far below last time's {show_money(w['last_price'])}; "
+                            "checking again before telling you.")
         else:
             p = found["price"]
-            upd.update(misses=0, status="ok", note="", last_price=p, currency=found["currency"])
+            upd.update(misses=0, status="ok", note="", last_price=p, currency=found["currency"], pending=None)
             if found.get("in_stock") is False:
                 upd["note"] = "Out of stock right now."
             if w["start_price"] is None:

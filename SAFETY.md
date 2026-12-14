@@ -486,7 +486,9 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
 - **Store pages are read carefully.** A price watch reads only the page the user saved: a GET with no cookies
   (nothing is signed in), to public internet addresses only (never this laptop or the home network, also
   after a redirect), at most a few MB, and only the price the page publishes for machines (schema.org data or
-  product price tags), never a "was" price from the page's text. What it reads counts as outside content.
+  product price tags; on Amazon, its buy-box price only when the page's own data agrees), never a "was" price
+  from the page's text. A price far below the last one is read a second time before anyone is told. What it
+  reads counts as outside content.
 - **Links are clean.** Tracking and affiliate parameters are removed and link wrappers skipped before a link
   is shown or opened. The repo has no affiliate or tracking IDs of its own.
 - **Coupons aren't savings until the store shows them.** A code from a coupon site is shown as "might work
