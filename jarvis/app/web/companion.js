@@ -993,10 +993,90 @@
     $("rtNew").onclick = () => { rtEdit = "new"; rtHint(""); drawRoutines(); };
   }
 
+  // ---------------------------------------------------------------- 🛒 Shopping (shopping.py, 2.2)
+  // Best deals are asked in the chat; price watches and recent finds live here. JARVIS never buys:
+  // the links (tracking already taken off on the laptop) open in the phone's browser and you buy it.
+  function shopHint(t) { $("shopHint").textContent = t || ""; }
+  const shopMoney = (v) => (v == null ? "?" : "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }));
+  function shopWords(t) {
+    t = (t || "").trim();
+    if (!t) return "";
+    return /^(find|get|search|look|what'?s|where)\b/i.test(t) || /\bdeals?\b/i.test(t) ? t : "Find me the best deal on " + t;
+  }
+  function shopLink(url) {
+    if (!/^https:\/\//i.test(url || "")) return null;
+    const a = el("a", "btn", "Open"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a;
+  }
+  async function shopCall(body) {
+    try { const r = await api("/api/shopping", body); if (!r.ok) shopHint(r.error || "That didn't work."); return r; }
+    catch (e) { shopHint(e.message); return { ok: false }; }
+  }
+  function shopOffer(box, tag, o) {
+    if (!o) return;
+    const row = el("div", "mem");
+    row.append(el("div", "t", `${tag}: ${o.store} · ${shopMoney(o.total)}`), el("div", "s", [o.title].concat(o.flags || []).filter(Boolean).join(" · ")));
+    if (o.deal && o.deal.says) row.append(el("div", "shopdeal", "Deal check: " + o.deal.says));
+    const a = shopLink(o.url); if (a) { const tools = el("div", "row"); tools.append(a); row.append(tools); }
+    box.append(row);
+  }
+  async function drawShopping() {
+    const r = await shopCall({ action: "list" });
+    if (!r.ok) return;
+    const wb = $("shopWatches"); wb.textContent = "";
+    if (!(r.watches || []).length) wb.append(el("div", "hint", "No price watches yet. Add one below, or say “tell me if it drops below $150”."));
+    (r.watches || []).forEach((w) => {
+      const row = el("div", "mem" + (w.enabled ? "" : " off"));
+      row.append(el("div", "t", w.name + (w.enabled ? "" : " · paused")), el("div", "s", w.line));
+      const tools = el("div", "row");
+      const a = shopLink(w.url); if (a) tools.append(a);
+      const chk = el("button", "btn", "Check now"), onoff = el("button", "btn", w.enabled ? "Pause" : "Resume"), rm = el("button", "btn", "Delete");
+      [chk, onoff, rm].forEach((b) => { b.type = "button"; });
+      chk.onclick = async () => { chk.disabled = true; chk.textContent = "Checking…"; const q = await shopCall({ action: "check", id: w.id }); if (q.ok) shopHint(q.note); drawShopping(); };
+      onoff.onclick = async () => { await shopCall({ action: "enable", id: w.id, on: !w.enabled }); drawShopping(); };
+      rm.onclick = () => {
+        const sure = el("div", "q", `Stop watching “${w.name}”? Are you sure?`);
+        const no = el("button", "btn", "No"), yes = el("button", "btn yes", "Yes, delete it");
+        no.type = yes.type = "button";
+        no.onclick = drawShopping;
+        yes.onclick = async () => { const q = await shopCall({ action: "delete", id: w.id, sure: true }); if (q.ok) shopHint(`Stopped watching “${w.name}”.`); drawShopping(); };
+        tools.textContent = ""; tools.append(no, yes); row.insertBefore(sure, tools);
+      };
+      if (w.url) tools.append(chk);
+      tools.append(onoff, rm); row.append(tools); wb.append(row);
+    });
+    const fb = $("shopFinds"); fb.textContent = "";
+    if (!(r.finds || []).length) fb.append(el("div", "hint", "Nothing yet. Ask above, or in the chat."));
+    (r.finds || []).slice(0, 6).forEach((x) => {
+      fb.append(el("div", "label", (x.product || x.query) + ` · ${x.checked} offers`));
+      if (!x.best) fb.append(el("div", "hint", "Nothing fit: " + (x.left_out || []).map((o) => `${o.store} (${o.out})`).join(", ")));
+      shopOffer(fb, "Best pick", x.best);
+      shopOffer(fb, "Cheaper", x.cheaper);
+    });
+  }
+  function shoppingStart() {
+    const b = el("button", "chip", "🛒 Shopping"); b.type = "button";
+    b.onclick = () => {
+      const c = $("shopCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
+      if (!c.hidden) { shopHint(""); drawShopping(); c.scrollIntoView({ block: "nearest" }); }
+    };
+    menuAdd("Shopping", b, "shopCard");
+    $("shopAsk").onkeydown = (e) => {
+      if (e.key !== "Enter" || !$("shopAsk").value.trim()) return;
+      const words = shopWords($("shopAsk").value); $("shopAsk").value = "";
+      shopHint("Asked JARVIS. The answer shows in the chat, and here under Recent finds.");
+      send(words);
+    };
+    $("shopAdd").onclick = async () => {
+      if (!$("shopName").value.trim()) { $("shopName").focus(); return; }
+      const q = await shopCall({ action: "add", name: $("shopName").value, target: $("shopTarget").value, url: $("shopUrl").value });
+      if (q.ok) { shopHint(q.note); $("shopName").value = $("shopTarget").value = $("shopUrl").value = ""; drawShopping(); }
+    };
+  }
+
   // ---------------------------------------------------------------- the menu (☰): everything the phone can do, in groups
   // It took the place of a long row of chips. Opening a card from it closes the others, so one thing
   // shows at a time under the chat; "Chat and today" closes them all.
-  const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Automations", "Trust", "This phone"];
+  const MENU_SECTIONS = ["Talk", "Laptop", "Study", "Shopping", "Automations", "Trust", "This phone"];
   const menuCards = [];                               // [card id, its menu item]
   function menuSection(name) {
     let s = document.querySelector(`#menuList [data-sec="${name}"]`);
@@ -1083,6 +1163,7 @@
     rememberStart();
     safetyStart();
     routinesStart();
+    shoppingStart();
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
     const hw = el("button", "chip", "📚 Homework help"); hw.type = "button";
     hw.onclick = () => { $("askIn").value = "Help me with this homework. Hints and the next step, not the answer."; $("pick").click(); };

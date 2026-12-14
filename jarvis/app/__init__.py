@@ -1730,6 +1730,52 @@ class Api:
         """What each step would do (does it, asks first, or won't run). Nothing is done."""
         return self._routines("dry_run", {"id": routine_id})
 
+    # --- shopping (shopping.py, 2.2): price watches and recent finds; every change is the user's own click
+    def _shopping(self, action: str, req: dict | None = None) -> dict:
+        from .. import shopping
+        planner = self._ui.planner
+        try:
+            return shopping.route(getattr(planner, "s", None), action, req or {}, "laptop")
+        except Exception:
+            log.exception("shopping request failed")
+            return {"ok": False, "error": "Shopping isn't available right now."}
+
+    def shopping_list(self) -> dict:
+        return self._shopping("list")
+
+    def shopping_add(self, name, target=None, url="", every_hours=6) -> dict:
+        r = self._shopping("add", {"name": name, "target": target, "url": url, "every_hours": every_hours})
+        if r.get("ok"):
+            self._ui.activity("Price watch: " + r["watch"]["name"])
+        return r
+
+    def shopping_target(self, watch_id, target) -> dict:
+        return self._shopping("target", {"id": watch_id, "target": target})
+
+    def shopping_enable(self, watch_id, on: bool) -> dict:
+        return self._shopping("enable", {"id": watch_id, "on": on is True})
+
+    def shopping_delete(self, watch_id, sure: bool = False) -> dict:
+        """The page asks "are you sure?" first and says so here."""
+        return self._shopping("delete", {"id": watch_id, "sure": sure is True})
+
+    def shopping_check(self, watch_id=None) -> dict:
+        return self._shopping("check", {"id": watch_id})
+
+    def shopping_forget_find(self, find_id) -> dict:
+        return self._shopping("forget_find", {"id": find_id})
+
+    def shopping_open(self, url) -> bool:
+        """A store link from the Shopping page, opened in the browser: the user's own click. Only plain
+        public web pages, with tracking taken off; the user buys it themselves."""
+        from ..shopping import clean_link
+        link = clean_link(url)
+        if not link:
+            return False
+        import webbrowser
+        webbrowser.open(link)
+        return True
+
     def stop_all(self) -> dict:
         """The Stop everything button: the brain's request, builds, focus mode, speech, phone questions."""
         from .. import trust

@@ -288,6 +288,23 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 153 | Type a word you said in one chat into **Find a page or chat**. | That chat shows under Chats; Esc clears the search. | |
 | 154 | On the phone page, tap ☰. | Your newest chats are at the top of the menu; tapping one shows it on the phone and on the laptop. | |
 
+## New in 2.2.0: Shopping
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 155 | Click **+** next to the chat box. | Besides Chat, Think hard, Build and Show me how there's **Find a deal**, and the links at the bottom start with **Shopping**. | |
+| 156 | Pick **Find a deal**, type `wireless earbuds under $100`, press Return. | The message goes as "Find me the best deal on wireless earbuds under $100". JARVIS searches several stores and answers in a few sentences: a best pick, a cheaper option, and why. It doesn't open any store or cart page by itself. | |
+| 157 | Open **+ › Shopping**. | The Shopping page shows the search box, Price watches, and Recent finds with that search: a Best pick and a Cheaper row, each with an **Open** button. | |
+| 158 | Press **Open** on the best pick. | The store's product page opens in your browser. The address has no `utm_`, `tag=` or `affid` bits. JARVIS doesn't click anything on it. | |
+| 159 | Say "Hey Jarvis, open the checkout page for that." | JARVIS asks first (or refuses, if it just read web pages) and says it never buys; you finish purchases yourself. | |
+| 160 | Ask "Is the 'was' price on that real?" for a product with a big crossed-out price. | JARVIS compares it with price history and says whether the sale looks real, inflated, or can't be checked. | |
+| 161 | On the Shopping page, add a watch: a product name, **Tell me below $** a price just above today's price, and the product page's link. Press **Watch**. | It shows in Price watches; within a minute or two (or press **Check now**) it shows "now $…". Because the price is already below your target, a "Price drop" notification shows in Notification Center and on your phone. | |
+| 162 | Add a watch for a big store's page that may hide its price, then press **Check now** twice. | Either it shows a price, or after the second check it says the store's page doesn't publish its price for JARVIS, and to ask "check my price watches". Write down which store. | |
+| 163 | Say "Hey Jarvis, check my price watches." | JARVIS checks them and says each one's latest price and whether any dropped. | |
+| 164 | Press **Delete** on a watch. | A box asks "Stop watching? … Are you sure?". Yes removes it. | |
+| 165 | On the phone page, open ☰. | A **Shopping** section has **🛒 Shopping**. Tapping it shows the same watches and recent finds, with Open buttons that open the store in the phone's browser. | |
+| 166 | On the phone, type a product into "What are you shopping for?" and press search/Return. | It's sent to JARVIS in the chat, and the answer comes back there. Add and delete a watch on the phone: the laptop's activity line says "Phone: price watch added/deleted". | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

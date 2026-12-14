@@ -37,4 +37,10 @@ def _isolate_from_real_settings(tmp_path, monkeypatch):
     privacy._RUNTIME.clear()
     from jarvis import routines                  # no running routines scheduler left over (routines.py)
     routines.current = None
+    from jarvis import shopping                  # no price-watch scheduler, and no real store pages read
+    shopping.current = None
+
+    def _no_store_pages(url):
+        raise OSError("no store pages in tests")
+    monkeypatch.setattr("jarvis.shopping._get", _no_store_pages)
     yield
