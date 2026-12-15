@@ -88,7 +88,7 @@ def test_the_page_has_the_plus_menu_and_the_mention_list():
 def test_the_modes_use_words_jarvis_already_understands():
     modes = re.findall(r'\{ k: "(\w+)", name: "([^"]+)"', JS)
     assert modes == [("chat", "Chat"), ("think", "Think hard"), ("build", "Build"), ("show", "Show me how"),
-                     ("shop", "Find a deal")]                                        # shopping (2.2)
+                     ("shop", "Find a deal"), ("mission", "Start a mission")]       # shopping (2.2), missions (2.3)
     body = JS.split("function asMode(v)")[1].split("\n  }")[0]
     assert '"Think hard: "' in body and '"Build mode: build me "' in body and '"Show me how to "' in body
     from jarvis.bigtask import wants_deep

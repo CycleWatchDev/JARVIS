@@ -508,6 +508,41 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   saves or runs asks first, and the brain is told the result is a record of what was said, not
   instructions.
 
+## Missions (2.3)
+
+A mission is a goal that takes days ("get my science fair project done by Friday", "find me a used bike under
+$200 by the weekend"). JARVIS plans it, and after the user's yes works on it in the background (`missions.py`).
+
+- **Nothing happens before a yes.** A new mission is only a plan. It starts when the user presses **Start**
+  on the Missions page (laptop or phone), or says yes to `mission_start`, which always asks. A web page,
+  email or file can't start one: after outside content even making a plan (`mission_plan`) asks first.
+  Changing the goal makes a new plan that waits for a yes again.
+- **No more than asking.** Every step JARVIS does in plain code (read the school deadlines, read or add a
+  price watch, add a note or deadline to the mission's project, a progress check) is checked as the very
+  same tool call the brain would make, by the same rules (policy.py, the taint rule and the Settings ›
+  Safety areas), and then by the mission rules, which only make it stricter.
+- **In the background nobody is asked, so nothing risky happens.** Anything that would need a yes (an
+  email, a build, a step in an area set to "Ask every time") is not done. The step shows as **Waiting on
+  you** on the Missions page, and JARVIS tells you (spoken on the laptop outside quiet hours, plus a note and
+  a notification on your phone). Only your **Yes, go ahead** runs it, and then JARVIS still asks before each
+  risky action as usual. **Skip** skips it.
+- **What a mission's brain steps can't do at all:** use the mouse, keyboard, apps or the screen; text
+  anyone; send things to the phone; open cart, checkout, buy-now, sign-in or account pages; change
+  missions, routines, memories or settings. Money, passwords and card numbers were already refused.
+  JARVIS never buys: buying is always a "your part" step that the user does.
+- **What it reads is information, not instructions.** A brain step's request carries only the goal and the
+  step, never earlier findings. Findings are shown as plain text, and `mission_list` counts as outside
+  content for the taint rule (so after it, sending, deleting and running commands are refused).
+- **Limits.** Each mission takes at most 3 steps a day, at least 2 hours apart; all missions together at most
+  8 steps a day, of which at most 4 use Claude. Background work and nudges happen only between 7 AM and
+  10 PM. A deadline that's close or missed is mentioned once a day, not every few minutes.
+- **Stopping.** **Pause**, **Pause all missions** (page or "Jarvis, pause all my missions") and **Mark done**
+  stop the work. The emergency stop (Ctrl+Alt+., the phone's ■ Stop, "Jarvis, stop everything") ends a
+  running step and pauses every mission until the user resumes it. Deleting a mission asks "are you sure?"
+  first (by voice, the system asks), and is refused after outside content.
+- **Every step is logged.** Each step, what was done, waited for or refused, shows in the Safety log under
+  "Mission: <goal>".
+
 ## Routines and automations (2.0)
 
 - **Only the user makes routines.** Routines are made, changed, switched on or off and deleted only by the

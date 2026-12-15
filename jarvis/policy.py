@@ -46,6 +46,11 @@ SAFE_OWN = {
     # earlier chats (chat_recall.py): read the user's own saved chats. Old answers can quote emails or web
     # pages, so what they return counts as outside content (taint_source below)
     "chat_search", "chat_read",
+    # missions (missions.py, 2.3): mission_plan only saves a plan (nothing runs until mission_start, which is
+    # left out, so it always asks); list, pause, pause all and done only read or stop. mission_resume,
+    # mission_edit, mission_step and mission_delete are left out, so they ask (delete is refused after
+    # outside content).
+    "mission_plan", "mission_list", "mission_pause", "mission_pause_all", "mission_done",
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
 # paired phone). After outside content it still asks rather than being refused: it can only reach the
@@ -62,7 +67,8 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
             # shop_compare only does sums on what the brain passes it (and keeps those prices as JARVIS's
             # own history); price_watch_check reads the user's saved store pages (GET, public pages only)
             "shop_compare", "shop_history", "price_watch_list", "price_watch_check",
-            "chat_search", "chat_read"}
+            "chat_search", "chat_read",
+            "mission_list"}           # it brings back what missions found on the web: see taint_source
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -73,7 +79,8 @@ OWN_NAVIGATE = {"open_url", "open_app", "open_item", "media", "play_youtube", "s
                 "stop_build",        # only stops a build
                 # flashcards are made FROM what was just read (a PDF, a photo, a material), so saving them
                 # to JARVIS's own decks and scoring a quiz stay automatic after outside content
-                "make_flashcards", "quiz_answer"}
+                "make_flashcards", "quiz_answer",
+                "mission_pause", "mission_pause_all"}   # only stop a mission's background work
 
 # JARVIS's own tools that send, but ask the user themselves after preparing the draft, so the user
 # hears exactly what will go out (send_text: Phone Link). Allowed to start untainted; refused outright
@@ -618,7 +625,8 @@ def sends_or_deletes(tool: str, args: dict) -> bool:
     server, name = _split(tool)
     mode = _mode(args)
     if server == "jarvis":
-        return (name in ("forget_note", "forget", "project_remove", "price_watch_remove") or name in OWN_SELF_CONFIRM
+        return (name in ("forget_note", "forget", "project_remove", "price_watch_remove", "mission_delete")
+                or name in OWN_SELF_CONFIRM
                 or name in RUNS_CODE_OWN
                 or (name == "open_app" and (bool(open_target_risk(args.get("target"))) or _web_shop_target(args.get("target"))))
                 or (name == "open_url" and (bool(url_risk(args.get("url"))) or shop_action_url(args.get("url")))))
@@ -663,7 +671,7 @@ def _passes_text_on(server: str, name: str, args: dict) -> bool:
         return name in ("Type", "MultiEdit", "Clipboard", "PowerShell", "App", "Notification", "AppleScript")
     if server == "jarvis":
         return name in ("remember", "add_task", "set_reminder", "send_text", "send_to_phone", "project_save",
-                        "price_watch_add")
+                        "price_watch_add", "mission_plan", "mission_edit")
     if not server:
         return False
     return not is_read(f"mcp__{server}__{name}", args)
@@ -690,6 +698,8 @@ def taint_source(tool: str, args: dict) -> str:
             return "a store page"
         if name in ("chat_search", "chat_read"):
             return "an earlier chat"     # old answers can quote emails, web pages or files
+        if name == "mission_list":
+            return "what your missions found"      # web pages, store listings and the school feed (missions.py)
         return ""
     if server in DESKTOP_SERVERS:
         mode = _mode(args)
@@ -845,6 +855,14 @@ def describe(tool: str, args: dict) -> str:
         proj = str(args.get("project") or "")[:60]
         return (f'remove "{what[:120]}" from the {proj} project' if what
                 else f"delete the whole {proj} project (its notes, files list, deadlines and chat)")
+    if server == "jarvis" and name.startswith("mission_"):
+        try:
+            from .missions import describe_tool
+            said = describe_tool(name, args)
+        except Exception:
+            said = ""
+        if said:
+            return said
     if server == "jarvis" and name == "build_project":
         what = (f"carry on with build {args.get('build_id')}" if args.get("build_id")
                 else f"build \"{str(args.get('name') or 'a project')[:60]}\"")
