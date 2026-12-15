@@ -43,6 +43,9 @@ SAFE_OWN = {
     # price watches. price_watch_add saves, so after outside content it needs a yes; price_watch_remove is
     # left out, so it always asks (and is refused after outside content). None of them buys anything.
     "shop_compare", "shop_history", "price_watch_list", "price_watch_check", "price_watch_add",
+    # earlier chats (chat_recall.py): read the user's own saved chats. Old answers can quote emails or web
+    # pages, so what they return counts as outside content (taint_source below)
+    "chat_search", "chat_read",
 }
 # Not in SAFE_OWN either, so it asks every time: send_to_phone (a laptop file or link to the user's own
 # paired phone). After outside content it still asks rather than being refused: it can only reach the
@@ -58,7 +61,8 @@ OWN_READ = {"sync_now", "briefing", "list_work", "list_courses", "course_overvie
             "project_list", "project_open",
             # shop_compare only does sums on what the brain passes it (and keeps those prices as JARVIS's
             # own history); price_watch_check reads the user's saved store pages (GET, public pages only)
-            "shop_compare", "shop_history", "price_watch_list", "price_watch_check"}
+            "shop_compare", "shop_history", "price_watch_list", "price_watch_check",
+            "chat_search", "chat_read"}
 
 # ...and the ones that only move around the laptop: nothing typed, sent, saved for later, deleted or run.
 # They stay automatic after reading outside content (the screen, the school calendar); asking before
@@ -684,6 +688,8 @@ def taint_source(tool: str, args: dict) -> str:
             return "a file you attached"
         if name == "price_watch_check":
             return "a store page"
+        if name in ("chat_search", "chat_read"):
+            return "an earlier chat"     # old answers can quote emails, web pages or files
         return ""
     if server in DESKTOP_SERVERS:
         mode = _mode(args)

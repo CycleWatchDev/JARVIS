@@ -59,6 +59,35 @@ ORB_W, ORB_H = 360, 84
 CAMERA_PREFS = ("camera", "gestures")
 
 
+def _awake_seconds() -> float | None:
+    """Seconds this computer has been awake (Windows: time asleep isn't counted). None elsewhere."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    t = ctypes.c_ulonglong(0)
+    try:
+        if ctypes.windll.kernel32.QueryUnbiasedInterruptTime(ctypes.byref(t)):
+            return t.value / 10_000_000
+    except Exception:
+        pass
+    return None
+
+
+def pause_note(before: tuple, now: tuple, longer_than: float = 15.0) -> str:
+    """A line for logs/app-hang.txt when the watchdog didn't run for a while. (wall time, awake time)
+    pairs. Asleep = the clock moved on but the computer wasn't awake: a "Timeout" dump just above
+    is from the laptop sleeping, not from a frozen window."""
+    wall = now[0] - before[0]
+    if wall < longer_than:
+        return ""
+    when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now[0]))
+    awake = None if before[1] is None or now[1] is None else now[1] - before[1]
+    if awake is not None and awake < longer_than:
+        return (f"=== {when}: the laptop was asleep for {wall / 60:.0f} min. A 'Timeout' dump just above "
+                f"is from that sleep, not a frozen window ===\n")
+    return f"=== {when}: the watchdog didn't run for {wall:.0f} s (Python was busy or stuck) ===\n"
+
+
 def _camera_supported() -> bool:
     from ..camera import supported
     return supported()
@@ -840,7 +869,13 @@ class AppUI:
         except Exception:
             return
         hung_since = None
+        last = (time.time(), _awake_seconds())
         while not self.closed:
+            gap = pause_note(last, (time.time(), _awake_seconds()))
+            if gap:                                   # the backstop below may have fired during the pause
+                fh.write(gap)
+                fh.flush()
+            last = (time.time(), _awake_seconds())
             if ctypes.windll.user32.IsHungAppWindow(hwnd):
                 if hung_since is None:
                     hung_since = time.time()

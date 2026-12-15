@@ -10,9 +10,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Earlier chats: conversations you had with JARVIS before Saved chats existed now show in the Chats list too, under their own dates and named by Claude. JARVIS brings them in once, from the brain's own conversation files on this computer, with only what was said: your words and JARVIS's answers, never tool output, thinking, the notes JARVIS adds for itself, its own quiet requests (the Gmail summary) or things that weren't said to it. Opening one carries on with it. A chat you delete doesn't come back.
+- Asking about old chats: "what did we decide about the bike last week?" or "what was that recipe you gave me?" JARVIS looks through your saved chats (`chat_search`, `chat_read`) and answers from what was said, with dates. It only reads, and what it finds counts as outside content, so anything it would send or save afterwards asks first.
 
 ### Changed
 - Everything said in a chat is kept: long answers are saved whole (up to 20,000 characters instead of 4,000), and opening a chat or restarting JARVIS shows the whole chat (up to 400 lines on the laptop and 200 on the phone) instead of only the last 40.
+
+### Fixed
+- The app's hang report (`logs/app-hang.txt`) no longer looks like a freeze when the laptop was only asleep: after a pause it adds a dated line saying whether the laptop slept or Python was stuck.
 
 ## [2.2.0] - 2026-12-13 - Saved chats and a deal-finding shopping agent
 

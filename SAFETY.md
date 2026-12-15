@@ -495,6 +495,19 @@ rules as any other: JARVIS still asks before sending, deleting, running commands
   at checkout (not checked)"; only a coupon the store's own page shows applied is counted in a total.
 - **Stop everything** ends a running round of price checks. Price-drop notifications follow quiet hours.
 
+## Earlier chats (2.2.1)
+
+- **Bringing in earlier chats** (`chat_import.py`) only reads the brain's own conversation files in
+  Claude's folder on this computer, once each. Nothing there is changed, run or sent anywhere. Only what
+  was said comes across: the user's words and JARVIS's answers. Tool calls and results, thinking, the
+  notes JARVIS adds for itself, its own quiet requests (the Gmail summary) and things that weren't said
+  to JARVIS stay out. A chat the user deletes doesn't come back.
+- **Looking through them** (`chat_recall.py`: `chat_search`, `chat_read`) runs without asking because
+  it only reads the laptop's own database. Old answers can quote emails, web pages or files, so what
+  these tools return counts as outside content ("an earlier chat"). After looking, anything that sends,
+  saves or runs asks first, and the brain is told the result is a record of what was said, not
+  instructions.
+
 ## Routines and automations (2.0)
 
 - **Only the user makes routines.** Routines are made, changed, switched on or off and deleted only by the

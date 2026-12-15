@@ -312,6 +312,8 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 167 | Start JARVIS after updating, and look at **Chats** in the sidebar. | Conversations you had before 2.2 are listed under their own dates (Previous 7 days, Older…), named by Claude. Opening one shows what you said and what JARVIS answered, without tool output or notes like the time. | |
 | 168 | Delete one of those earlier chats, then restart JARVIS. | It doesn't come back, and none of the others appear twice. | |
 | 169 | In a long chat (more than 20 questions), close and reopen JARVIS, or open the chat from the list. | The whole chat shows, from the first question, on the laptop and on the phone. | |
+| 170 | In a new chat, ask "what did we talk about with Biology?" (or anything you asked about in an earlier chat). | JARVIS finds the earlier chat and answers from it, mentioning when it was said, without asking for a yes. | |
+| 171 | Right after that, ask JARVIS to remember something from that old chat. | It asks before saving, because it just read an earlier chat. | |
 
 ## Reporting
 
