@@ -30,7 +30,8 @@ from .store import Store
 
 KEEP = 20000            # lines kept on the laptop, all saved chats together (oldest go first)
 SHOW = 40               # lines shown on the app and the phone page
-MAX_LINE = 4000         # characters in one line
+MAX_LINE = 20000        # characters in one line (a long answer is kept whole)
+OPEN_SHOW = 400         # lines shown when a chat is opened or the app starts (the whole chat, mostly)
 RESUME_HOURS = 12       # after a restart, carry on with a conversation this recent
 
 _listeners: list[Callable[[dict], None]] = []

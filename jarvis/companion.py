@@ -68,6 +68,7 @@ MAX_SHARE = 50 * 1024 * 1024         # one share from another app (the 📎 in t
 MAX_BODY = 96 * 1024                 # a message, or clipboard text (remote.MAX_CLIP characters)
 CHUNK = 1024 * 1024                  # bytes in one upload piece (each signed on its own)
 MAX_UPLOADS = 5                      # files in one message
+MAX_MESSAGES = 200       # messages the phone page keeps (one saved chat, mostly)
 PHONE_NOTE = ("\n(Typed on the user's phone, which is paired with this laptop; they may not be at the "
               "laptop. Reply in plain text, one to three short sentences: what you did, or why not.)")
 
@@ -845,7 +846,7 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
         with self.lock:
             self._next_msg += 1
             self.messages.append({"id": self._next_msg, "who": who, "text": text, "t": self._now(), **extra})
-            del self.messages[:-60]
+            del self.messages[:-MAX_MESSAGES]
 
     def _laptop_note(self, text: str) -> None:
         """A line in the laptop app's status, so what the phone did is never invisible."""

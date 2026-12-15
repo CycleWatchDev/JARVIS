@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Earlier chats: conversations you had with JARVIS before Saved chats existed now show in the Chats list too, under their own dates and named by Claude. JARVIS brings them in once, from the brain's own conversation files on this computer, with only what was said: your words and JARVIS's answers, never tool output, thinking, the notes JARVIS adds for itself, its own quiet requests (the Gmail summary) or things that weren't said to it. Opening one carries on with it. A chat you delete doesn't come back.
+
+### Changed
+- Everything said in a chat is kept: long answers are saved whole (up to 20,000 characters instead of 4,000), and opening a chat or restarting JARVIS shows the whole chat (up to 400 lines on the laptop and 200 on the phone) instead of only the last 40.
+
 ## [2.2.0] - 2026-12-13 - Saved chats and a deal-finding shopping agent
 
 JARVIS 2.2 keeps every conversation, like chats in the Claude app: they're listed in the laptop sidebar and the phone menu, and opening one carries on where you left off. It also finds you the best deal on whatever you want, checks whether a sale is real, and watches prices for you. JARVIS never buys anything; you always finish a purchase yourself.

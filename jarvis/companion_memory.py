@@ -15,7 +15,7 @@ import logging
 
 log = logging.getLogger(__name__)
 
-SHOW_LINES = 40
+SHOW_LINES = 200          # a whole chat, mostly (the phone keeps as many: companion.MAX_MESSAGES)
 MEMORY_ROUTES = ("/api/memory_list", "/api/memory_add", "/api/memory_edit", "/api/memory_forget",
                  "/api/conversation_new", "/api/chats_list", "/api/chat_open")
 

@@ -305,6 +305,14 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 165 | On the phone page, open ☰. | A **Shopping** section has **🛒 Shopping**. Tapping it shows the same watches and recent finds, with Open buttons that open the store in the phone's browser. | |
 | 166 | On the phone, type a product into "What are you shopping for?" and press search/Return. | It's sent to JARVIS in the chat, and the answer comes back there. Add and delete a watch on the phone: the laptop's activity line says "Phone: price watch added/deleted". | |
 
+## New in 2.2.1: Earlier chats
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 167 | Start JARVIS after updating, and look at **Chats** in the sidebar. | Conversations you had before 2.2 are listed under their own dates (Previous 7 days, Older…), named by Claude. Opening one shows what you said and what JARVIS answered, without tool output or notes like the time. | |
+| 168 | Delete one of those earlier chats, then restart JARVIS. | It doesn't come back, and none of the others appear twice. | |
+| 169 | In a long chat (more than 20 questions), close and reopen JARVIS, or open the chat from the list. | The whole chat shows, from the first question, on the laptop and on the phone. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

@@ -171,7 +171,7 @@ class AppUI:
         self.closed = self.hidden = False
         self.stop_reason = ""
         self.boot_enabled, self.music_enabled = boot, music
-        self.chat: deque = deque(maxlen=80)          # {"who": "you"|"jarvis", "text", "t"}
+        self.chat: deque = deque(maxlen=400)         # {"who": "you"|"jarvis", "text", "t"}
         self.activities: deque = deque(maxlen=200)   # {"text", "t"}
         self.queue = TaskQueue(self._submit_text, self._stop)
         from .texting import Texting
@@ -280,7 +280,7 @@ class AppUI:
         elif state == "speaking" and line:
             if self.state != "speaking" or not self.chat or self.chat[-1]["who"] != "jarvis":
                 self._add_chat("jarvis", "")
-            self.chat[-1]["text"] = (self.chat[-1]["text"] + line)[-4000:]
+            self.chat[-1]["text"] = (self.chat[-1]["text"] + line)[-20000:]
             self._last_reply = self.chat[-1]["text"]
             msg_id = self.chat[-1]["id"]
         self.state, self.line = state, line
@@ -656,9 +656,9 @@ class AppUI:
         store = getattr(self.planner, "s", None)
         if store is None or getattr(self, "_following", False):
             return
-        from ..conversation import Conversation, subscribe
+        from ..conversation import OPEN_SHOW, Conversation, subscribe
         try:
-            lines = Conversation(store).lines()
+            lines = Conversation(store).lines(OPEN_SHOW)
         except Exception:
             log.exception("couldn't read the conversation")
             return
@@ -668,6 +668,18 @@ class AppUI:
                 self._add_chat(ln["who"], text)
         subscribe(self._conversation_event)
         self._following = True
+        brain_dir = getattr(self.cfg, "data_dir", None) or self.data_dir   # the brain's working folder (agent.py)
+        threading.Thread(target=self._import_past_chats, args=(store, brain_dir), daemon=True,
+                         name="chat-import").start()
+
+    @staticmethod
+    def _import_past_chats(store, brain_dir) -> None:
+        """Conversations from before Saved chats (2.2) come into the Chats list once (chat_import.py)."""
+        try:
+            from ..chat_import import brain_folder, import_past
+            import_past(store, brain_folder(brain_dir))
+        except Exception:
+            log.exception("couldn't bring in earlier chats")
 
     def _conversation_event(self, ev: dict) -> None:
         if ev.get("type") == "new":
@@ -678,8 +690,8 @@ class AppUI:
             self.chat.clear()
             self._last_reply = ""
             try:
-                from ..conversation import Conversation
-                for ln in Conversation(self.planner.s).lines():
+                from ..conversation import OPEN_SHOW, Conversation
+                for ln in Conversation(self.planner.s).lines(OPEN_SHOW):
                     text = ("Phone: " + ln["text"]) if ln["who"] == "you" and ln["place"] == "phone" else ln["text"]
                     self._add_chat(ln["who"], text)
             except Exception:
@@ -1813,7 +1825,7 @@ class Api:
 
     def chats_list(self, query: str = "") -> dict:
         try:
-            return {"ok": True, "items": self._chats().chats(str(query or ""))}
+            return {"ok": True, "items": self._chats().chats(str(query or ""), limit=300)}   # every chat, mostly
         except Exception:
             return {"ok": False, "items": [], "error": "Saved chats aren't available right now."}
 
