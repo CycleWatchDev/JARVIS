@@ -515,6 +515,8 @@ def build_options(cfg: Config, store: Store, client: SchoologyClient | None = No
     tools += projects.build_tools(store)                             # "the science fair": notes, files, deadlines
     from . import shopping
     tools += shopping.build_tools(store)                             # best deals and price watches (never buys)
+    from . import missions
+    tools += missions.build_tools(store)                             # goals that take days (missions.py, 2.3)
     # alwaysLoad: JARVIS's own and the desktop tools are always in the prompt. Otherwise the engine
     # hides them behind ToolSearch like the connectors, and every request pays an extra round trip
     # (1-3 s) just to look up "now" or "list_work" before using it.

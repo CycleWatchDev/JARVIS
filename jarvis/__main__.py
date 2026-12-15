@@ -232,6 +232,8 @@ def run_voice(cfg, store, args) -> int:
                 trust.on_stop_all("the phone's questions", state["companion"].cancel_questions)
                 # routines (1.13): their questions and "Ask JARVIS to…" steps use the same brain and yes/no
                 routines.attach(jarvis=j, bridge=state["bridge"], loop=loop, companion=state["companion"])
+                from . import missions        # missions (2.3): their brain steps and yes/no use the same parts
+                missions.attach(jarvis=j, bridge=state["bridge"], loop=loop, companion=state["companion"])
                 report("CLAUDE CORE", "ONLINE" if j.online else "OFFLINE: RECONNECTS WHEN ASKED", j.online)
                 from .agent import _windows_mcp_server
                 report("DESKTOP CONTROL", "ONLINE" if _windows_mcp_server(cfg) else "OFF", bool(_windows_mcp_server(cfg)))

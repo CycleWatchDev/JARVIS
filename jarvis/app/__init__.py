@@ -1788,6 +1788,58 @@ class Api:
         webbrowser.open(link)
         return True
 
+    # --- missions (missions.py, 2.3): goals that take days; every change here is the user's own click -----
+    def _missions(self, action: str, req: dict | None = None) -> dict:
+        from .. import missions
+        planner = self._ui.planner
+        try:
+            return missions.route(getattr(planner, "s", None), action, req or {}, "laptop")
+        except Exception:
+            log.exception("missions request failed")
+            return {"ok": False, "error": "Missions aren't available right now."}
+
+    def missions_list(self) -> dict:
+        return self._missions("list")
+
+    def mission_plan(self, goal, due="") -> dict:
+        """A plan only: nothing is done until the user presses Start (mission_approve)."""
+        return self._missions("plan", {"goal": goal, "due": due})
+
+    def mission_approve(self, mission_id) -> dict:
+        r = self._missions("approve", {"id": mission_id})
+        if r.get("ok"):
+            self._ui.activity("Mission started: " + r["mission"]["goal"])
+        return r
+
+    def mission_pause(self, mission_id) -> dict:
+        return self._missions("pause", {"id": mission_id})
+
+    def mission_resume(self, mission_id) -> dict:
+        return self._missions("resume", {"id": mission_id})
+
+    def mission_done(self, mission_id) -> dict:
+        return self._missions("done", {"id": mission_id})
+
+    def missions_pause_all(self) -> dict:
+        return self._missions("pause_all")
+
+    def mission_edit(self, mission_id, goal="", due="") -> dict:
+        return self._missions("edit", {"id": mission_id, "goal": goal, "due": due})
+
+    def mission_drop_step(self, mission_id, n) -> dict:
+        return self._missions("drop_step", {"id": mission_id, "n": n})
+
+    def mission_delete(self, mission_id, sure: bool = False) -> dict:
+        """The page asks "are you sure?" first and says so here."""
+        return self._missions("delete", {"id": mission_id, "sure": sure is True})
+
+    def mission_answer(self, mission_id, n, yes: bool) -> dict:
+        """Yes or no to a step that's waiting on the user."""
+        return self._missions("answer", {"id": mission_id, "n": n, "yes": yes is True})
+
+    def mission_run(self, mission_id) -> dict:
+        return self._missions("run", {"id": mission_id})
+
     def stop_all(self) -> dict:
         """The Stop everything button: the brain's request, builds, focus mode, speech, phone questions."""
         from .. import trust

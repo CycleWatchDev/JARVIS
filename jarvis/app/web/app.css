@@ -618,3 +618,20 @@ input[type=range] { accent-color: var(--cyan); width: 120px; }
 .rt-off { opacity: .6; }
 .rt-running { display: flex; gap: 10px; align-items: center; margin: 4px 4px 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255, 184, 92, .4); color: var(--amber); font: 600 12px var(--mono); }
 .rt-running span { flex: 1; min-width: 0; }
+/* Missions (missions.py, 2.3) */
+.ms-new { display: flex; gap: 6px; padding: 4px 4px 8px; flex-wrap: wrap; align-items: center; }
+.ms-new .slim { flex: 1; min-width: 220px; }
+.ms-new .ms-date { flex: none; min-width: 0; width: 150px; color-scheme: dark; }
+.ms-tags { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 10px 6px; }
+.ms-wait { display: flex; gap: 8px; align-items: center; margin: 4px 6px 8px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid rgba(255, 184, 92, .4); color: #ffd9a6; font-size: 13px; }
+.ms-wait .rt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ms-step .rt-t { display: flex; flex-direction: column; gap: 2px; }
+.ms-res { font-size: 12px; color: var(--muted); }
+.ms-when { flex: none; font: 500 11px var(--mono); color: var(--faint); }
+.ms-done .rt-n { color: var(--green); border-color: rgba(94, 255, 196, .3); }
+.ms-skipped, .ms-refused { opacity: .6; }
+.ms-label { margin: 10px 10px 2px; font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.ms-found { display: flex; gap: 10px; padding: 4px 10px; font-size: 13px; }
+.ms-found .rt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.ms-from { flex: none; width: 110px; font: 500 11px var(--mono); color: var(--faint); }

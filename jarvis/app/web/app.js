@@ -49,6 +49,7 @@
     backup: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/>',
     routines: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
     shopping: '<path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+    missions: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24">${ICONS[name] || ""}</svg>`;
 
@@ -71,11 +72,12 @@
     ["queue", "Task queue", ""],
     ["builds", "Builds", "What Build mode is making, in your JARVIS Projects folder"],
     ["shopping", "Shopping", "Best deals, and prices JARVIS watches for you. You buy things yourself"],
+    ["missions", "Missions", "Goals that take days. JARVIS plans them and works on them in the background"],
     ["phone", "Your phone", "Use JARVIS from your phone"],
     ["setup", "Setup steps", "Get JARVIS ready, one step at a time"],
   ];
   // Pages with no sidebar button: each opens from one place (the + menu, or the phone box).
-  const OFF_RAIL = ["queue", "builds", "shopping", "phone", "setup"];
+  const OFF_RAIL = ["queue", "builds", "shopping", "missions", "phone", "setup"];
   // The sidebar shows groups, not every page: each group's pages are tabs at the top of the drawer.
   // [key, sidebar label, icon, [[page, tab label], ...]]
   const GROUPS = [
@@ -238,6 +240,7 @@
     { k: "build", name: "Build", sub: "A website, app, game or tool, made in your JARVIS Projects folder", pref: "big_model", hint: "What should JARVIS build?" },
     { k: "show", name: "Show me how", sub: "JARVIS points at each step on your screen; you do it", pref: "model", hint: "What do you want to learn?" },
     { k: "shop", name: "Find a deal", sub: "JARVIS compares stores and prices; you buy it yourself", pref: "model", hint: "What are you shopping for? e.g. AirPods Pro under $200" },
+    { k: "mission", name: "Start a mission", sub: "A goal that takes days: JARVIS plans it, then works on it", pref: "model", hint: "What's the goal? e.g. get my science fair project done by Friday" },
   ];
   const MODEL_CHOICES = [["sonnet", "Sonnet"], ["opus", "Opus"], ["fable", "Fable"]];
   let askMode = "chat", mentionPicks = [];
@@ -253,6 +256,7 @@
     if (askMode === "build") return /^build mode/i.test(v) ? v : "Build mode: build me " + v.replace(/^(build( me)?|make( me)?)\s+/i, "");
     if (askMode === "show") return SHOW_ME.test(v) ? v : "Show me how to " + v.replace(/^to\s+/i, "");
     if (askMode === "shop") return shopWords(v);
+    if (askMode === "mission") return missionWords(v);
     return v;
   }
   function drawPlus() {
@@ -273,7 +277,7 @@
     });
     row.append(seg); box.append(row);
     const more = el("div", "pm-links");
-    [["shopping", "Shopping"], ["builds", "Builds"], ["queue", "Task queue"]].forEach(([k, t]) => {
+    [["missions", "Missions"], ["shopping", "Shopping"], ["builds", "Builds"], ["queue", "Task queue"]].forEach(([k, t]) => {
       const b = el("button", null, t); b.type = "button";
       b.onclick = () => { box.classList.remove("open"); openPanel(k); };
       more.append(b);
@@ -2389,6 +2393,124 @@
         if (!x.best) fbox.append(el("div", "section-note", "Nothing fit: " + (x.left_out || []).map((o) => `${o.store} (${o.out})`).join(", ")));
         shopOffer(fbox, "Best pick", x.best);
         shopOffer(fbox, "Cheaper", x.cheaper);
+      });
+    },
+  };
+
+  // ------------------------------------------------------------------ Missions (jarvis/missions.py, 2.3)
+  // A goal that takes days. Opens from the + menu. JARVIS plans it, waits for your Start, then works on it in
+  // the background a few steps a day; anything that needs your yes waits here as "Waiting on you".
+  function missionWords(t) {
+    t = (t || "").trim();
+    if (!t) return "";
+    return /^(start|begin|new|plan)\s+(a\s+|me\s+a\s+)?mission\b/i.test(t) ? t : "Start a mission: " + t;
+  }
+  let msPoll = null, msEditing = null, msFast = 0;
+  FEATURE_PAGES.missions = {
+    load: () => api().missions_list(),
+    render(body, d) {
+      d = d || {};
+      const reload = async () => { panelData = await api().missions_list(); if (panel === "missions") renderPanel(); };
+      const act = async (p, ok) => { const r = await p; if (!r || !r.ok) { toast((r && r.error) || "That didn't work."); return null; } if (ok || r.note) toast(ok || r.note); reload(); return r; };
+      body.append(el("div", "hint-text", "A goal that takes days, like “get my science fair project done by Friday” or “find me a used bike under $200 by the weekend”. JARVIS makes a short plan and starts only when you say so. Then he works on it in the background a few steps a day: school deadlines, deal searches, price watches, notes and drafts in its project. He never buys, signs in, texts anyone or moves money, and anything that needs your yes waits here."));
+      const form = el("div", "ms-new");
+      const goal = el("input", "slim"); goal.placeholder = "What's the goal? e.g. get my science fair project done by Friday"; goal.maxLength = 200;
+      const due = el("input", "slim ms-date"); due.type = "date"; due.title = "The deadline (or say it in the goal)";
+      const plan = el("button", "mini primary", "Plan it"); plan.type = "button";
+      plan.onclick = async () => {
+        if (!goal.value.trim()) { goal.focus(); return; }
+        plan.disabled = true;
+        const r = await act(api().mission_plan(goal.value, due.value), "Here's the plan. Nothing happens until you press Start.");
+        plan.disabled = false;
+        if (r) goal.value = due.value = "";
+      };
+      goal.onkeydown = (e) => { if (e.key === "Enter") plan.onclick(); };
+      form.append(goal, due, plan); body.append(form);
+      const tip = el("div", "section-note", "Want a smarter plan? Pick “Start a mission” in the + menu and ask in the chat."); tip.style.margin = "0 4px 10px"; body.append(tip);
+      if (d.error) { body.append(el("div", "empty", d.error)); return; }
+      const ms = d.missions || [];
+      const run = d.running;
+      if (run) {
+        const bar = el("div", "rt-running");
+        bar.append(el("span", null, `Working on “${run.goal}”: ${run.text}`));
+        const st = el("button", "mini danger", "■ Stop everything"); st.type = "button";
+        st.onclick = async () => { await api().stop_all(); toast("Stopped everything. Missions are paused."); reload(); };
+        bar.append(st); body.append(bar);
+      }
+      clearTimeout(msPoll);
+      if (msFast > 0) msFast--;                         // just after "Work on it now" or a yes: look again soon
+      msPoll = setTimeout(() => { if (panel === "missions" && msEditing == null) reload(); }, run || msFast ? 2500 : 30000);
+      if (ms.some((m) => m.status === "active")) {
+        const top = el("div", "rt-acts");
+        const all = el("button", "mini danger", "Pause all missions"); all.type = "button";
+        all.onclick = () => act(api().missions_pause_all());
+        top.append(all); body.append(top);
+      }
+      if (!ms.length) { body.append(el("div", "empty", "No missions yet. Type a goal above.")); return; }
+      ms.forEach((m) => {
+        const box = panelBox(body, m.goal, [m.status_text, m.due_text ? (m.late ? "was due " : "due ") + m.due_text : "", `${m.done} of ${m.total} steps done`].filter(Boolean).join(" · "));
+        box.classList.add("ms-box"); box.classList.toggle("rt-off", m.status === "paused" || m.status === "done");
+        const tags = el("div", "ms-tags");
+        if (m.waiting.length) tags.append(el("span", "chip running", "Waiting on you"));
+        if (m.late) tags.append(el("span", "chip running", "Past its date"));
+        else if (m.close) tags.append(el("span", "chip running", "Due soon"));
+        if (m.all_done) tags.append(el("span", "chip done", "All steps done"));
+        if (tags.childNodes.length) box.append(tags);
+        if (m.note) box.append(el("div", "section-note", m.note));
+        if (msEditing === m.id) {
+          const f = el("div", "ms-new");
+          const g = el("input", "slim"); g.value = m.goal; g.maxLength = 200;
+          const dd = el("input", "slim ms-date"); dd.type = "date"; dd.value = m.due || "";
+          const ok = el("button", "mini primary", "Save"), no = el("button", "mini", "Cancel"); ok.type = no.type = "button";
+          ok.onclick = async () => { const r = await act(api().mission_edit(m.id, g.value, dd.value), "New plan. Press Start when it looks right."); if (r) msEditing = null; };
+          no.onclick = () => { msEditing = null; renderPanel(); };
+          f.append(g, dd, ok, no); box.append(f);
+        }
+        m.waiting.forEach((w) => {
+          const row = el("div", "ms-wait");
+          row.append(el("span", "rt-t", w.ask || w.text));
+          const you = w.kind === "you";
+          const y = el("button", "mini primary", you ? "Done" : "Yes, go ahead"), n = el("button", "mini", "Skip"); y.type = n.type = "button";
+          y.onclick = () => { msFast = 8; act(api().mission_answer(m.id, w.n, true)); };
+          n.onclick = () => act(api().mission_answer(m.id, w.n, false));
+          row.append(y, n); box.append(row);
+        });
+        m.steps.forEach((s) => {
+          const row = el("div", "rt-show ms-step ms-" + s.state);
+          const tx = el("span", "rt-t"); tx.append(el("span", null, s.text));
+          if (s.result && s.state !== "waiting") tx.append(el("span", "ms-res", s.result));
+          row.append(el("span", "rt-n", s.state === "done" ? "✓" : String(s.n)), tx, el("span", "ms-when", s.when_text));
+          if (s.state !== "todo" || m.status === "proposed") row.append(el("span", "chip" + (s.state === "done" ? " done" : s.state === "waiting" ? " running" : s.state === "todo" ? "" : " stopped"), s.state === "todo" ? (s.how || "Planned") : s.state_text));
+          else if (s.how) row.append(el("span", "chip" + (s.how.startsWith("Won't") ? " stopped" : ""), s.how));
+          if (m.status === "proposed" && m.steps.length > 1) {
+            const x = el("button", "mini", "✕"); x.type = "button"; x.title = "Take this step out of the plan";
+            x.onclick = () => act(api().mission_drop_step(m.id, s.n));
+            row.append(x);
+          }
+          box.append(row);
+        });
+        if (m.found.length) {
+          box.append(el("div", "ms-label", "What JARVIS found"));
+          m.found.slice(0, 5).forEach((f) => {
+            const row = el("div", "ms-found");
+            row.append(el("span", "ms-from", f.from + (f.at ? " · " + ago(Date.parse(f.at) / 1000) : "")), el("span", "rt-t", f.text));
+            box.append(row);
+          });
+        }
+        const acts = el("div", "rt-acts");
+        const b = (t, cls, fn) => { const x = el("button", "mini" + (cls ? " " + cls : ""), t); x.type = "button"; x.onclick = fn; acts.append(x); };
+        if (m.status === "proposed") b("Start", "primary", () => act(api().mission_approve(m.id)));
+        if (m.status === "active") { b("Work on it now", "primary", () => { msFast = 8; act(api().mission_run(m.id)); }); b("Pause", "", () => act(api().mission_pause(m.id), "Paused.")); }
+        if (m.status === "paused") b("Resume", "primary", () => act(api().mission_resume(m.id), "Resumed."));
+        if (m.status !== "done") {
+          b("Edit", "", () => { msEditing = m.id; renderPanel(); });
+          b("Mark done", "", () => act(api().mission_done(m.id), "Marked done."));
+        }
+        b("Delete", "danger", async () => {
+          if (!(await confirmBox("Delete this mission?", "“" + m.goal + "”\n\nIts plan and what JARVIS found go. Its project and price watches stay. Are you sure?", "Delete"))) return;
+          act(api().mission_delete(m.id, true), "Deleted.");
+        });
+        box.append(acts);
       });
     },
   };

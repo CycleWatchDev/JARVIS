@@ -183,6 +183,17 @@
   #shopCard .btn { white-space: nowrap; padding: 0 6px; text-decoration: none; display: inline-grid; place-items: center; }
   .shopdeal { font-size: 12px; color: var(--muted); margin: 2px 0 6px; overflow-wrap: anywhere; }
   .shopnew input { width: 100%; margin: 4px 0; }
+  /* 🎯 Missions (missions.py, 2.3): goals that take days */
+  #missionCard .btn { white-space: nowrap; padding: 0 6px; }
+  .msnew input { width: 100%; margin: 4px 0; }
+  .msnew input[type=date] { color-scheme: dark; }
+  .mstag { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 7px; border-radius: 6px; font: 600 10px var(--mono);
+    letter-spacing: .08em; text-transform: uppercase; border: 1px solid rgba(255, 184, 92, .5); color: #ffd9a6; }
+  .mswait { margin: 6px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255, 184, 92, .5); color: #ffd9a6; font-size: 13px; overflow-wrap: anywhere; }
+  .msstep { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
+  .msstep.done { color: var(--muted); }
+  .msres { display: block; font-size: 12px; color: var(--muted); margin-left: 18px; }
+  .msfound { font-size: 12px; color: var(--muted); margin: 4px 0; overflow-wrap: anywhere; white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -318,6 +329,17 @@
       <div class="label" style="margin-top:16px">Recent finds</div>
       <div id="shopFinds"></div>
       <div class="hint" id="shopHint"></div>
+    </div>
+    <div class="card" id="missionCard" hidden>
+      <div class="label">🎯 Missions</div>
+      <p class="cardtext">A goal that takes days. JARVIS makes a short plan, starts only when you say so, and works on it a few steps a day. He never buys, signs in, texts anyone or moves money; anything that needs your yes waits here.</p>
+      <div class="mem msnew">
+        <input class="memIn" id="msGoal" maxlength="200" placeholder="The goal, e.g. find me a used bike under $200 by the weekend">
+        <input class="memIn" id="msDue" type="date" aria-label="The deadline">
+        <button class="btn yes" id="msPlan" type="button" style="width:100%">Plan it</button>
+      </div>
+      <div id="msList"></div>
+      <div class="hint" id="msHint"></div>
     </div>
     <div class="card" id="buildsCard" hidden><div class="label">Builds</div><div id="builds"></div></div>
     <div class="card" id="shareCard" hidden>

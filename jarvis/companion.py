@@ -720,6 +720,8 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             return self.routines_route(req)
         if path == "/api/shopping":                 # the phone's 🛒 Shopping card (shopping.py, 2.2)
             return self.shopping_route(req)
+        if path == "/api/missions":                 # the phone's 🎯 Missions card (missions.py, 2.3)
+            return self.missions_route(req)
         return {"ok": False, "error": "Unknown request."}
 
     # --- Routines (routines.py, stage 1.13): the user's own taps, never a JARVIS tool -----------------
@@ -746,6 +748,21 @@ class Companion(RemembersMixin):          # RemembersMixin: memories and the sha
             words = {"add": "added", "delete": "deleted", "target": "changed",
                      "enable": "resumed" if req.get("on") is True else "paused"}[action]
             self._laptop_note(f"Phone: price watch {words}" + (f": {name}" if name else ""))
+        return r
+
+    # --- Missions (missions.py, 2.3): goals that take days; the user's own taps -----------------------------
+    def missions_route(self, req: dict) -> dict:
+        """list | plan | approve | pause | resume | done | pause_all | edit | drop_step | answer | run |
+        delete (needs sure, after the phone's own "are you sure?")."""
+        from . import missions
+        action = str(req.get("action") or "list")
+        r = missions.route(self._store(), action, req, "phone")
+        if r.get("ok") and action not in ("list", "plan", "drop_step"):
+            goal = (r.get("mission") or {}).get("goal") or r.get("goal") or ""
+            words = {"approve": "started", "pause": "paused", "resume": "resumed", "done": "marked done",
+                     "pause_all": "all paused", "edit": "changed", "answer": "answered", "run": "working",
+                     "delete": "deleted"}.get(action, action)
+            self._laptop_note(f"Phone: mission {words}" + (f": {goal}" if goal else ""))
         return r
 
     def said_routine_phrase(self, task) -> bool:

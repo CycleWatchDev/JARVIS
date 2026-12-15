@@ -1073,6 +1073,78 @@
     };
   }
 
+  // ---------------------------------------------------------------- 🎯 Missions (jarvis/missions.py, 2.3)
+  // Goals that take days. Plan one here, press Start, and JARVIS works on it on the laptop a few steps a day.
+  // Steps that need your yes wait here ("Waiting on you"). Deleting asks "are you sure?" first.
+  function msHint(t) { $("msHint").textContent = t || ""; }
+  async function msCall(body) {
+    try { const r = await api("/api/missions", body); if (!r.ok) msHint(r.error || "That didn't work."); else if (r.note) msHint(r.note); return r; }
+    catch (e) { msHint(e.message); return { ok: false }; }
+  }
+  async function drawMissions() {
+    const r = await msCall({ action: "list" });
+    if (!r.ok) return;
+    const box = $("msList"); box.textContent = "";
+    const ms = r.missions || [];
+    if (r.running) box.append(el("div", "rtrun", `Working on “${r.running.goal}”: ${r.running.text}`));
+    if (ms.some((m) => m.status === "active")) {
+      const all = el("button", "btn", "Pause all missions"); all.type = "button"; all.style.width = "100%";
+      all.onclick = async () => { await msCall({ action: "pause_all" }); drawMissions(); };
+      box.append(all);
+    }
+    if (!ms.length) box.append(el("div", "hint", "No missions yet. Type a goal above."));
+    ms.forEach((m) => {
+      const row = el("div", "mem" + (m.status === "paused" || m.status === "done" ? " off" : ""));
+      row.append(el("div", "t", m.goal), el("div", "s", [m.status_text, m.due_text ? (m.late ? "was due " : "due ") + m.due_text : "", `${m.done} of ${m.total} steps`].filter(Boolean).join(" · ")));
+      if (m.waiting.length) row.append(el("span", "mstag", "Waiting on you"));
+      if (m.late) row.append(el("span", "mstag", "Past its date")); else if (m.close) row.append(el("span", "mstag", "Due soon"));
+      if (m.note) row.append(el("div", "s", m.note));
+      m.waiting.forEach((w) => {
+        const wb = el("div", "mswait"); wb.append(el("div", null, w.ask || w.text));
+        const t = el("div", "row");
+        const y = el("button", "btn yes", w.kind === "you" ? "Done" : "Yes, go ahead"), n = el("button", "btn", "Skip"); y.type = n.type = "button";
+        y.onclick = async () => { await msCall({ action: "answer", id: m.id, n: w.n, yes: true }); drawMissions(); };
+        n.onclick = async () => { await msCall({ action: "answer", id: m.id, n: w.n, yes: false }); drawMissions(); };
+        t.append(y, n); wb.append(t); row.append(wb);
+      });
+      m.steps.forEach((s) => {
+        const st = el("div", "msstep" + (s.state === "done" ? " done" : ""), `${s.state === "done" ? "✓" : s.n + "."} ${s.text} · ${s.when_text}` + (s.state !== "todo" ? ` · ${s.state_text}` : s.how ? ` · ${s.how}` : ""));
+        if (s.result && s.state === "done") st.append(el("span", "msres", s.result));
+        row.append(st);
+      });
+      (m.found || []).slice(0, 3).forEach((f) => row.append(el("div", "msfound", `Found (${f.from}): ${f.text}`)));
+      const tools = el("div", "row");
+      const b = (t, fn, cls) => { const x = el("button", "btn" + (cls ? " " + cls : ""), t); x.type = "button"; x.onclick = async () => { await fn(); drawMissions(); }; tools.append(x); };
+      if (m.status === "proposed") b("Start", () => msCall({ action: "approve", id: m.id }), "yes");
+      if (m.status === "active") { b("Work now", () => msCall({ action: "run", id: m.id })); b("Pause", () => msCall({ action: "pause", id: m.id })); }
+      if (m.status === "paused") b("Resume", () => msCall({ action: "resume", id: m.id }), "yes");
+      if (m.status !== "done") b("Done", () => msCall({ action: "done", id: m.id }));
+      const rm = el("button", "btn", "Delete"); rm.type = "button";
+      rm.onclick = () => {
+        const sure = el("div", "q", `Delete “${m.goal}”? Are you sure?`);
+        const no = el("button", "btn", "No"), yes = el("button", "btn yes", "Yes, delete it");
+        no.type = yes.type = "button";
+        no.onclick = drawMissions;
+        yes.onclick = async () => { const q = await msCall({ action: "delete", id: m.id, sure: true }); if (q.ok) msHint("Deleted."); drawMissions(); };
+        tools.textContent = ""; tools.append(no, yes); row.insertBefore(sure, tools);
+      };
+      tools.append(rm); row.append(tools); box.append(row);
+    });
+  }
+  function missionsStart() {
+    const b = el("button", "chip", "🎯 Missions"); b.type = "button";
+    b.onclick = () => {
+      const c = $("missionCard"); c.hidden = !c.hidden; b.classList.toggle("on", !c.hidden);
+      if (!c.hidden) { msHint(""); drawMissions(); c.scrollIntoView({ block: "nearest" }); }
+    };
+    menuAdd("Automations", b, "missionCard");
+    $("msPlan").onclick = async () => {
+      if (!$("msGoal").value.trim()) { $("msGoal").focus(); return; }
+      const q = await msCall({ action: "plan", goal: $("msGoal").value, due: $("msDue").value });
+      if (q.ok) { msHint("Here's the plan. Nothing happens until you press Start."); $("msGoal").value = $("msDue").value = ""; drawMissions(); }
+    };
+  }
+
   // ---------------------------------------------------------------- the menu (☰): everything the phone can do, in groups
   // It took the place of a long row of chips. Opening a card from it closes the others, so one thing
   // shows at a time under the chat; "Chat and today" closes them all.
@@ -1164,6 +1236,7 @@
     safetyStart();
     routinesStart();
     shoppingStart();
+    missionsStart();
     document.querySelectorAll("#remoteCard [data-b]").forEach((b) => { b.onclick = () => press(b.dataset.b); });
     const hw = el("button", "chip", "📚 Homework help"); hw.type = "button";
     hw.onclick = () => { $("askIn").value = "Help me with this homework. Hints and the next step, not the answer."; $("pick").click(); };

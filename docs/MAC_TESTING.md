@@ -313,6 +313,23 @@ that the wrong things are refused. Use a real link only if the student's school 
 | 168 | Delete one of those earlier chats, then restart JARVIS. | It doesn't come back, and none of the others appear twice. | |
 | 169 | In a long chat (more than 20 questions), close and reopen JARVIS, or open the chat from the list. | The whole chat shows, from the first question, on the laptop and on the phone. | |
 
+## New in 2.3.0: Missions
+
+| # | Do this | It should | Result |
+|---|---|---|---|
+| 170 | Press **+** by the chat box, then **Missions**. Type "get my science fair project done by Friday" and press **Plan it**. | A mission shows as "Waiting for your yes" with about six dated steps (check school deadlines, make a project, draft an outline, your part…). Nothing else happens. | |
+| 171 | Press **✕** on one step, then **Start**. | The step goes away; the mission says "Working on it". Within a minute the first step (school deadlines) is done and shows what it found under **What JARVIS found**. | |
+| 172 | Open Memory › **Projects**. | A "Science fair project" project has a note about the mission and its Friday deadline. | |
+| 173 | Say "Hey Jarvis, start a mission: find me a used bike under $200 by the weekend." | JARVIS reads a short plan and asks whether to start. Say yes: a Mac confirmation asks to start working on it in the background. After yes, it shows on the Missions page. | |
+| 174 | Press **Work on it now** on the bike mission. | The bar says "Working on …". A minute or two later the search step is done with a few listings and prices under What JARVIS found. No browser window opens and nothing is bought. | |
+| 175 | Press **Edit**, change the goal to "find me a used bike under $150 by the weekend", **Save**. | A new plan shows and the mission waits for your yes again. | |
+| 176 | On a mission with a "your part" step, press **Work on it now** until that step comes up. | It shows as **Waiting on you** with **Done** and **Skip**. JARVIS says it out loud (or only shows it in quiet hours) and a note appears on the phone. Press **Done**: it's ticked. | |
+| 177 | Settings › Safety: set **Calendar** to **Ask every time**. Plan and start a school mission. | The school-deadlines step shows **Waiting on you** instead of running. **Yes, go ahead** runs it. Set Calendar back to Normal. | |
+| 178 | Press **Cmd+Option+.** (or ■ Stop everything) while missions are running. | Every mission shows "Paused" with "Paused by Stop everything". **Resume** starts one again. | |
+| 179 | On the phone, open ☰ › **Automations** › **🎯 Missions**. | The same missions show with their steps and findings. **Pause** one: the laptop's activity line says "Phone: mission paused". Plan one on the phone and press Start. | |
+| 180 | Press **Delete** on a mission (laptop, then phone). | Each asks "are you sure?" first; after yes it's gone from both. Its project and price watches stay. | |
+| 181 | Open the Safety page. | Mission steps show under "Mission: <goal>": what was done, what waited for your yes, and anything refused. | |
+
 ## Reporting
 
 When you're done, send the table back (the numbers with Pass, Fail or skipped is plenty), plus the

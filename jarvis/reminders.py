@@ -140,6 +140,10 @@ class Daemon:
         from . import shopping
         self.shopping = shopping.Watcher(store, notifier, quiet=lambda: in_quiet_hours(cfg, utcnow().astimezone(store.tz)))
         shopping.install(self.shopping)
+        # missions (missions.py, 2.3): a goal that takes days; its next step and its nudges on this tick
+        from . import missions
+        self.missions = missions.Worker(store, notifier, quiet=lambda: in_quiet_hours(cfg, utcnow().astimezone(store.tz)))
+        missions.install(self.missions)
         self._stop = threading.Event()
         self._sync_lock = threading.Lock()
 
@@ -199,6 +203,10 @@ class Daemon:
             self.shopping.tick(now)               # price watches that are due (shopping.py, 2.2)
         except Exception:
             log.exception("price watches failed")
+        try:
+            self.missions.tick(now)               # missions: nudges, and their next step (missions.py, 2.3)
+        except Exception:
+            log.exception("missions failed")
 
     def _pref(self, key: str, default=None):
         v = self.prefs.get(key) if self.prefs is not None else None
