@@ -1,4 +1,4 @@
-claude-agent-sdk>=0.2.189,<0.3   # 0.2.157 and 0.2.160-0.2.163 shipped without a Windows wheel
+claude-agent-sdk>=0.2.194,<0.3   # 0.2.157 and 0.2.160-0.2.163 shipped without a Windows wheel
 requests>=2.34.2
 python-dotenv>=1.2.4
 icalendar>=5.0
