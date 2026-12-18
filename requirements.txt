@@ -21,5 +21,5 @@ pillow>=13.0.0                  # draws the app icon
 cryptography>=42               # phone notifications (Web Push) and the phone page's HTTPS certificate
 pillow-heif>=0.18               # iPhone photos (HEIC) shared from the Photos app
 # Mac only: AppKit and Quartz from Python (the pointing marks, the screen under the mouse)
-pyobjc-framework-Cocoa>=10; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=13.1; sys_platform == "darwin"
 pyobjc-framework-Quartz>=10; sys_platform == "darwin"
