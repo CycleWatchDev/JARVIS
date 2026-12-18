@@ -94,7 +94,7 @@ jobs:
           & $iscc "/DAppVersion=$env:VERSION" "/DStageDir=$PWD\build\stage" "/DOutDir=$PWD\dist" installer\windows\JARVIS.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: dist/JARVIS-Setup-*.exe
@@ -121,7 +121,7 @@ jobs:
         run: python installer/build.py mac --version "$VERSION"
       - name: The app opens its own Python
         run: build/JARVIS.app/Contents/Resources/runtime/bin/python3 -c "import sys; print(sys.version)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac-installer
           path: dist/JARVIS-*-mac.dmg
@@ -144,7 +144,7 @@ jobs:
           set -euo pipefail
           sha256sum JARVIS-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installers
           path: dist/*
